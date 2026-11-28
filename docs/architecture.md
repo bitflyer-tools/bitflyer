@@ -28,10 +28,29 @@ behavior, start with [`spec/bitflyer/http_spec.rb`](https://github.com/bitflyer-
 [`Realtime::Client`](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/client.rb) builds callback setters
 from the [channel list](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/channels.rb) and delegates
 subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/websocket.rb).
-`WebSocketClient` handles authentication, subscription acknowledgments,
-heartbeats, reconnection, and event delivery. It receives WebSocket events
-from the [transport](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/transport.rb), which manages the
-TLS socket and uses `websocket-driver` for the WebSocket handshake and frames.
+`WebSocketClient` wires together the realtime collaborators:
+
+- [Socket.IO session](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/socket_io_session.rb) decodes
+  packets and tracks setup and authentication.
+- [Connection lifecycle](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/connection_lifecycle.rb)
+  manages connection attempts, shutdown, and retry backoff. Its
+  [transport](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/transport.rb) manages the TLS socket
+  and uses `websocket-driver` for the WebSocket handshake and frames.
+- [Heartbeat](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/heartbeat.rb) tracks ping writes and
+  pong deadlines.
+- [Subscription registry](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_registry.rb)
+  tracks callbacks and acknowledgment deadlines. The
+  [subscription session](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_session.rb)
+  coordinates subscriptions, readiness, and routing for the active transport.
+- [Callback dispatcher](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/callback_dispatcher.rb)
+  delivers queued events and disconnect notifications on separate workers.
+- [Order book feeds](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/order_book_feeds.rb) register
+  books and route snapshots and deltas.
+
+Operations that need both locks acquire the lifecycle lock before the
+subscription lock. Transport replacement resets the session and clears
+queued callbacks while both locks are held. Writes and user callbacks
+run outside those locks.
 
 For changes to subscriptions or connection behavior, start with the relevant
 specs in [`spec/bitflyer/realtime/`](https://github.com/bitflyer-tools/bitflyer/tree/master/spec/bitflyer/realtime).
