@@ -14,7 +14,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   before do
     stub_transport(transport, events)
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport)
-    allow_any_instance_of(Bitflyer::Realtime::WebSocketClient).to receive(:start_monitoring)
+    allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
   end
 
   after { client.shutdown }
@@ -118,8 +118,9 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[7, 1], [8, 2], [9, 3]], asks: [[12, 1], [11, 2], [10, 3]])
     before = book.top_of_book
 
+    live_book = book.instance_variable_get(:@order_book)
     %i[@bids @asks].each do |name|
-      side = book.instance_variable_get(name)
+      side = live_book.instance_variable_get(name)
       %i[each each_key each_value keys values].each { |method| expect(side).not_to receive(method) }
     end
 
@@ -390,6 +391,42 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     release.close
   end
 
+  it 'invalidates the book when deltas push a side past the configured level limit and recovers on a valid snapshot' do
+    stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 2)
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, bids: [[8, 1], [9, 2]])
+    expect(book).to be_ready
+
+    expect { board(delta, bids: [[10, 1]]) }.to output(/Order book side exceeds 2 levels/).to_stdout
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
+
+    board(delta, bids: [[11, 1]])
+    expect(book).not_to be_ready
+
+    board(snapshot, bids: [[8, 1]])
+    expect(book).to be_ready
+    expect(book.current.bids.map(&:price)).to eq([8])
+  end
+
+  it 'invalidates the book when a single snapshot exceeds the configured level limit' do
+    stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 2)
+    book
+    frame('0{}')
+    frame('431[null]')
+
+    expect { board(snapshot, bids: [[8, 1], [9, 1], [10, 1]]) }
+      .to output(/Order book side exceeds 2 levels/).to_stdout
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
+
+    board(snapshot, bids: [[8, 1]])
+    expect(book).to be_ready
+    expect(book.current.bids.map(&:price)).to eq([8])
+  end
+
   it 'keeps the book uninitialized when the delta subscription is rejected' do
     book
     frame('0{}')
@@ -415,9 +452,10 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
           frame("43#{failed_id}#{['subscription rejected'].to_json}")
         else
           allow(transport).to receive(:open?).and_return(true)
-          allow(websocket).to receive(:monotonic_milliseconds)
-            .and_return(Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) + 10_000)
-          websocket.send(:expire_runtime_subscriptions, transport)
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) + 10_000
+          allow(Process).to receive(:clock_gettime).and_call_original
+          allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(deadline)
+          websocket.instance_variable_get(:@subscriptions).expire(transport)
         end
 
         expect(client.order_book(product_code: 'BTC_JPY')).to equal(book)
