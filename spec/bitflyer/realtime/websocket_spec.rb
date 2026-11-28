@@ -2016,18 +2016,18 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     receive_frame('431["x"]')
     expect(started.pop(timeout: 5)).to be(true)
 
-    # "oversize" exceeds the stubbed 8-byte budget while the callback worker is blocked, so it is dropped.
-    receive_frame('432["oversize"]')
+    # Four multibyte characters plus the JSON quotes exceed the budget.
+    receive_frame('432["éééé"]')
     expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(0)
 
-    # An ordinary small failure still fits the budget and reaches the callback.
-    receive_frame('433["y"]')
-    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(3)
+    # Three multibyte characters plus the JSON quotes fit exactly.
+    receive_frame('433["ééé"]')
+    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(8)
     resume << true
     expect(failures.pop(timeout: 5)).to eq([:lightning_ticker_BTC_JPY, 'x'])
     expect(started.pop(timeout: 5)).to be(true)
     resume << true
-    expect(failures.pop(timeout: 5)).to eq([:lightning_executions_BTC_JPY, 'y'])
+    expect(failures.pop(timeout: 5)).to eq([:lightning_executions_BTC_JPY, 'ééé'])
 
     client.shutdown
     expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(0)
