@@ -54,8 +54,6 @@ module Bitflyer
         def ready?: () -> bool
       end
 
-      MAX_LEVELS_PER_SIDE: Integer
-
       @lock: Mutex
       @bids: Hash[Rational, Level]
       @asks: Hash[Rational, Level]
