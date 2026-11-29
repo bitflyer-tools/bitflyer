@@ -77,7 +77,7 @@ module Bitflyer
 
       def authentication_succeeded?(json)
         arguments = JSON.parse(json)
-        arguments.is_a?(Array) && arguments.first.nil?
+        arguments.is_a?(Array) && !arguments.empty? && arguments.first.nil?
       rescue JSON::ParserError
         false
       end
