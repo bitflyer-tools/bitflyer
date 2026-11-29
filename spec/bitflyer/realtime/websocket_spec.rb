@@ -1763,6 +1763,34 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(websocket.websocket_client).to equal(replacement)
   end
 
+  it 'expires pending setup subscriptions only when polling their transport' do
+    now = 100_000
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
+    client = realtime_client
+    client.ticker_btc_jpy = ->(_message) {}
+    websocket = client.websocket_client
+    subscriptions = websocket.instance_variable_get(:@subscriptions)
+    replacement = instance_double(Bitflyer::Realtime::Transport, send: true, open?: true, close: nil)
+    replacement_handlers = {}
+    stub_transport(replacement, replacement_handlers)
+    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    allow(transport).to receive_messages(closed?: true, reconnectable?: true, close: nil)
+    handlers.fetch(:close).call(nil)
+    websocket.reconnect
+    receive_frame('0{}', replacement_handlers)
+    expect(replacement).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]').once
+
+    now += 10_000
+    subscriptions.expire(transport)
+    expect(transport).not_to have_received(:close)
+    expect(replacement).not_to have_received(:close)
+
+    subscriptions.expire(replacement)
+    expect(replacement).to have_received(:close).once
+    expect(subscription_failed).not_to have_received(:call)
+  end
+
   it 'signals readiness on setup when there are no subscriptions' do
     realtime_client
     receive_frame('0{}')
@@ -2136,23 +2164,29 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     let(:key) { 'key' }
     let(:secret) { 'secret' }
 
-    it 'suppresses private events around authentication rejection' do
-      events = Queue.new
-      client.subscribe(channel_name: :parent_order_events) { |message| events << message }
-      client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| events << message }
-      receive_frame('0{}')
-      receive_frame('42["parent_order_events","before rejection"]')
-      receive_frame('42["lightning_ticker_BTC_JPY","public"]')
-      expect(events.pop(timeout: 5)).to eq('public')
+    shared_examples 'a rejected authentication response' do |response|
+      it 'suppresses private events and closes the connection' do
+        events = Queue.new
+        client.subscribe(channel_name: :parent_order_events) { |message| events << message }
+        client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| events << message }
+        receive_frame('0{}')
+        receive_frame('42["parent_order_events","before rejection"]')
+        receive_frame('42["lightning_ticker_BTC_JPY","public"]')
+        expect(events.pop(timeout: 5)).to eq('public')
 
-      receive_frame('430[{"message":"Invalid API key"}]')
-      receive_frame('430[null]')
-      receive_frame('431[null]')
-      receive_frame('42["parent_order_events","after rejection"]')
+        receive_frame("430#{response}")
+        receive_frame('430[null]')
+        receive_frame('431[null]')
+        receive_frame('42["parent_order_events","after rejection"]')
 
-      expect(socket).to have_received(:close).once
-      expect(events).to be_empty
+        expect(socket).to have_received(:close).once
+        expect(socket).not_to have_received(:send).with('421["subscribe","parent_order_events"]')
+        expect(events).to be_empty
+      end
     end
+
+    it_behaves_like 'a rejected authentication response', '[{"message":"Invalid API key"}]'
+    it_behaves_like 'a rejected authentication response', '[]'
 
     it 'logs a fixed diagnostic for a malformed private event and delivers the next event' do
       events = Queue.new
