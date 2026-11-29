@@ -52,6 +52,7 @@ orders) and asks (sell orders). To fetch another market, pass one of the
 ruby market_snapshot.rb ETH_JPY
 ```
 
+See the [public HTTP API reference](public-http.md) for other public requests.
 See the [README usage examples](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#usage) for authenticated requests
 and realtime subscriptions. See [Troubleshooting](troubleshooting.md) if a
 request or subscription fails.
