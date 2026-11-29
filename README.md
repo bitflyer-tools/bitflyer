@@ -245,10 +245,15 @@ You can set lambda to get realtime events.
 #### Live order book
 
 Use `order_book` to track a product's snapshot and delta channels on the realtime client.
-Repeated calls for the same product return the same read-only handle. The subscriptions
-stay active for the lifetime of the client and can coexist with raw board callbacks.
+Repeated calls for a tracked product return the same read-only handle. The subscriptions
+can coexist with raw board callbacks.
 Call `order_book` again for the same product to retry any rejected or timed-out feed
 on the current connection. Existing raw callbacks are preserved.
+
+Call `client.release_order_book(product_code: 'BTC_JPY')` when a product leaves the watchlist.
+The released handle becomes unavailable, and the client unsubscribes from each feed that
+has no raw callback. Releasing an untracked product has no effect. Calling `order_book`
+again returns a new handle that waits for a fresh snapshot.
 
 ```ruby
 client = Bitflyer.realtime_client

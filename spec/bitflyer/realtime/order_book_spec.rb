@@ -427,6 +427,91 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(eth.current.best_bid.price).to eq(6)
   end
 
+  it 'releases depth and the unshared feed while preserving the raw snapshot callback' do
+    book
+    raw = Queue.new
+    client.subscribe(snapshot) { |message| raw << message }
+    frame('0{}')
+    frame('431[null]')
+    frame('432[null]')
+    board(snapshot, bids: [[8, 1]])
+    expect(book).to be_ready
+    expect(raw.pop(timeout: 5)).not_to be_nil
+
+    2.times { client.release_order_book(product_code: 'BTC_JPY') }
+    expect(client.websocket_client.channel_names).to eq([snapshot.to_sym])
+    expect(transport).to have_received(:send).with('42["unsubscribe","lightning_board_BTC_JPY"]').once
+    expect(transport).not_to have_received(:send).with('42["unsubscribe","lightning_board_snapshot_BTC_JPY"]')
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
+    expect(book.top_of_book).to be_nil
+
+    board(snapshot, bids: [[9, 1]])
+    board(delta, bids: [[9, 2]])
+    expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 9, 'size' => 1 }])
+    expect(book).not_to be_ready
+
+    fresh = client.order_book(product_code: 'BTC_JPY')
+    expect(fresh).not_to equal(book)
+    expect(transport).to have_received(:send).with('423["subscribe","lightning_board_BTC_JPY"]').once
+    expect(transport).to have_received(:send).with('422["subscribe","lightning_board_snapshot_BTC_JPY"]').once
+    frame('433[null]')
+    board(delta, bids: [[10, 1]])
+    expect(fresh.current).to be_nil
+    board(snapshot, bids: [[11, 1]])
+    expect(fresh.current.best_bid.price).to eq(11)
+    expect(book.current).to be_nil
+  end
+
+  it 'restores only the active order books on reconnect after watchlist churn' do
+    frame('0{}')
+    20.times do |index|
+      product = "PRODUCT_#{index}"
+      client.order_book(product_code: product)
+      client.release_order_book(product_code: product)
+    end
+    expect(transport).to have_received(:send).with(/"unsubscribe","lightning_board_(snapshot_)?PRODUCT_/).exactly(40).times
+    book
+    expect(client.websocket_client.channel_names).to eq([delta.to_sym, snapshot.to_sym])
+
+    replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, close_for_shutdown: nil)
+    replacement_events = {}
+    stub_transport(replacement, replacement_events)
+    allow(transport).to receive(:reconnectable?).and_return(true)
+    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    client.websocket_client.reconnect
+    frame('0{}', replacement_events)
+
+    expect(replacement).to have_received(:send).with(/"subscribe"/).twice
+    expect(replacement).to have_received(:send).with('421["subscribe","lightning_board_BTC_JPY"]').once
+    expect(replacement).to have_received(:send).with('422["subscribe","lightning_board_snapshot_BTC_JPY"]').once
+  end
+
+  it 'releases books before setup without sending subscription commands' do
+    client.release_order_book(product_code: 'UNKNOWN')
+    book
+    client.release_order_book(product_code: 'BTC_JPY')
+    frame('0{}')
+
+    expect(client.websocket_client.channel_names).to be_empty
+    expect(transport).not_to have_received(:send).with(/"(un)?subscribe"/)
+  end
+
+  it 'completes setup when a released book supplied the only pending subscriptions' do
+    ready = Queue.new
+    client.ready = -> { ready << true }
+    book
+    frame('0{}')
+    expect(ready).to be_empty
+
+    client.release_order_book(product_code: 'BTC_JPY')
+    expect(ready.pop(timeout: 5)).to be(true)
+    frame('431[null]')
+    frame('432[null]')
+    expect(transport).to have_received(:send).with(/"unsubscribe","lightning_board_/).twice
+    expect(client.websocket_client.channel_names).to be_empty
+  end
+
   it 'keeps applying board updates while the callback queue is full' do
     stub_const('Bitflyer::Realtime::WebSocketClient::CALLBACK_QUEUE_LIMIT', 1)
     started = Queue.new
