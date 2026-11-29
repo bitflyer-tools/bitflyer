@@ -19,7 +19,7 @@ module Bitflyer
 
       # The session lock covers registry updates and changes to the associated transport.
       def reset
-        @subscription_commands = []
+        @subscription_commands = {}
         @next_subscription_sequence = 0
         @setup_subscription_limit = 0
         @pending_setup_subscription_count = 0
@@ -95,19 +95,17 @@ module Bitflyer
         @next_subscription_sequence += 1
         @pending_subscriptions[id] = [channel, :queued]
         @pending_subscription_ids[channel] = id
-        @subscription_commands << [socket, [:subscribe, channel, id]]
+        @subscription_commands[id] = [socket, [:subscribe, channel, id]]
       end
 
       def cancel_subscription(channel, socket, session_ready)
         id = @pending_subscription_ids[channel]
-        undispatched = id && @pending_subscriptions[id]&.last == :queued
         remove_pending_subscription(channel)
         @acknowledged_subscriptions.delete(channel)
-        if undispatched
-          @subscription_commands.reject! { |entry| entry.last.last == id }
-        elsif session_ready
-          @subscription_commands << [socket, [:unsubscribe, channel, nil]]
-        end
+        return if id && @subscription_commands.delete(id)
+        return unless session_ready
+
+        @subscription_commands[Object.new] = [socket, [:unsubscribe, channel, nil]]
       end
 
       def flush
@@ -144,7 +142,8 @@ module Bitflyer
 
       def take_subscription_command
         @lock.synchronize do
-          while (entry = @subscription_commands.shift)
+          while (queued = @subscription_commands.shift)
+            entry = queued.last
             id = entry.last.last
             return entry if !id || begin_subscription_dispatch?(id)
           end
