@@ -2088,23 +2088,29 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     let(:key) { 'key' }
     let(:secret) { 'secret' }
 
-    it 'suppresses private events around authentication rejection' do
-      events = Queue.new
-      client.subscribe(channel_name: :parent_order_events) { |message| events << message }
-      client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| events << message }
-      receive_frame('0{}')
-      receive_frame('42["parent_order_events","before rejection"]')
-      receive_frame('42["lightning_ticker_BTC_JPY","public"]')
-      expect(events.pop(timeout: 5)).to eq('public')
+    shared_examples 'a rejected authentication response' do |response|
+      it 'suppresses private events and closes the connection' do
+        events = Queue.new
+        client.subscribe(channel_name: :parent_order_events) { |message| events << message }
+        client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| events << message }
+        receive_frame('0{}')
+        receive_frame('42["parent_order_events","before rejection"]')
+        receive_frame('42["lightning_ticker_BTC_JPY","public"]')
+        expect(events.pop(timeout: 5)).to eq('public')
 
-      receive_frame('430[{"message":"Invalid API key"}]')
-      receive_frame('430[null]')
-      receive_frame('431[null]')
-      receive_frame('42["parent_order_events","after rejection"]')
+        receive_frame("430#{response}")
+        receive_frame('430[null]')
+        receive_frame('431[null]')
+        receive_frame('42["parent_order_events","after rejection"]')
 
-      expect(socket).to have_received(:close).once
-      expect(events).to be_empty
+        expect(socket).to have_received(:close).once
+        expect(socket).not_to have_received(:send).with('421["subscribe","parent_order_events"]')
+        expect(events).to be_empty
+      end
     end
+
+    it_behaves_like 'a rejected authentication response', '[{"message":"Invalid API key"}]'
+    it_behaves_like 'a rejected authentication response', '[]'
 
     it 'logs a fixed diagnostic for a malformed private event and delivers the next event' do
       events = Queue.new
