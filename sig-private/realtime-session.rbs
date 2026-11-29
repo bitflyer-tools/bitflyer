@@ -130,6 +130,17 @@ module Bitflyer
       def monotonic_from_unix_seconds: (Integer?) -> Integer?
     end
 
+    module SocketIOProtocol
+      AUTHENTICATION_ID: Integer
+      AUTHENTICATION_ACK: String
+      SUBSCRIPTION_ACK: Regexp
+      FIRST_SUBSCRIPTION_ID: Integer
+
+      def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
+      def self.encode_subscription: (subscription_command) -> String
+      def self.decode_subscription_ack: (Integer, String) -> [Integer, untyped]?
+    end
+
     class SocketIOSession
       RESPONSE_TIMEOUT_MS: Integer
       type deadline = [Integer, :setup | :authentication]

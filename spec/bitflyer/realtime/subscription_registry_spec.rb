@@ -3,9 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
-  subject(:registry) { described_class.new(->(_message) {}) }
+  subject(:registry) { described_class.new { |socket, command| commands << [socket, command] } }
 
-  let(:transport) { instance_double(Bitflyer::Realtime::Transport, send: true) }
+  let(:commands) { [] }
+
+  let(:transport) { instance_double(Bitflyer::Realtime::Transport) }
 
   before do
     @now = 100_000
@@ -35,17 +37,33 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
   it 'ignores a queued acknowledgment and expires setup at the deadline' do
     registry.lock.synchronize do
       registry.setup([:ticker], transport)
-      expect(registry.acknowledge(1, '[null]')).to be_nil
+      expect(registry.acknowledge(0, nil)).to be_nil
     end
     registry.flush
 
     @now += 10_000
     registry.lock.synchronize do
-      expect(registry.acknowledge(1, '[null]')).to eq(:expired)
+      expect(registry.acknowledge(0, nil)).to eq(:expired)
       expect(registry).not_to be_setup_acknowledged
       expect(registry).not_to be_acknowledged(:ticker)
-      expect(registry.acknowledge(1, '[null]')).to be_nil
+      expect(registry.acknowledge(0, nil)).to be_nil
     end
+  end
+
+  it 'records a successful acknowledgment and queues cancellation of an active subscription' do
+    registry.lock.synchronize { registry.setup([:ticker], transport) }
+    registry.flush
+
+    registry.lock.synchronize do
+      expect(registry.acknowledge(0, nil)).to eq([:ticker, nil])
+      expect(registry).to be_acknowledged(:ticker)
+      expect(registry).to be_setup_acknowledged
+      registry.cancel_subscription(:ticker, transport, true)
+      expect(registry).not_to be_acknowledged(:ticker)
+    end
+
+    registry.flush
+    expect(commands).to eq([[transport, [:subscribe, :ticker, 0]], [transport, [:unsubscribe, :ticker, nil]]])
   end
 
   it 'starts the runtime deadline at dispatch and removes canceled requests before they are sent' do
@@ -59,15 +77,14 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     end
     registry.flush
 
-    expect(transport).to have_received(:send).with('422["subscribe","ticker"]').once
-    expect(transport).to have_received(:send).once
+    expect(commands).to eq([[transport, [:subscribe, :ticker, 1]]])
 
     registry.lock.synchronize do
       @now += 9_999
       expect(registry.expire_runtime_subscriptions).to be_empty
       @now += 1
       expect(registry.expire_runtime_subscriptions).to eq([:ticker])
-      expect(registry.acknowledge(2, '[null]')).to be_nil
+      expect(registry.acknowledge(1, nil)).to be_nil
       expect(registry).to be_setup_acknowledged
     end
   end

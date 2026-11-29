@@ -1402,7 +1402,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(subscription_failed).not_to have_received(:call)
     end
 
-    it 'leaves no queued frames after repeated subscribe and unsubscribe pairs while dispatch is stalled' do
+    it 'leaves no queued commands after repeated subscribe and unsubscribe pairs while dispatch is stalled' do
       writer.synchronize do
         100.times do
           client.ticker_btc_jpy = ->(_message) {}
@@ -1410,7 +1410,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         end
       end
 
-      expect(registry.instance_variable_get(:@subscription_frames)).to be_empty
+      expect(registry.instance_variable_get(:@subscription_commands)).to be_empty
       expect(registry.instance_variable_get(:@pending_subscriptions)).to be_empty
       expect(registry.instance_variable_get(:@pending_subscription_ids)).to be_empty
       expect(websocket.channel_names).to eq([:lightning_executions_BTC_JPY])
@@ -1859,6 +1859,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(transport).not_to have_received(:send).with('421["subscribe","child_order_events"]')
 
       receive_frame('430[ null ]')
+      expect { receive_frame('431[') }.to output("Invalid JSON in realtime frame\n").to_stdout
+      receive_frame('4301[null]')
       receive_frame('431{}')
       receive_frame('42["child_order_events","before acknowledgment"]')
       expect(transport).to have_received(:send).with('421["subscribe","child_order_events"]')
@@ -1873,6 +1875,19 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       receive_frame('430[null]')
       receive_frame('431[null]')
       expect(ready).to have_received(:call).once
+    end
+
+    it 'accepts a JSON acknowledgment through the WebSocket client adapter using the wire ID' do
+      client = realtime_client
+      client.child_order_events = ->(_message) {}
+
+      receive_frame('0{}')
+      receive_frame('430[null]')
+      client.websocket_client.acknowledge_subscription(id: 0, json: '[null]')
+      expect(ready).not_to have_received(:call)
+
+      client.websocket_client.acknowledge_subscription(id: 1, json: '[null]')
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
     end
 
     it 'reports a false subscription error and keeps ready pending after the other subscription succeeds' do
