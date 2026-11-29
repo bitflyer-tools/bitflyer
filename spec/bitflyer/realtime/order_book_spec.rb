@@ -75,6 +75,31 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current.spread).to be_nil
   end
 
+  [
+    %w[BTC_JPY snapshot_BTC_JPY],
+    %w[snapshot_BTC_JPY BTC_JPY]
+  ].each do |registered_product, conflicting_product|
+    it "rejects #{conflicting_product} after #{registered_product} without changing the existing feeds" do
+      registered_book = client.order_book(product_code: registered_product)
+      registered_delta = "lightning_board_#{registered_product}"
+      registered_snapshot = "lightning_board_snapshot_#{registered_product}"
+      frame('0{}')
+      frame('431[null]')
+      frame('432[null]')
+
+      expect { client.order_book(product_code: conflicting_product) }
+        .to raise_error(ArgumentError, /lightning_board_snapshot_BTC_JPY/)
+      expect(client.order_book(product_code: registered_product)).to equal(registered_book)
+      expect(client.websocket_client.channel_names).to eq([registered_delta.to_sym, registered_snapshot.to_sym])
+      expect(transport).to have_received(:send).with(/\A42\d+\["subscribe",/).exactly(2).times
+
+      board(registered_snapshot, bids: [[8, 1]])
+      expect(registered_book).to be_ready
+      board(registered_delta, bids: [[8, 2]])
+      expect(registered_book.current.best_bid.size).to eq(2)
+    end
+  end
+
   it 'exposes no mutator on the handle and stays unavailable after shutdown' do
     expect(book).to be_an_instance_of(Bitflyer::Realtime::OrderBook::Handle)
     frame('0{}')
