@@ -80,11 +80,11 @@ module Bitflyer
         notify_ready(socket)
       end
 
-      def acknowledge_subscription(id, error, socket)
+      def acknowledge_subscription(id, socket, &decode)
         result = @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
-          @registry.acknowledge(id, error)
+          @registry.acknowledge(id, &decode)
         end
         return unless result
         return close_subscription_timeout(socket) unless result.is_a?(Array)

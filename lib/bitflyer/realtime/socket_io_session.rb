@@ -47,8 +47,8 @@ module Bitflyer
         when '42' then emit_message(json: prefix.post_match, socket: socket)
         when SocketIOProtocol::AUTHENTICATION_ACK then authenticated(json: prefix.post_match, socket: socket)
         when SocketIOProtocol::SUBSCRIPTION_ACK
-          acknowledgment = SocketIOProtocol.decode_subscription_ack(Regexp.last_match(1).to_i, prefix.post_match)
-          @subscriptions.acknowledge_subscription(*acknowledgment, socket) if acknowledgment
+          id = Regexp.last_match(1).to_i
+          SocketIOProtocol.acknowledge_subscription(@subscriptions, id, prefix.post_match, socket)
         end
       rescue JSON::ParserError
         puts 'Invalid JSON in realtime frame'

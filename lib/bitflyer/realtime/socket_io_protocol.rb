@@ -21,11 +21,13 @@ module Bitflyer
         "42#{id}#{[operation, channel].to_json}"
       end
 
-      def self.decode_subscription_ack(id, json)
+      def self.acknowledge_subscription(subscriptions, id, json, socket)
         return if id < FIRST_SUBSCRIPTION_ID
 
-        arguments = JSON.parse(json)
-        [id - FIRST_SUBSCRIPTION_ID, arguments.first] if arguments.is_a?(Array)
+        subscriptions.acknowledge_subscription(id - FIRST_SUBSCRIPTION_ID, socket) do
+          arguments = JSON.parse(json)
+          [arguments.first] if arguments.is_a?(Array)
+        end
       end
     end
   end

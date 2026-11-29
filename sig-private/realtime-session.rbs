@@ -138,7 +138,7 @@ module Bitflyer
 
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
-      def self.decode_subscription_ack: (Integer, String) -> [Integer, untyped]?
+      def self.acknowledge_subscription: (SubscriptionSession, Integer, String, Transport?) -> void
     end
 
     class SocketIOSession

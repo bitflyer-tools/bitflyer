@@ -63,12 +63,16 @@ module Bitflyer
         @subscription_ack_deadline = monotonic_milliseconds + ACK_TIMEOUT_MS if setup_subscriptions_pending?
       end
 
-      def acknowledge(id, error)
+      def acknowledge(id)
         pending = @pending_subscriptions[id]
         return unless pending && pending.last != :queued
         return :expired if expire_setup_subscriptions
 
+        acknowledgment = yield
+        return unless acknowledgment
+
         channel = pending.first
+        error = acknowledgment.first
         remove_pending_subscription(channel)
         record_subscription_result(id, channel, error)
         [channel, error]

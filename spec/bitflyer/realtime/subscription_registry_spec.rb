@@ -37,16 +37,16 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
   it 'ignores a queued acknowledgment and expires setup at the deadline' do
     registry.lock.synchronize do
       registry.setup([:ticker], transport)
-      expect(registry.acknowledge(0, nil)).to be_nil
+      expect(registry.acknowledge(0) { [nil] }).to be_nil
     end
     registry.flush
 
     @now += 10_000
     registry.lock.synchronize do
-      expect(registry.acknowledge(0, nil)).to eq(:expired)
+      expect(registry.acknowledge(0) { [nil] }).to eq(:expired)
       expect(registry).not_to be_setup_acknowledged
       expect(registry).not_to be_acknowledged(:ticker)
-      expect(registry.acknowledge(0, nil)).to be_nil
+      expect(registry.acknowledge(0) { [nil] }).to be_nil
     end
   end
 
@@ -55,7 +55,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     registry.flush
 
     registry.lock.synchronize do
-      expect(registry.acknowledge(0, nil)).to eq([:ticker, nil])
+      expect(registry.acknowledge(0) { [nil] }).to eq([:ticker, nil])
       expect(registry).to be_acknowledged(:ticker)
       expect(registry).to be_setup_acknowledged
       registry.cancel_subscription(:ticker, transport, true)
@@ -84,7 +84,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       expect(registry.expire_runtime_subscriptions).to be_empty
       @now += 1
       expect(registry.expire_runtime_subscriptions).to eq([:ticker])
-      expect(registry.acknowledge(1, nil)).to be_nil
+      expect(registry.acknowledge(1) { [nil] }).to be_nil
       expect(registry).to be_setup_acknowledged
     end
   end

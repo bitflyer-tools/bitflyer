@@ -1937,6 +1937,24 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     @receive.call(double('frame', data: data))
   end
 
+  it 'ignores malformed acknowledgments for unknown and queued subscription IDs' do
+    client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |_message| }
+    client.subscribe(channel_name: :lightning_executions_BTC_JPY) { |_message| }
+
+    allow(socket).to receive(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]') do
+      expect { client.acknowledge_subscription(id: 2, json: '[') }.not_to raise_error
+    end
+
+    expect { client.acknowledge_subscription(id: 99, json: '[') }.not_to raise_error
+    receive_frame('0{}')
+    expect(socket).to have_received(:send).with('422["subscribe","lightning_executions_BTC_JPY"]')
+    expect { client.acknowledge_subscription(id: 2, json: '[') }.to raise_error(JSON::ParserError)
+
+    client.acknowledge_subscription(id: 1, json: '[null]')
+    client.acknowledge_subscription(id: 2, json: '[null]')
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+  end
+
   it 'delivers public events without credentials while suppressing acknowledged private events' do
     events = Queue.new
     client.subscribe(channel_name: :parent_order_events) { |message| events << message }

@@ -46,8 +46,7 @@ module Bitflyer
       end
 
       def acknowledge_subscription(id:, json:, socket: @connection.transport)
-        acknowledgment = SocketIOProtocol.decode_subscription_ack(id, json)
-        @subscriptions.acknowledge_subscription(*acknowledgment, socket) if acknowledgment
+        SocketIOProtocol.acknowledge_subscription(@subscriptions, id, json, socket)
       end
 
       def inspect = "#<#{self.class}>"

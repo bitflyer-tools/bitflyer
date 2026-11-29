@@ -31,7 +31,7 @@ module Bitflyer
       def token: (Symbol) -> Object?
       def callback: (Symbol, Object?) -> message_callback?
       def setup: (Array[Symbol], Transport?) -> void
-      def acknowledge: (Integer, untyped) -> ([Symbol, untyped] | :expired)?
+      def acknowledge: (Integer) { () -> [untyped]? } -> ([Symbol, untyped] | :expired)?
       def expire_runtime_subscriptions: () -> Array[Symbol]
       def queue_subscription: (Symbol, Transport?) -> void
       def cancel_subscription: (Symbol, Transport?, bool) -> void
@@ -72,7 +72,7 @@ module Bitflyer
       def order_book: (product_code: String) -> OrderBook
       def unsubscribe: (channel_name: Symbol) -> void
       def subscribe_channels: (?socket: Transport?, ?authenticated: bool) -> void
-      def acknowledge_subscription: (Integer, untyped, Transport?) -> void
+      def acknowledge_subscription: (Integer, Transport?) { () -> [untyped]? } -> void
       def expire: (Transport) -> void
       def subscribed_callback: (Symbol, Object?, Transport?) -> message_callback?
       def deliver: (Symbol, Array[untyped], Transport?) -> void
