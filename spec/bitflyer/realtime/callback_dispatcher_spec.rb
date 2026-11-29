@@ -87,6 +87,21 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, 'x', :ready])
   end
 
+  it 'retries sizing when queued work is discarded during an over-budget measurement' do
+    stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 10)
+    dispatcher.enqueue_callback(:other, token, 'abc', transport)
+    payload = [123, 'x']
+    allow(JSON).to receive(:generate).with(123, allow_nan: true) do
+      lock.synchronize { dispatcher.discard_channel_callbacks(:other) }
+      '123'
+    end
+    dispatcher.enqueue_callback(:ticker, token, payload, transport)
+    dispatcher.enqueue_notification(transport, :ready) { received << :ready }
+    resume << true
+
+    expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, payload, :ready])
+  end
+
   it 'discards queued work from the previous transport while its running callback finishes' do
     replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false)
     dispatcher.enqueue_callback(:ticker, token, 'stale', transport)

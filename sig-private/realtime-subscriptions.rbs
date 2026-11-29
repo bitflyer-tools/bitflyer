@@ -173,6 +173,7 @@ module Bitflyer
 
       private
 
+      def measure_callback_payload: (untyped) -> Integer?
       def push_callback: (callback_kind, callback_event) -> void
       def adjust_payload_bytes: (callback_kind, Integer) -> void
       def deliver_callbacks: () -> void

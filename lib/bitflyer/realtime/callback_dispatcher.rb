@@ -4,7 +4,7 @@ require_relative 'callback_payload_size'
 
 module Bitflyer
   module Realtime
-    class CallbackDispatcher
+    class CallbackDispatcher # rubocop:disable Metrics/ClassLength
       CALLBACK_QUEUE_LIMIT = 1_024
       CALLBACK_PAYLOAD_LIMIT = 8 * 1024 * 1024
       FAILURE_NOTIFICATION_QUEUE_LIMIT = 1_024
@@ -38,7 +38,7 @@ module Bitflyer
       def enqueue_callback(channel, token, message, socket)
         return if @pending_callback_counts[:market_data] >= CALLBACK_QUEUE_LIMIT
 
-        bytes = CallbackPayloadSize.measure(message, CALLBACK_PAYLOAD_LIMIT - @pending_callback_bytes) || return
+        bytes = measure_callback_payload(message) || return
 
         @lock.synchronize do
           return unless active_callback_transport?(socket)
@@ -105,6 +105,19 @@ module Bitflyer
       end
 
       private
+
+      def measure_callback_payload(message)
+        budget = CALLBACK_PAYLOAD_LIMIT - @pending_callback_bytes
+        loop do
+          bytes = CallbackPayloadSize.measure(message, budget)
+          return bytes if bytes
+
+          available = @lock.synchronize { CALLBACK_PAYLOAD_LIMIT - @pending_callback_bytes }
+          return if available <= budget
+
+          budget = available
+        end
+      end
 
       def push_callback(kind, event)
         @callback_worker ||= Thread.new { deliver_callbacks }
