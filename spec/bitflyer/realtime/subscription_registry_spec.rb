@@ -88,4 +88,25 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       expect(registry).to be_setup_acknowledged
     end
   end
+
+  it 'removes queued subscriptions immediately and dispatches surviving frames in FIFO order' do
+    registry.lock.synchronize do
+      registry.queue_subscription(:first, transport)
+      registry.queue_subscription(:canceled, transport)
+      registry.cancel_subscription(:active, transport, true)
+      registry.queue_subscription(:last, transport)
+      registry.cancel_subscription(:other_active, transport, true)
+      registry.cancel_subscription(:canceled, transport, true)
+    end
+
+    expect(registry.instance_variable_get(:@subscription_commands).size).to eq(4)
+    registry.flush
+
+    expect(commands).to eq([
+      [transport, [:subscribe, :first, 0]],
+      [transport, [:unsubscribe, :active, nil]],
+      [transport, [:subscribe, :last, 2]],
+      [transport, [:unsubscribe, :other_active, nil]]
+    ])
+  end
 end
