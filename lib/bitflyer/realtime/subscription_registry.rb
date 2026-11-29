@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'json'
-
 module Bitflyer
   module Realtime
     class SubscriptionRegistry
@@ -10,10 +8,10 @@ module Bitflyer
 
       attr_reader :lock
 
-      def initialize(log)
+      def initialize(&dispatch)
+        @dispatch = dispatch
         @lock = Mutex.new
         @subscription_writer = Mutex.new
-        @log = log
         @channel_callbacks = {}
         @subscription_tokens = {}
         reset
@@ -21,8 +19,9 @@ module Bitflyer
 
       # The session lock covers registry updates and changes to the associated transport.
       def reset
-        @subscription_frames = []
-        @next_subscription_id = @last_setup_subscription_id = 0
+        @subscription_commands = {}
+        @next_subscription_sequence = 0
+        @setup_subscription_limit = 0
         @pending_setup_subscription_count = 0
         @pending_subscriptions = {}
         @pending_subscription_ids = {}
@@ -59,21 +58,21 @@ module Bitflyer
 
       def setup(channels, socket)
         channels.each { |channel| queue_subscription(channel, socket) }
-        @last_setup_subscription_id = @next_subscription_id
+        @setup_subscription_limit = @next_subscription_sequence
         @pending_setup_subscription_count = @pending_subscriptions.size
         @subscription_ack_deadline = monotonic_milliseconds + ACK_TIMEOUT_MS if setup_subscriptions_pending?
       end
 
-      def acknowledge(id, json)
+      def acknowledge(id)
         pending = @pending_subscriptions[id]
         return unless pending && pending.last != :queued
         return :expired if expire_setup_subscriptions
 
-        arguments = JSON.parse(json)
-        return unless arguments.is_a?(Array)
+        acknowledgment = yield
+        return unless acknowledgment
 
         channel = pending.first
-        error = arguments.first
+        error = acknowledgment.first
         remove_pending_subscription(channel)
         record_subscription_result(id, channel, error)
         [channel, error]
@@ -92,33 +91,31 @@ module Bitflyer
         return if @acknowledged_subscriptions.key?(channel)
         return if @pending_subscription_ids.key?(channel)
 
-        id = @next_subscription_id += 1
+        id = @next_subscription_sequence
+        @next_subscription_sequence += 1
         @pending_subscriptions[id] = [channel, :queued]
         @pending_subscription_ids[channel] = id
-        @subscription_frames << [socket, "42#{id}#{['subscribe', channel].to_json}", id]
+        @subscription_commands[id] = [socket, [:subscribe, channel, id]]
       end
 
       def cancel_subscription(channel, socket, session_ready)
         id = @pending_subscription_ids[channel]
-        undispatched = id && @pending_subscriptions[id]&.last == :queued
         remove_pending_subscription(channel)
         @acknowledged_subscriptions.delete(channel)
-        if undispatched
-          @subscription_frames.reject! { |entry| entry.last == id }
-        elsif session_ready
-          @subscription_frames << [socket, "42#{['unsubscribe', channel].to_json}", nil]
-        end
+        return if id && @subscription_commands.delete(id)
+        return unless session_ready
+
+        @subscription_commands[Object.new] = [socket, [:unsubscribe, channel, nil]]
       end
 
       def flush
         return unless @subscription_writer.try_lock
 
         begin
-          # Sending can invoke the close handler, which also takes the session mutex.
-          while (entry = take_subscription_frame)
-            socket, frame = entry
-            @log.call(frame)
-            socket&.send(frame)
+          # Dispatch can invoke the close handler, which also takes the session mutex.
+          while (entry = take_subscription_command)
+            socket, command = entry
+            @dispatch.call(socket, command)
           end
         ensure
           @subscription_writer.unlock if @subscription_writer.owned?
@@ -143,11 +140,12 @@ module Bitflyer
 
       private
 
-      def take_subscription_frame
+      def take_subscription_command
         @lock.synchronize do
-          while (entry = @subscription_frames.shift)
-            socket, frame, id = entry
-            return [socket, frame] if !id || begin_subscription_dispatch?(id)
+          while (queued = @subscription_commands.shift)
+            entry = queued.last
+            id = entry.last.last
+            return entry if !id || begin_subscription_dispatch?(id)
           end
           @subscription_writer.unlock
           nil
@@ -158,7 +156,7 @@ module Bitflyer
         pending = @pending_subscriptions[id]
         return false unless pending && pending.last == :queued
 
-        deadline = monotonic_milliseconds + ACK_TIMEOUT_MS if id > @last_setup_subscription_id
+        deadline = monotonic_milliseconds + ACK_TIMEOUT_MS if id >= @setup_subscription_limit
         pending[1] = deadline
         true
       end
@@ -166,7 +164,7 @@ module Bitflyer
       def record_subscription_result(id, channel, error)
         if error.nil?
           @acknowledged_subscriptions[channel] = true
-        elsif id <= @last_setup_subscription_id
+        elsif id < @setup_subscription_limit
           @subscription_rejected = true
         end
       end
@@ -176,7 +174,7 @@ module Bitflyer
         return unless id
 
         @pending_subscriptions.delete(id)
-        @pending_setup_subscription_count -= 1 if id <= @last_setup_subscription_id
+        @pending_setup_subscription_count -= 1 if id < @setup_subscription_limit
       end
 
       def setup_subscriptions_pending? = @pending_setup_subscription_count.positive?
