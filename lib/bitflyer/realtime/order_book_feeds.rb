@@ -41,6 +41,9 @@ module Bitflyer
       private
 
       def register_order_book(delta_channel, snapshot_channel)
+        conflict = [delta_channel, snapshot_channel].find { |channel| include?(channel) }
+        raise ArgumentError, "Order book channel already registered: #{conflict}" if conflict
+
         book = OrderBook.new
         @feeds[delta_channel] = [book.method(:update), delta_channel]
         @feeds[snapshot_channel] = [book.method(:replace), delta_channel]

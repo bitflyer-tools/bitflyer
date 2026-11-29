@@ -249,6 +249,8 @@ Repeated calls for the same product return the same read-only handle. The subscr
 stay active for the lifetime of the client and can coexist with raw board callbacks.
 Call `order_book` again for the same product to retry any rejected or timed-out feed
 on the current connection. Existing raw callbacks are preserved.
+Registering a different product whose snapshot or delta channel is already managed
+by an order book raises `ArgumentError`.
 
 ```ruby
 client = Bitflyer.realtime_client
