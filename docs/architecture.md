@@ -57,10 +57,10 @@ specs in [`spec/bitflyer/realtime/`](https://github.com/bitflyer-tools/bitflyer/
 
 ### Live order book
 
-`WebSocketClient#order_book` hands out an
-[`OrderBook`](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/order_book.rb), which merges snapshot
-and delta messages under a mutex and exposes immutable `current` and
-`top_of_book` views. Each side tracks its best price with a
+`WebSocketClient#order_book` returns a read-only
+[`OrderBook::Handle`](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/order_book.rb)
+with `ready?` and immutable `current` and `top_of_book` views. The internal order book
+merges snapshot and delta messages under a mutex. Each side tracks its best price with a
 [`PriceIndex`](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/order_book/price_index.rb), a binary
 heap kept in lockstep with that side's price-to-level `Hash` so the best
 price is always the heap root instead of a linear scan.
