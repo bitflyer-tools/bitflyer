@@ -5,6 +5,7 @@ require_relative 'callback_dispatcher'
 require_relative 'connection_lifecycle'
 require_relative 'heartbeat'
 require_relative 'order_book_feeds'
+require_relative 'socket_io_protocol'
 require_relative 'socket_io_session'
 require_relative 'subscription_registry'
 require_relative 'subscription_session'
@@ -22,7 +23,7 @@ module Bitflyer
                      :ping_timeout, :ping_timeout=, :last_ping_at, :last_ping_at=, :last_pong_at, :last_pong_at=
       def_delegators :@subscriptions, :subscribe, :unsubscribe, :order_book, :channel_names, :channel_callbacks,
                      :ready, :ready=, :subscription_failed, :subscription_failed=,
-                     :subscribe_channels, :acknowledge_subscription
+                     :subscribe_channels
       def_delegators :@dispatcher, :disconnected, :disconnected=
 
       def initialize(host:, key:, secret:, debug: false)
@@ -30,7 +31,11 @@ module Bitflyer
         log = ->(message) { debug_log(message) }
         @connection = ConnectionLifecycle.new(host, log, connection_events)
         @heartbeat = Heartbeat.new(@connection, log)
-        registry = SubscriptionRegistry.new(log)
+        registry = SubscriptionRegistry.new do |socket, command|
+          frame = SocketIOProtocol.encode_subscription(command)
+          log.call(frame)
+          socket&.send(frame)
+        end
         @dispatcher = CallbackDispatcher.new(@connection.lock) do |channel, token, socket|
           @subscriptions.subscribed_callback(channel, token, socket)
         end
@@ -38,6 +43,10 @@ module Bitflyer
         @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret], log)
         connect
         @connection.start_monitoring
+      end
+
+      def acknowledge_subscription(id:, json:, socket: @connection.transport)
+        SocketIOProtocol.acknowledge_subscription(@subscriptions, id, json, socket)
       end
 
       def inspect = "#<#{self.class}>"
