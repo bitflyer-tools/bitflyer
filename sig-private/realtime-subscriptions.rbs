@@ -124,6 +124,19 @@ module Bitflyer
       def register_order_book: (Symbol, Symbol) -> OrderBook
     end
 
+    module CallbackPayloadSize
+      def self?.measure: (untyped, Integer) -> Integer?
+
+      private
+
+      def remaining_after: (untyped, Integer) -> Integer
+      def remaining_after_array: (Array[untyped], Integer) -> Integer
+      def remaining_after_object: (Hash[String, untyped], Integer) -> Integer
+      def remaining_after_string: (String, Integer) -> Integer
+      def remaining_after_integer: (Integer, Integer) -> Integer
+      def consume: (Integer, Integer) -> Integer
+    end
+
     class CallbackDispatcher
       CALLBACK_QUEUE_LIMIT: Integer
       CALLBACK_PAYLOAD_LIMIT: Integer
@@ -160,6 +173,7 @@ module Bitflyer
 
       private
 
+      def measure_callback_payload: (untyped) -> Integer?
       def push_callback: (callback_kind, callback_event) -> void
       def adjust_payload_bytes: (callback_kind, Integer) -> void
       def deliver_callbacks: () -> void

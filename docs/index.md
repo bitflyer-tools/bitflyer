@@ -8,6 +8,7 @@ title: Home
 bitflyer is a wrapper interface of the [Bitflyer Lightning API](https://lightning.bitflyer.jp/docs).
 
 - [Getting started](getting-started.md) — install the gem and fetch your first order book.
+- [Public HTTP API](public-http.md) — look up methods, keyword arguments, and defaults.
 - [Architecture](architecture.md) — the main parts of the gem and where to start reading.
 - [Troubleshooting](troubleshooting.md) — common failure modes and their fixes.
 
