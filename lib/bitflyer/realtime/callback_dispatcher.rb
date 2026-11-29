@@ -160,9 +160,8 @@ module Bitflyer
           @resolve_callback.call(channel, token, socket) if channel
         end
         channel ? callback&.call(message) : message.call
-      rescue StandardError => e
-        puts e
-        puts e.backtrace&.join("\n")
+      rescue StandardError
+        puts 'Realtime callback failed'
       end
 
       def active_callback_transport?(socket)
