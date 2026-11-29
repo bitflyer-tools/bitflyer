@@ -39,16 +39,16 @@ module Bitflyer
       end
 
       def order_book(product_code:)
-        book = @registry.lock.synchronize do
-          book, delta, snapshot = @feeds.register(product_code)
+        handle = @registry.lock.synchronize do
+          handle, delta, snapshot = @feeds.register(product_code)
           if @session_ready
             @registry.queue_subscription(delta, @connection.transport)
             @registry.queue_subscription(snapshot, @connection.transport)
           end
-          book
+          handle
         end
         @registry.flush
-        book
+        handle
       end
 
       def unsubscribe(channel_name:)

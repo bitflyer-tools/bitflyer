@@ -69,7 +69,7 @@ module Bitflyer
       def channel_names: () -> Array[Symbol]
       def channel_callbacks: () -> WebSocketClient::_ChannelCallbacks
       def subscribe: (channel_name: Symbol) { (untyped) -> void } -> void
-      def order_book: (product_code: String) -> OrderBook
+      def order_book: (product_code: String) -> OrderBook::Handle
       def unsubscribe: (channel_name: Symbol) -> void
       def subscribe_channels: (?socket: Transport?, ?authenticated: bool) -> void
       def acknowledge_subscription: (Integer, Transport?) { () -> [untyped]? } -> void
@@ -109,13 +109,14 @@ module Bitflyer
 
     class OrderBookFeeds
       @books: Hash[String, OrderBook]
+      @handles: Hash[String, OrderBook::Handle]
       @feeds: Hash[Symbol, [Method, Symbol]]
 
       def initialize: () -> void
       def channels: () -> Array[Symbol]
       def include?: (Symbol) -> bool
       def invalidate: () -> void
-      def register: (String) -> [OrderBook, Symbol, Symbol]
+      def register: (String) -> [OrderBook::Handle, Symbol, Symbol]
       def route: (Symbol, Array[untyped]) { (Symbol) -> bool } -> void
 
       private
