@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'json'
+require_relative 'callback_payload_size'
 
 module Bitflyer
   module Realtime
@@ -38,7 +38,8 @@ module Bitflyer
       def enqueue_callback(channel, token, message, socket)
         return if @pending_callback_counts[:market_data] >= CALLBACK_QUEUE_LIMIT
 
-        bytes = JSON.generate(message, allow_nan: true).bytesize
+        bytes = CallbackPayloadSize.measure(message, CALLBACK_PAYLOAD_LIMIT - @pending_callback_bytes) || return
+
         @lock.synchronize do
           return unless active_callback_transport?(socket)
           return if @pending_callback_counts[:market_data] >= CALLBACK_QUEUE_LIMIT
