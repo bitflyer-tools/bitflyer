@@ -266,7 +266,15 @@ describe Bitflyer::HTTP::Connection do
     it 'omits unset history filters and returns an empty history as an array' do
       stub_funding_request('/v1/getfundingratehistory', { 'product_code' => 'FX_BTC_JPY' }, [])
 
-      expect(client.funding_rate_history(product_code: 'FX_BTC_JPY', from: nil, count: nil)).to eq([])
+      expect(client.funding_rate_history(product_code: 'FX_BTC_JPY')).to eq([])
+    end
+
+    %i[funding_rate funding_rate_history].each do |method|
+      it "rejects a nil product code for #{method} before opening an HTTP connection" do
+        expect(Net::HTTP).not_to receive(:start)
+
+        expect { client.public_send(method, product_code: nil) }.to raise_error(ArgumentError, 'product_code is required')
+      end
     end
   end
 

@@ -143,6 +143,7 @@ String cutoffs are passed through as supplied. The default cutoff is five days b
 
 Use the public HTTP client to fetch the upcoming funding rate and its UTC settlement time,
 or to retrieve past rates in descending order by calculation time.
+Both methods raise `ArgumentError` before sending a request if `product_code` is `nil`.
 
 ```ruby
 require 'bitflyer'
