@@ -134,6 +134,11 @@ or a finite float. Unsupported amounts raise `ArgumentError` before an HTTP requ
 Omit `currency_code` to send `JPY`. Passing `currency_code: nil` raises `ArgumentError` before sending the request.
 Pass `code` to include a two-factor authentication code when required.
 
+#### Chat history
+
+`chats` formats a `Time` cutoff as a UTC timestamp with milliseconds and no timezone suffix.
+String cutoffs are passed through as supplied. The default cutoff is five days before the current time.
+
 #### Crypto CFD funding rates
 
 Use the public HTTP client to fetch the upcoming funding rate and its UTC settlement time,

@@ -69,7 +69,7 @@ module Bitflyer
         def format_from_date(from_date)
           case from_date
           when Time
-            from_date.strftime('%Y-%m-%dT%H:%M:%S.%L')
+            from_date.getutc.strftime('%Y-%m-%dT%H:%M:%S.%L')
           else
             from_date
           end
