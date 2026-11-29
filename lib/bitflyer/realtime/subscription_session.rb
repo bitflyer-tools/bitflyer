@@ -52,7 +52,7 @@ module Bitflyer
       end
 
       def unsubscribe(channel_name:)
-        socket = @connection.synchronize do
+        socket, expired = @connection.synchronize do
           @registry.lock.synchronize do
             return unless @registry.unregister?(channel_name)
 
@@ -60,10 +60,13 @@ module Bitflyer
             return if @feeds.include?(channel_name)
 
             transport = @connection.transport
-            @registry.cancel_subscription(channel_name, transport, @session_ready)
-            transport
+            expired = @registry.expire_setup_subscriptions
+            @registry.cancel_subscription(channel_name, transport, @session_ready) unless expired
+            [transport, expired]
           end
         end
+        return close_subscription_timeout(socket) if expired
+
         @registry.flush
         notify_ready(socket)
       end

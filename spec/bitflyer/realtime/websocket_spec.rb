@@ -1292,11 +1292,53 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(ready).to have_received(:call).twice
   end
 
-  it 'ignores a canceled setup acknowledgment and reports a runtime rejection once' do
+  [10_000, 10_001].each do |elapsed|
+    it "closes when the last pending setup subscription is canceled at #{elapsed} ms and replays the remaining channel" do
+      now = 100_000
+      allow(Process).to receive(:clock_gettime).and_call_original
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
+      client = @client = Bitflyer.realtime_client
+      client.ticker_btc_jpy = ->(_message) {}
+      client.executions_btc_jpy = ->(_message) {}
+      receive_frame('0{}')
+      receive_frame('431[null]')
+
+      replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false)
+      replacement_handlers = {}
+      stub_transport(replacement, replacement_handlers)
+      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+      expect(transport).to receive(:close) do
+        client.ready = ready
+        expect(ready).not_to have_received(:call)
+        allow(transport).to receive(:closed?).and_return(true)
+        handlers.fetch(:close).call(nil)
+        allow(transport).to receive(:reconnectable?).and_return(true)
+      end
+
+      now += elapsed
+      client.unsubscribe(:lightning_executions_BTC_JPY)
+      expect(transport).not_to have_received(:send).with(/"unsubscribe"/)
+      expect(ready).not_to have_received(:call)
+
+      client.websocket_client.reconnect
+      receive_frame('0{}', replacement_handlers)
+      expect(replacement).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]').once
+      expect(replacement).not_to have_received(:send).with(/lightning_executions_BTC_JPY/)
+      receive_frame('431[null]', replacement_handlers)
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
+      expect(ready).to have_received(:call).once
+    end
+  end
+
+  it 'completes setup on cancellation just before the deadline and reports a runtime rejection once' do
+    now = 100_000
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
     client = realtime_client
     client.ticker_btc_jpy = ->(_message) {}
     receive_frame('0{}')
 
+    now += 9_999
     client.unsubscribe('lightning_ticker_BTC_JPY')
     expect(ready_notifications.pop(timeout: 5)).to be(true)
     expect(ready).to have_received(:call).once
