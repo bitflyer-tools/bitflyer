@@ -134,6 +134,11 @@ or a finite float. Unsupported amounts raise `ArgumentError` before an HTTP requ
 Omit `currency_code` to send `JPY`. Passing `currency_code: nil` raises `ArgumentError` before sending the request.
 Pass `code` to include a two-factor authentication code when required.
 
+#### Chat history
+
+`chats` formats a `Time` cutoff as a UTC timestamp with milliseconds and no timezone suffix.
+String cutoffs are passed through as supplied. The default cutoff is five days before the current time.
+
 #### Crypto CFD funding rates
 
 Use the public HTTP client to fetch the upcoming funding rate and its UTC settlement time,
@@ -239,8 +244,8 @@ You can set lambda to get realtime events.
 #### Live order book
 
 Use `order_book` to track a product's snapshot and delta channels on the realtime client.
-Repeated calls for the same product return the same book. The subscriptions stay active
-for the lifetime of the client and can coexist with raw board callbacks.
+Repeated calls for the same product return the same read-only handle. The subscriptions
+stay active for the lifetime of the client and can coexist with raw board callbacks.
 Call `order_book` again for the same product to retry any rejected or timed-out feed
 on the current connection. Existing raw callbacks are preserved.
 

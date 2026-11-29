@@ -7,6 +7,7 @@ module Bitflyer
     class OrderBookFeeds
       def initialize
         @books = {}
+        @handles = {}
         @feeds = {}
       end
 
@@ -18,7 +19,8 @@ module Bitflyer
         delta = :"lightning_board_#{product_code}"
         snapshot = :"lightning_board_snapshot_#{product_code}"
         book = @books[product_code] ||= register_order_book(delta, snapshot)
-        [book, delta, snapshot]
+        handle = @handles[product_code] ||= OrderBook::Handle.new(book)
+        [handle, delta, snapshot]
       end
 
       def route(channel, messages)
