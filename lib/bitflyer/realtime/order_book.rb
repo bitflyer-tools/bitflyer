@@ -153,7 +153,12 @@ module Bitflyer
       end
 
       def merge_side(side, levels, index)
-        levels.reduce(false) { |changed, level| !apply_level(side, index, level).nil? || changed }
+        updates = level_updates(levels)
+        upserts, removals = updates.keys.partition { |key| updates.fetch(key).size.positive? }
+        check_final_depth(side, upserts, removals)
+
+        removed = removals.reduce(false) { |changed, key| !remove_level(side, index, key).nil? || changed }
+        upserts.reduce(removed) { |changed, key| !set_level(side, index, key, updates.fetch(key)).nil? || changed }
       end
 
       def best_level(side, index)
@@ -161,38 +166,40 @@ module Bitflyer
         key && side[key]
       end
 
-      def apply_level(side, index, level)
-        price = level.fetch('price')
-        size = level.fetch('size')
-        raise ArgumentError, 'Order book price and size must be finite non-negative numbers' unless
-          valid_level_number?(price) && valid_level_number?(size)
+      def check_final_depth(side, upserts, removals)
+        added = upserts.count { |key| !side.key?(key) }
+        removed = removals.count { |key| side.key?(key) }
+        return if side.size + added - removed <= MAX_LEVELS_PER_SIDE
 
-        return if price.zero?
-
-        key = price.to_r
-        return remove_level(side, index, key) if size.zero?
-
-        set_level(side, index, key, price, size)
+        raise ArgumentError, "Order book side exceeds #{MAX_LEVELS_PER_SIDE} levels"
       end
 
-      def set_level(side, index, key, price, size)
-        existing = side[key]
-        return if existing && existing.price.eql?(price) && existing.size.eql?(size)
+      def level_updates(levels)
+        # @type var updates: Hash[Rational, Level]
+        updates = {}
+        levels.each do |level|
+          price = level.fetch('price')
+          size = level.fetch('size')
+          raise ArgumentError, 'Order book price and size must be finite non-negative numbers' unless
+            valid_level_number?(price) && valid_level_number?(size)
 
-        raise ArgumentError, "Order book side exceeds #{MAX_LEVELS_PER_SIDE} levels" if new_level_over_limit?(side, key)
+          updates[price.to_r] = Level.new(price: price, size: size) unless price.zero?
+        end
+        updates
+      end
+
+      def set_level(side, index, key, level)
+        existing = side[key]
+        return if existing && existing.price.eql?(level.price) && existing.size.eql?(level.size)
 
         index.add(key) unless existing
-        side[key] = Level.new(price: price, size: size)
+        side[key] = level
       end
 
       def remove_level(side, index, key)
         removed = side.delete(key)
         index.remove(key) if removed
         removed
-      end
-
-      def new_level_over_limit?(side, key)
-        !side.key?(key) && side.size >= MAX_LEVELS_PER_SIDE
       end
 
       def valid_level_number?(value)
