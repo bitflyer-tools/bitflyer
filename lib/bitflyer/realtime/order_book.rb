@@ -59,7 +59,10 @@ module Bitflyer
         @lock.synchronize do
           next unless @ready
 
-          @current ||= View.new(bids: sorted_levels(@bids).reverse, asks: sorted_levels(@asks))
+          @current ||= View.new(
+            bids: (@sorted_bids ||= sorted_levels(@bids).reverse.freeze),
+            asks: (@sorted_asks ||= sorted_levels(@asks).freeze)
+          )
         end
       end
 
@@ -108,6 +111,8 @@ module Bitflyer
         @ask_index = PriceIndex.new(descending: false)
         @best_bid = nil
         @best_ask = nil
+        @sorted_bids = nil
+        @sorted_asks = nil
         @current = nil
         @top_of_book = nil
         @ready = false
@@ -118,9 +123,10 @@ module Bitflyer
         asks = message.fetch('asks')
         raise ArgumentError, 'Order book sides must be arrays' unless bids.is_a?(Array) && asks.is_a?(Array)
 
-        @current = nil
-        best_bid = merge_side(@bids, bids, @bid_index)
-        best_ask = merge_side(@asks, asks, @ask_index)
+        @sorted_bids = @current = nil if merge_side(@bids, bids, @bid_index)
+        @sorted_asks = @current = nil if merge_side(@asks, asks, @ask_index)
+        best_bid = best_level(@bids, @bid_index)
+        best_ask = best_level(@asks, @ask_index)
         @top_of_book = nil unless @best_bid.equal?(best_bid) && @best_ask.equal?(best_ask)
         @best_bid = best_bid
         @best_ask = best_ask
@@ -131,11 +137,11 @@ module Bitflyer
         upserts, removals = updates.keys.partition { |key| updates.fetch(key).size.positive? }
         check_final_depth(side, upserts, removals)
 
-        removals.each { |key| index.remove(key) if side.delete(key) }
-        upserts.each do |key|
-          index.add(key) unless side.key?(key)
-          side[key] = updates.fetch(key)
-        end
+        removed = removals.reduce(false) { |changed, key| !remove_level(side, index, key).nil? || changed }
+        upserts.reduce(removed) { |changed, key| !set_level(side, index, key, updates.fetch(key)).nil? || changed }
+      end
+
+      def best_level(side, index)
         key = index.best
         key && side[key]
       end
@@ -160,6 +166,20 @@ module Bitflyer
           updates[price.to_r] = Level.new(price: price, size: size) unless price.zero?
         end
         updates
+      end
+
+      def set_level(side, index, key, level)
+        existing = side[key]
+        return if existing && existing.price.eql?(level.price) && existing.size.eql?(level.size)
+
+        index.add(key) unless existing
+        side[key] = level
+      end
+
+      def remove_level(side, index, key)
+        removed = side.delete(key)
+        index.remove(key) if removed
+        removed
       end
 
       def valid_level_number?(value)
