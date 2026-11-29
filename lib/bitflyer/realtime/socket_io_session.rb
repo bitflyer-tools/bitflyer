@@ -3,6 +3,7 @@
 require 'json'
 require 'openssl'
 require 'securerandom'
+require_relative 'socket_io_protocol'
 
 module Bitflyer
   module Realtime
@@ -44,9 +45,10 @@ module Bitflyer
         when '3' then @heartbeat.receive_pong(socket: socket)
         when '41' then @connection.disconnect(socket: socket)
         when '42' then emit_message(json: prefix.post_match, socket: socket)
-        when '430' then authenticated(json: prefix.post_match, socket: socket)
-        when /\A43[1-9]\d*\z/
-          @subscriptions.acknowledge_subscription(id: code[2..].to_i, json: prefix.post_match, socket: socket)
+        when SocketIOProtocol::AUTHENTICATION_ACK then authenticated(json: prefix.post_match, socket: socket)
+        when SocketIOProtocol::SUBSCRIPTION_ACK
+          id = Regexp.last_match(1).to_i
+          SocketIOProtocol.acknowledge_subscription(@subscriptions, id, prefix.post_match, socket)
         end
       rescue JSON::ParserError
         puts 'Invalid JSON in realtime frame'
@@ -109,7 +111,7 @@ module Bitflyer
           return if !@connection.transport.equal?(socket) || @awaiting_authentication
           return unless @subscriptions.before_start { @awaiting_authentication = true }
         end
-        socket&.send "420#{['auth', auth_params].to_json}"
+        socket&.send SocketIOProtocol.encode_authentication(auth_params)
       end
 
       def emit_message(json:, socket: @connection.transport)
