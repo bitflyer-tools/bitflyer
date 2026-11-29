@@ -370,6 +370,36 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     release.close
   end
 
+  { 'addition first' => [[5_001, 1], [1, 0]], 'removal first' => [[1, 0], [5_001, 1]] }.each do |order, entries|
+    it "keeps a full book ready when a delta replaces a bid with the #{order}" do
+      book
+      frame('0{}')
+      frame('431[null]')
+      board(snapshot, bids: (1..5_000).map { |price| [price, 1] })
+
+      board(delta, bids: entries)
+
+      expect(book).to be_ready
+      expect(book.current.bids.size).to eq(5_000)
+      expect(book.current.bids.last.price).to eq(2)
+      expect(book.top_of_book.best_bid.price).to eq(5_001)
+    end
+  end
+
+  it 'uses the last update for each distinct price when counting and applying ask changes' do
+    stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 2)
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, asks: [[8, 1], [9, 1]])
+
+    board(delta, asks: [[7, 1], [6, 1], [7.0, 3], [8, 2], [9, 0], [6.0, 0], [8.0, 0], [9.0, 4]])
+
+    expect(book).to be_ready
+    expect(book.current.asks.map { |level| [level.price, level.size] }).to eq([[7.0, 3], [9.0, 4]])
+    expect(book.top_of_book.best_ask.price).to eq(7.0)
+  end
+
   it 'invalidates the book when deltas push a side past the configured level limit and recovers on a valid snapshot' do
     stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 2)
     book
@@ -378,7 +408,8 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[8, 1], [9, 2]])
     expect(book).to be_ready
 
-    expect { board(delta, bids: [[10, 1]]) }.to output(/Order book side exceeds 2 levels/).to_stdout
+    expect { board(delta, bids: [[10, 1], [8, 0], [8, 3], [7, 0]]) }
+      .to output(/Order book side exceeds 2 levels/).to_stdout
     expect(book).not_to be_ready
     expect(book.current).to be_nil
 
