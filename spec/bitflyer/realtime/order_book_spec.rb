@@ -8,6 +8,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   let(:events) { {} }
   let(:client) { Bitflyer.realtime_client }
   let(:book) { client.order_book(product_code: 'BTC_JPY') }
+  let(:live_book) { book.instance_variable_get(:@order_book) }
   let(:delta) { 'lightning_board_BTC_JPY' }
   let(:snapshot) { 'lightning_board_snapshot_BTC_JPY' }
 
@@ -74,13 +75,32 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current.spread).to be_nil
   end
 
+  it 'exposes no mutator on the handle and stays unavailable after shutdown' do
+    expect(book).to be_an_instance_of(Bitflyer::Realtime::OrderBook::Handle)
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, bids: [[8, 1]])
+    expect(book).to be_ready
+
+    client.shutdown
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
+
+    %i[replace update invalidate].each { |mutator| expect(book).not_to respond_to(mutator) }
+    expect { book.replace('bids' => [{ 'price' => 200, 'size' => 1 }], 'asks' => []) }
+      .to raise_error(NoMethodError)
+
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
+  end
+
   it 'reuses the full view after empty deltas and no-op level updates' do
     book
     frame('0{}')
     frame('431[null]')
     board(snapshot, bids: [[8, 1]], asks: [[10, 2]])
     view = book.current
-    expect(book).not_to receive(:sorted_levels)
+    expect(live_book).not_to receive(:sorted_levels)
 
     board(delta)
     expect(book.current).to equal(view)
@@ -95,7 +115,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[8, 1], [9, 2]], asks: [[12, 3], [10, 4]])
     original = book.current
 
-    expect(book).to receive(:sorted_levels).exactly(2).times.and_call_original
+    expect(live_book).to receive(:sorted_levels).exactly(2).times.and_call_original
     board(delta, bids: [[8, 0], [11, 5]])
     bid_update = book.current
     expect(bid_update.bids.map(&:price)).to eq([11, 9])
@@ -126,7 +146,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(replacement.bids.map(&:price)).to eq([8])
     expect(replacement.asks.map(&:price)).to eq([11])
 
-    book.invalidate
+    live_book.invalidate
     expect(book.current).to be_nil
     board(delta, bids: [[12, 1]], asks: [[13, 1]])
     expect(book.current).to be_nil
@@ -143,7 +163,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     top = book.top_of_book
 
     %i[@bids @asks].each do |name|
-      side = book.instance_variable_get(name)
+      side = live_book.instance_variable_get(name)
       %i[each each_key each_value keys values].each { |method| expect(side).not_to receive(method) }
     end
     board(delta, bids: [[8, 5]])
@@ -160,7 +180,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     before = book.top_of_book
 
     %i[@bids @asks].each do |name|
-      side = book.instance_variable_get(name)
+      side = live_book.instance_variable_get(name)
       %i[each each_key each_value keys values].each { |method| expect(side).not_to receive(method) }
     end
 
@@ -195,7 +215,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[8, 1], [9, 2]], asks: [[12, 3], [10, 4]])
     before_delta = book.top_of_book
 
-    expect(book).not_to receive(:sorted_levels)
+    expect(live_book).not_to receive(:sorted_levels)
     board(delta, bids: [[9.0, 0]])
     top = book.top_of_book
     expect([top.best_bid.price, top.best_ask.price, top.spread]).to eq([8, 10, 2])
