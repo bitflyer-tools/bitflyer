@@ -147,8 +147,9 @@ describe Bitflyer::HTTP::Public::Client do
     end
 
     it 'passes a String from_date through unchanged' do
-      client.chats(from_date: '2025-01-10T00:00:00.000')
-      expect(connection).to have_received(:get).with('/v1/getchats', from_date: '2025-01-10T00:00:00.000')
+      from_date = '2025-01-10T09:00:00.123+09:00'
+      client.chats(from_date: from_date)
+      expect(connection).to have_received(:get).with('/v1/getchats', from_date: from_date)
     end
   end
 end
@@ -192,12 +193,23 @@ describe 'Public health requests' do
       allow(http).to receive(:request).and_return(http_response)
     end
 
-    it 'sends an ISO 8601 formatted from_date query parameter' do
-      frozen_time = Time.new(2025, 1, 10, 0, 0, 0, '+00:00')
-      client.chats(from_date: frozen_time)
+    it 'encodes the same UTC cutoff for equivalent times with different offsets' do
+      instant = Time.utc(2025, 1, 10, 0, 0, 0, 123_000)
+      client.chats(from_date: instant)
+      client.chats(from_date: instant.getlocal('+09:00').freeze)
       expect(http).to have_received(:request).with(
-        have_attributes(method: 'GET', path: '/v1/getchats?from_date=2025-01-10T00%3A00%3A00.000')
-      )
+        have_attributes(method: 'GET', path: '/v1/getchats?from_date=2025-01-10T00%3A00%3A00.123')
+      ).twice
+    end
+
+    it 'encodes the default cutoff five days before the current instant in UTC' do
+      instant = Time.utc(2025, 1, 15, 0, 0, 0, 123_000)
+      allow(Time).to receive(:now).and_return(instant.getlocal('+00:00'), instant.getlocal('+09:00'))
+
+      2.times { client.chats }
+      expect(http).to have_received(:request).with(
+        have_attributes(method: 'GET', path: '/v1/getchats?from_date=2025-01-10T00%3A00%3A00.123')
+      ).twice
     end
   end
 end
