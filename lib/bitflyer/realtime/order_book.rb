@@ -80,8 +80,8 @@ module Bitflyer
           next unless @ready
 
           @current ||= View.new(
-            bids: (@sorted_bids ||= sorted_levels(@bids).reverse.freeze),
-            asks: (@sorted_asks ||= sorted_levels(@asks).freeze)
+            bids: (@sorted_bids ||= @bid_index.ordered_levels(@bids).freeze),
+            asks: (@sorted_asks ||= @ask_index.ordered_levels(@asks).freeze)
           )
         end
       end
@@ -192,7 +192,7 @@ module Bitflyer
         existing = side[key]
         return if existing && existing.price.eql?(level.price) && existing.size.eql?(level.size)
 
-        index.add(key) unless existing
+        existing ? index.update_level(key, level) : index.add(key)
         side[key] = level
       end
 
@@ -204,10 +204,6 @@ module Bitflyer
 
       def valid_level_number?(value)
         (value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)) && value >= 0
-      end
-
-      def sorted_levels(side)
-        side.values.sort_by(&:price)
       end
     end
   end
