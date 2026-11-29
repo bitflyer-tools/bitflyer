@@ -95,9 +95,18 @@ module Bitflyer
       end
 
       def expire(socket)
-        expired_socket = @registry.lock.synchronize { @connection.transport if @registry.expire_setup_subscriptions }
-        close_subscription_timeout(expired_socket) if expired_socket
-        expire_runtime_subscriptions(socket)
+        expired = @registry.lock.synchronize do
+          return unless @connection.transport.equal?(socket)
+          next :setup_timeout if @registry.expire_setup_subscriptions
+          return unless socket.open?
+
+          @registry.expire_runtime_subscriptions
+        end
+        return close_subscription_timeout(socket) if expired == :setup_timeout
+
+        expired.each do |channel|
+          @notifications.failure(socket, channel, 'Timed out waiting for subscription acknowledgment')
+        end
       end
 
       def subscribed_callback(channel, token, socket)
@@ -141,17 +150,6 @@ module Bitflyer
         @session_authenticated = false
         @session_ready = false
         @notifications.reset
-      end
-
-      def expire_runtime_subscriptions(socket)
-        expired = @registry.lock.synchronize do
-          return unless @connection.transport.equal?(socket) && socket.open?
-
-          @registry.expire_runtime_subscriptions
-        end
-        expired.each do |channel|
-          @notifications.failure(socket, channel, 'Timed out waiting for subscription acknowledgment')
-        end
       end
 
       def registered_channels = @feeds.channels | @registry.channels

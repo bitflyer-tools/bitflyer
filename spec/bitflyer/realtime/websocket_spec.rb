@@ -1763,6 +1763,34 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(websocket.websocket_client).to equal(replacement)
   end
 
+  it 'expires pending setup subscriptions only when polling their transport' do
+    now = 100_000
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
+    client = realtime_client
+    client.ticker_btc_jpy = ->(_message) {}
+    websocket = client.websocket_client
+    subscriptions = websocket.instance_variable_get(:@subscriptions)
+    replacement = instance_double(Bitflyer::Realtime::Transport, send: true, open?: true, close: nil)
+    replacement_handlers = {}
+    stub_transport(replacement, replacement_handlers)
+    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    allow(transport).to receive_messages(closed?: true, reconnectable?: true, close: nil)
+    handlers.fetch(:close).call(nil)
+    websocket.reconnect
+    receive_frame('0{}', replacement_handlers)
+    expect(replacement).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]').once
+
+    now += 10_000
+    subscriptions.expire(transport)
+    expect(transport).not_to have_received(:close)
+    expect(replacement).not_to have_received(:close)
+
+    subscriptions.expire(replacement)
+    expect(replacement).to have_received(:close).once
+    expect(subscription_failed).not_to have_received(:call)
+  end
+
   it 'signals readiness on setup when there are no subscriptions' do
     realtime_client
     receive_frame('0{}')
