@@ -1,25 +1,27 @@
 module Bitflyer
   module Realtime
+    type subscription_command = [:subscribe, Symbol, Integer] | [:unsubscribe, Symbol, nil]
+
     class SubscriptionRegistry
       ACK_TIMEOUT_MS: Integer
 
-      @log: realtime_logger
+      @dispatch: ^(Transport?, subscription_command) -> void
       @subscription_writer: Mutex
       @channel_callbacks: Hash[Symbol, message_callback]
       @subscription_tokens: Hash[Symbol, Object]
-      @next_subscription_id: Integer
-      @last_setup_subscription_id: Integer
+      @next_subscription_sequence: Integer
+      @setup_subscription_limit: Integer
       @pending_setup_subscription_count: Integer
       @pending_subscription_ids: Hash[Symbol, Integer]
       @pending_subscriptions: Hash[Integer, [Symbol, (:queued | Integer | nil)]]
       @acknowledged_subscriptions: Hash[Symbol, bool]
       @subscription_rejected: bool
       @subscription_ack_deadline: Integer?
-      @subscription_frames: Array[[Transport?, String, Integer?]]
+      @subscription_commands: Array[[Transport?, subscription_command]]
 
       attr_reader lock: Mutex
 
-      def initialize: (realtime_logger) -> void
+      def initialize: () { (Transport?, subscription_command) -> void } -> void
       def reset: () -> void
       def channels: () -> Array[Symbol]
       def callbacks: () -> WebSocketClient::_ChannelCallbacks
@@ -29,7 +31,7 @@ module Bitflyer
       def token: (Symbol) -> Object?
       def callback: (Symbol, Object?) -> message_callback?
       def setup: (Array[Symbol], Transport?) -> void
-      def acknowledge: (Integer, String) -> ([Symbol, untyped] | :expired)?
+      def acknowledge: (Integer) { () -> [untyped]? } -> ([Symbol, untyped] | :expired)?
       def expire_runtime_subscriptions: () -> Array[Symbol]
       def queue_subscription: (Symbol, Transport?) -> void
       def cancel_subscription: (Symbol, Transport?, bool) -> void
@@ -39,7 +41,7 @@ module Bitflyer
 
       private
 
-      def take_subscription_frame: () -> [Transport?, String]?
+      def take_subscription_command: () -> [Transport?, subscription_command]?
       def begin_subscription_dispatch?: (Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
       def remove_pending_subscription: (Symbol) -> void
@@ -70,7 +72,7 @@ module Bitflyer
       def order_book: (product_code: String) -> OrderBook
       def unsubscribe: (channel_name: Symbol) -> void
       def subscribe_channels: (?socket: Transport?, ?authenticated: bool) -> void
-      def acknowledge_subscription: (id: Integer, json: String, ?socket: Transport?) -> void
+      def acknowledge_subscription: (Integer, Transport?) { () -> [untyped]? } -> void
       def expire: (Transport) -> void
       def subscribed_callback: (Symbol, Object?, Transport?) -> message_callback?
       def deliver: (Symbol, Array[untyped], Transport?) -> void
