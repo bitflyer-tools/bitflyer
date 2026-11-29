@@ -116,6 +116,7 @@ Pass `code` to include a two-factor authentication code when required.
 
 Use the public HTTP client to fetch the upcoming funding rate and its UTC settlement time,
 or to retrieve past rates in descending order by calculation time.
+Both methods raise `ArgumentError` before sending a request if `product_code` is `nil`.
 
 ```ruby
 require 'bitflyer'

@@ -33,10 +33,14 @@ module Bitflyer
         end
 
         def funding_rate(product_code:)
+          raise ArgumentError, 'product_code is required' if product_code.nil?
+
           @connection.get('/v1/getfundingrate', product_code: product_code).body
         end
 
         def funding_rate_history(product_code:, from: nil, to: nil, count: nil)
+          raise ArgumentError, 'product_code is required' if product_code.nil?
+
           query = { product_code: product_code, from: from, to: to, count: count }
           @connection.get('/v1/getfundingratehistory', query).body
         end
