@@ -17,7 +17,7 @@ module Bitflyer
       @acknowledged_subscriptions: Hash[Symbol, bool]
       @subscription_rejected: bool
       @subscription_ack_deadline: Integer?
-      @subscription_commands: Array[[Transport?, subscription_command]]
+      @subscription_commands: Hash[Object, [Transport?, subscription_command]]
 
       attr_reader lock: Mutex
 
