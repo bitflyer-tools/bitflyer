@@ -11,7 +11,7 @@ describe Bitflyer::HTTP::Private::Client do
     let(:body) { '[{"product_code":"FX_BTC_JPY","side":"BUY","size":0.25}]' }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       allow(http).to receive(:request).and_return(response)
       allow(Time).to receive(:now).and_return(Time.at(1_000_000))
     end
@@ -45,27 +45,27 @@ describe Bitflyer::HTTP::Private::Client do
 
     %i[child_order_type side size].each do |field|
       it "rejects an omitted #{field} before making an HTTP request" do
-        expect(Net::HTTP).not_to receive(:start)
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
         expect { client.send_child_order(**order.reject { |key, _| key == field }) }
           .to raise_error(ArgumentError, "missing keyword: :#{field}")
       end
 
       it "rejects a nil #{field} before making an HTTP request" do
-        expect(Net::HTTP).not_to receive(:start)
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
         expect { client.send_child_order(**order.merge(field => nil)) }
           .to raise_error(ArgumentError, "#{field} is required")
       end
     end
 
     it 'rejects a nil product_code before making an HTTP request' do
-      expect(Net::HTTP).not_to receive(:start)
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
       expect { client.send_child_order(**order.merge(product_code: nil)) }
         .to raise_error(ArgumentError, 'product_code is required')
     end
 
     [{}, { price: nil }].each do |price_option|
       it "rejects a limit order with #{price_option.empty? ? 'an omitted' : 'a nil'} price before making an HTTP request" do
-        expect(Net::HTTP).not_to receive(:start)
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
         expect { client.send_child_order(**order.merge(child_order_type: 'LIMIT', **price_option)) }
           .to raise_error(ArgumentError, 'price is required for LIMIT orders')
       end
@@ -78,7 +78,7 @@ describe Bitflyer::HTTP::Private::Client do
       it "posts a complete #{order_type} order" do
         http = instance_double(Net::HTTP)
         response = instance_double(Net::HTTPOK, code: '200', body: '{"child_order_acceptance_id":"123"}')
-        allow(Net::HTTP).to receive(:start).and_return(http)
+        allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
         params = order.merge(child_order_type: order_type, **price_option)
         expect(http).to receive(:request) do |request|
           expect(request).to be_an_instance_of(Net::HTTP::Post)
@@ -122,7 +122,7 @@ describe Bitflyer::HTTP::Private::Client do
     let(:path) { '/v1/me/getbalancehistory' }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
     end
 
     it 'fetches on demand, preserves response order, and advances the cursor using the lowest ID' do
@@ -161,7 +161,7 @@ describe Bitflyer::HTTP::Private::Client do
     end
 
     it 'does not make a request when the budget is zero' do
-      expect(Net::HTTP).not_to receive(:start)
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
 
       expect(client.each_balance_history(max_pages: 0).to_a).to be_empty
     end
@@ -181,7 +181,7 @@ describe Bitflyer::HTTP::Private::Client do
     let(:http) { instance_double(Net::HTTP) }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       allow(http).to receive(:request).and_return(instance_double(Net::HTTPOK, code: '200', body: '[]'))
     end
 
@@ -210,7 +210,7 @@ describe Bitflyer::HTTP::Private::Client do
     let(:response) { instance_double(Net::HTTPOK, code: '200', body: '[{"id":75,"parent_order_state":"ACTIVE"}]') }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       allow(http).to receive(:request).and_return(response)
       allow(Time).to receive(:now).and_return(Time.at(1_000_000))
     end
@@ -339,14 +339,14 @@ describe Bitflyer::HTTP::Private::Client do
 
     %i[bank_account_id amount].each do |field|
       it "rejects a missing #{field} before posting" do
-        expect(Net::HTTP).not_to receive(:start)
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
         expect { client.withdraw(**fields.except(field)) }.to raise_error(ArgumentError, /missing keyword: :#{field}/)
       end
     end
 
     %i[bank_account_id amount currency_code].each do |field|
       it "rejects a nil #{field} before posting" do
-        expect(Net::HTTP).not_to receive(:start)
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
         expect { client.withdraw(**fields.merge(field => nil)) }.to raise_error(ArgumentError, "#{field} is required")
       end
     end
@@ -354,7 +354,7 @@ describe Bitflyer::HTTP::Private::Client do
     [BigDecimal('12000'), Rational(12_000, 1), Complex(12_000, 0), '12000',
      Float::INFINITY, -Float::INFINITY, Float::NAN].each do |amount|
       it "rejects amount #{amount.inspect} before making an HTTP request" do
-        expect(Net::HTTP).not_to receive(:start)
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
         expect { client.withdraw(**fields.merge(amount: amount)) }
           .to raise_error(ArgumentError, 'amount must be an Integer or a finite Float')
       end
@@ -362,7 +362,7 @@ describe Bitflyer::HTTP::Private::Client do
 
     [12_000, 12_000.5].each do |amount|
       it "sends #{amount.inspect} as a JSON number with the default currency" do
-        allow(Net::HTTP).to receive(:start).and_return(http)
+        allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
         expect(http).to receive(:request) do |request|
           expect(request).to be_a(Net::HTTP::Post)
           expect(request.path).to eq('/v1/me/withdraw')
@@ -377,7 +377,7 @@ describe Bitflyer::HTTP::Private::Client do
     end
 
     it 'includes the supplied two-factor authentication code' do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       expect(http).to receive(:request) do |request|
         expect(JSON.parse(request.body)).to include('code' => '012345')
         response
@@ -393,7 +393,7 @@ describe Bitflyer::HTTP::Private::Client do
     it 'sends integer and floating-point order fields as JSON numbers' do
       http = instance_double(Net::HTTP)
       response = instance_double(Net::HTTPOK, code: '200', body: '{"child_order_acceptance_id":"123"}')
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       expect(http).to receive(:request) do |request|
         expect(request.path).to eq('/v1/me/sendchildorder')
         expect(JSON.parse(request.body)).to include(
@@ -408,14 +408,14 @@ describe Bitflyer::HTTP::Private::Client do
     end
 
     it 'rejects a fractional expiration before making an HTTP request' do
-      expect(Net::HTTP).not_to receive(:start)
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
       expect { client.send_child_order(child_order_type: 'MARKET', side: 'BUY', size: 1, minute_to_expire: 1.5) }
         .to raise_error(ArgumentError, 'minute_to_expire must be an Integer')
     end
 
     [BigDecimal('0.01'), Rational(1, 100), '0.01', Float::INFINITY, Float::NAN].each do |size|
       it "rejects size #{size.inspect} before making an HTTP request" do
-        expect(Net::HTTP).not_to receive(:start)
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
         expect { client.send_child_order(child_order_type: 'MARKET', side: 'BUY', size: size) }
           .to raise_error(ArgumentError, 'size must be an Integer or a finite Float')
       end
@@ -427,12 +427,12 @@ describe Bitflyer::HTTP::Private::Client do
     let(:condition) { { product_code: 'BTC_JPY', condition_type: 'MARKET', side: 'BUY', size: 1 } }
 
     it 'rejects a missing parameters keyword before making an HTTP request' do
-      expect(Net::HTTP).not_to receive(:start)
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
       expect { client.send_parent_order }.to raise_error(ArgumentError, /missing keyword: :parameters/)
     end
 
     it 'rejects a hash before making an HTTP request' do
-      expect(Net::HTTP).not_to receive(:start)
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
       expect { client.send_parent_order(parameters: condition) }.to raise_error(ArgumentError, 'parameters must be an array')
     end
 
@@ -442,7 +442,7 @@ describe Bitflyer::HTTP::Private::Client do
 
       [count - 1, count + 1].each do |invalid_count|
         it "rejects #{invalid_count} conditions for #{description} before making an HTTP request" do
-          expect(Net::HTTP).not_to receive(:start)
+          expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
 
           expect { client.send_parent_order(parameters: Array.new(invalid_count, condition), **order_options) }
             .to raise_error(ArgumentError, "#{method || 'SIMPLE'} requires exactly #{count} in parameters (got #{invalid_count})")
@@ -453,7 +453,7 @@ describe Bitflyer::HTTP::Private::Client do
         http = instance_double(Net::HTTP)
         response = instance_double(Net::HTTPOK, code: '200', body: '{}')
         parameters = Array.new(count) { |index| condition.merge(size: count - index) }
-        allow(Net::HTTP).to receive(:start).and_return(http)
+        allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
         expect(http).to receive(:request) do |request|
           expect(request).to be_a(Net::HTTP::Post)
           expect(request.path).to eq('/v1/me/sendparentorder')
@@ -467,7 +467,7 @@ describe Bitflyer::HTTP::Private::Client do
     end
 
     it 'rejects a BigDecimal quantity in a string-keyed condition before making an HTTP request' do
-      expect(Net::HTTP).not_to receive(:start)
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
       parameters = [condition.transform_keys(&:to_s).merge('size' => BigDecimal('0.01'))]
       expect { client.send_parent_order(parameters: parameters) }
         .to raise_error(ArgumentError, 'size must be an Integer or a finite Float')
@@ -483,7 +483,7 @@ describe Bitflyer::HTTP::Private::Client do
       required_fields = type == 'MARKET' ? %i[product_code condition_type side size] : extra_fields.keys
       required_fields.each do |field|
         it "rejects a #{type} condition missing #{field} before making an HTTP request" do
-          expect(Net::HTTP).not_to receive(:start)
+          expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
           incomplete = condition.merge(condition_type: type, **extra_fields).reject { |key, _| key == field }
 
           expect { client.send_parent_order(parameters: [condition, incomplete], order_method: 'IFD') }
@@ -494,7 +494,7 @@ describe Bitflyer::HTTP::Private::Client do
 
     [0, -1].each do |offset|
       it "rejects a TRAIL offset of #{offset} before making an HTTP request" do
-        expect(Net::HTTP).not_to receive(:start)
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
         trail = condition.merge(condition_type: 'TRAIL', offset: offset)
 
         expect { client.send_parent_order(parameters: [trail]) }
@@ -503,7 +503,7 @@ describe Bitflyer::HTTP::Private::Client do
     end
 
     it 'rejects a nil required field in a string-keyed condition before making an HTTP request' do
-      expect(Net::HTTP).not_to receive(:start)
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
       incomplete = condition.transform_keys(&:to_s).merge('condition_type' => 'LIMIT', 'price' => nil)
 
       expect { client.send_parent_order(parameters: [incomplete]) }
@@ -511,14 +511,14 @@ describe Bitflyer::HTTP::Private::Client do
     end
 
     it 'rejects a non-hash condition before making an HTTP request' do
-      expect(Net::HTTP).not_to receive(:start)
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
 
       expect { client.send_parent_order(parameters: [nil]) }
         .to raise_error(ArgumentError, 'each parent order condition must be a hash')
     end
 
     it 'rejects duplicate condition keys before making an HTTP request' do
-      expect(Net::HTTP).not_to receive(:start)
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
       duplicate = condition.merge(condition_type: 'LIMIT', 'condition_type' => 'MARKET')
 
       expect { client.send_parent_order(parameters: [duplicate]) }
@@ -532,7 +532,7 @@ describe Bitflyer::HTTP::Private::Client do
       string_trail = condition.transform_keys(&:to_s).merge('condition_type' => 'TRAIL', 'offset' => 100)
       mixed = { product_code: 'BTC_JPY', 'condition_type' => 'STOP_LIMIT', side: 'BUY', 'size' => 1,
                 price: 28_800, 'trigger_price' => 29_000 }.freeze
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       expect(http).to receive(:request) do |request|
         expect(request.path).to eq('/v1/me/sendparentorder')
         expect(request.body).to eq(JSON.generate(
@@ -553,7 +553,7 @@ describe Bitflyer::HTTP::Private::Client do
     let(:http) { instance_double(Net::HTTP) }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       allow(Time).to receive(:now).and_return(Time.at(1_000_000))
     end
 
@@ -587,7 +587,7 @@ describe Bitflyer::HTTP::Private::Client do
     let(:response) { instance_double(Net::HTTPOK, code: '200', body: '[{"id":75}]') }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       allow(http).to receive(:request).and_return(response)
     end
 

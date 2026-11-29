@@ -90,6 +90,11 @@ that connection and the next request opens a new one.
 HTTP responses outside the 2xx range raise `Bitflyer::HTTP::ResponseError`. The error provides
 the numeric HTTP status in `status` and the raw response body in `body`.
 
+The HTTP response status line and headers share a 64 KiB (65,536 byte) limit, including
+informational responses and line endings. Exceeding this limit raises
+`Bitflyer::HTTP::ResponseHeadersTooLargeError` and closes the connection. The next request
+opens a new connection.
+
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
 Exceeding this limit raises `Bitflyer::HTTP::ResponseTooLargeError` for any HTTP status and closes
 the connection. The next request opens a new connection.
