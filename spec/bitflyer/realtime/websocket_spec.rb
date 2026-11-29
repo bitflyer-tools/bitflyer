@@ -1955,6 +1955,21 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(ready_notifications.pop(timeout: 5)).to be(true)
   end
 
+  it 'reports malformed acknowledgment JSON and accepts a corrected acknowledgment' do
+    client.ready = nil
+    client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |_message| }
+    receive_frame('0{}')
+    expect(socket).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]')
+
+    expect { receive_frame('431[') }.to output("Invalid JSON in realtime frame\n").to_stdout
+    client.ready = ready
+    expect(ready_notifications).to be_empty
+    expect(socket).not_to have_received(:close)
+
+    receive_frame('431[null]')
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+  end
+
   it 'delivers public events without credentials while suppressing acknowledged private events' do
     events = Queue.new
     client.subscribe(channel_name: :parent_order_events) { |message| events << message }
