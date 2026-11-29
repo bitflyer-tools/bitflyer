@@ -284,7 +284,8 @@ in arrival order when a book update fails. Views already read stay unchanged as 
 
 Updates with a non-finite or negative price or size invalidate the book until a valid
 snapshot arrives. Zero-price levels are ignored, and a zero size removes the level at its price.
-Each side retains at most 5,000 price levels; a snapshot or delta that would push a side past
+Within a snapshot or delta, the last entry for each price determines its final size.
+Each side retains at most 5,000 price levels. A message whose resulting depth would exceed
 that limit invalidates the book until a valid snapshot arrives.
 
 See the [snapshot](https://bf-lightning-api.readme.io/docs/realtime-board-snapshot) and
