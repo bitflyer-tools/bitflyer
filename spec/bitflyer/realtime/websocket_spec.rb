@@ -2202,6 +2202,20 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
       expect(events.pop(timeout: 5)).to eq({ 'order_id' => 'valid-order' })
     end
 
+    it 'logs a fixed diagnostic for a private callback error and delivers the next event' do
+      sizes = Queue.new
+      client.subscribe(channel_name: :child_order_events) { |event| sizes << Integer(event.fetch('size')) }
+      receive_frame('0{}')
+      receive_frame('430[null]')
+      receive_frame('431[null]')
+
+      expect do
+        receive_frame('42["child_order_events",{"size":"demo-private-size"}]')
+        receive_frame('42["child_order_events",{"size":2}]')
+        expect(sizes.pop(timeout: 5)).to eq(2)
+      end.to output("Realtime callback failed\n").to_stdout.and output('').to_stderr
+    end
+
     it 'requests authentication on handshake and signals readiness on acknowledgement' do
       receive_frame('0{}')
 
