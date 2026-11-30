@@ -193,8 +193,8 @@ module Bitflyer
 
       def notify_disconnected(error, callback)
         callback.call(error)
-      rescue StandardError => e
-        warn e.full_message(highlight: false)
+      rescue StandardError
+        warn 'Realtime disconnected callback failed'
       end
     end
   end
