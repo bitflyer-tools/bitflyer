@@ -21,7 +21,8 @@ module Bitflyer
                      :authentication_succeeded?, :emit_message
       def_delegators :@heartbeat, :send_ping, :wait_pong, :receive_pong, :ping_interval, :ping_interval=,
                      :ping_timeout, :ping_timeout=, :last_ping_at, :last_ping_at=, :last_pong_at, :last_pong_at=
-      def_delegators :@subscriptions, :subscribe, :unsubscribe, :order_book, :channel_names, :channel_callbacks,
+      def_delegators :@subscriptions, :subscribe, :unsubscribe, :order_book, :release_order_book,
+                     :channel_names, :channel_callbacks,
                      :ready, :ready=, :subscription_failed, :subscription_failed=,
                      :subscribe_channels
       def_delegators :@dispatcher, :disconnected, :disconnected=
