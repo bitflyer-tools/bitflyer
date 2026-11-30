@@ -136,9 +136,11 @@ module Bitflyer
       SUBSCRIPTION_ACK: Regexp
       FIRST_SUBSCRIPTION_ID: Integer
 
+      def self.decode_setup: (String) -> Hash[String, untyped]?
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
       def self.acknowledge_subscription: (SubscriptionSession, Integer, String, Transport?) -> void
+      private def self.valid_heartbeat_value?: (untyped, Integer) -> bool
     end
 
     class SocketIOSession
@@ -172,7 +174,7 @@ module Bitflyer
 
       def accept_authentication_response: (Transport?) -> bool
       def reject_authentication: (String, socket: Transport?) -> void
-      def apply_setup: (untyped, Transport?) -> bool
+      def apply_setup: (Hash[String, untyped]?, Transport?) -> bool
       def awaiting_setup?: (session_deadline) -> bool
       def authentication_deadline: () -> [Integer, :authentication]?
       def session_deadline_elapsed?: (deadline) -> bool
