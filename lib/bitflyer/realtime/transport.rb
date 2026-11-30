@@ -8,7 +8,7 @@ require 'websocket/driver'
 
 module Bitflyer
   module Realtime
-    class Transport
+    class Transport # rubocop:disable Metrics/ClassLength
       HANDSHAKE_TIMEOUT = 10
       MAX_MESSAGE_SIZE = 1024 * 1024
       READ_SIZE = 16 * 1024
@@ -27,6 +27,8 @@ module Bitflyer
       def initialize(ssl_context: nil)
         @ssl_context = ssl_context
         @driver_lock = Mutex.new
+        @write_lock = Mutex.new
+        @outbound_frames = []
         @close_lock = Mutex.new
         @handlers = {}
         @close_state = nil
@@ -43,7 +45,9 @@ module Bitflyer
         @url = url.sub(/\Ahttps:/, 'wss:')
         @socket = connect_tls(uri)
         setup_driver.start
-        @thread = Thread.new { read_messages }
+        flush_writes
+        # Publish the reader thread before it can parse a setup frame.
+        @driver_lock.synchronize { @thread = Thread.new { read_messages } }
       ensure
         terminate(notify: false) unless @thread
       end
@@ -61,7 +65,7 @@ module Bitflyer
       end
 
       def send(data)
-        sent = @driver_lock.synchronize { @driver&.text(data) if open? }
+        sent = flush_writes { @driver_lock.synchronize { @driver&.text(data) if open? } }
         sent == true && !closed?
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
         terminate(e)
@@ -70,6 +74,7 @@ module Bitflyer
 
       def close
         @driver_lock.synchronize { @driver&.close if open? }
+        flush_writes(wait: false)
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error
         nil
       ensure
@@ -81,13 +86,43 @@ module Bitflyer
       end
 
       def write(data)
+        # The driver writes while encoding or parsing under its lock. Drain the
+        # resulting frames separately so TLS writes cannot hold that lock.
+        @outbound_frames << data
+        data.bytesize
+      end
+
+      private
+
+      def flush_writes(wait: true)
+        return unless wait ? @write_lock.lock : @write_lock.try_lock
+
+        begin
+          result = yield if block_given?
+          while (frame = next_outbound_frame)
+            write_frame(frame)
+          end
+          result
+        ensure
+          @write_lock.unlock if @write_lock.owned?
+        end
+      end
+
+      def next_outbound_frame
+        @driver_lock.synchronize do
+          frame = @outbound_frames.shift
+          # A parser that queues another frame must be able to start draining it.
+          @write_lock.unlock unless frame
+          frame
+        end
+      end
+
+      def write_frame(data)
         socket = @socket
         raise IOError, 'WebSocket is closed' if closed? || !socket
 
         Timeout.timeout(WRITE_TIMEOUT) { socket.write(data) }
       end
-
-      private
 
       def setup_driver
         @events = []
@@ -137,19 +172,26 @@ module Bitflyer
       end
 
       def parse(data)
+        pending_write = false
         events = @driver_lock.synchronize do
           @driver&.parse(data)
+          pending_write = !@outbound_frames.empty?
           @events.shift(@events.size)
         end
+        flush_writes(wait: false) if pending_write
         # Callbacks can send messages or shut down the client.
         events.each do |event, payload|
           break if closed?
 
-          case event
-          when :error then terminate(payload)
-          when :close then terminate
-          else @handlers[event]&.call(payload)
-          end
+          dispatch_event(event, payload)
+        end
+      end
+
+      def dispatch_event(event, payload)
+        case event
+        when :error then terminate(payload)
+        when :close then terminate
+        else @handlers[event]&.call(payload)
         end
       end
 

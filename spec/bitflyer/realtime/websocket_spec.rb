@@ -268,7 +268,7 @@ end
 
 describe Bitflyer::Realtime::WebSocketClient do
   let(:socket) do
-    instance_double(Bitflyer::Realtime::Transport, open?: true, closed?: false, reconnectable?: false, send: nil, close: nil,
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, open?: true, closed?: false, reconnectable?: false, send: nil, close: nil,
                     close_for_shutdown: nil)
   end
   let(:handlers) { {} }
@@ -537,7 +537,7 @@ describe Bitflyer::Realtime::WebSocketClient do
     let(:pongs) { Queue.new }
     let(:notifications) { Queue.new }
     let(:replacement) do
-      instance_double(Bitflyer::Realtime::Transport, send: nil, close: nil, close_for_shutdown: nil,
+      instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, close: nil, close_for_shutdown: nil,
                       open?: true, closed?: false, reconnectable?: false)
     end
 
@@ -769,8 +769,8 @@ describe Bitflyer::Realtime::WebSocketClient do
 end
 
 describe Bitflyer::Realtime::WebSocketClient, 'when replacing a socket' do
-  let(:original_socket) { instance_double(Bitflyer::Realtime::Transport, reconnectable?: false) }
-  let(:replacement_socket) { instance_double(Bitflyer::Realtime::Transport) }
+  let(:original_socket) { instance_double(Bitflyer::Realtime::Transport, thread: nil, reconnectable?: false) }
+  let(:replacement_socket) { instance_double(Bitflyer::Realtime::Transport, thread: nil) }
   let(:message_handlers) { {} }
 
   before do
@@ -858,7 +858,7 @@ end
 RSpec.describe Bitflyer::Realtime::WebSocketClient do
   subject(:client) { described_class.new(host: 'wss://example.test', key: key, secret: secret) }
 
-  let(:socket) { instance_double(Bitflyer::Realtime::Transport, on: nil, send: true, close: nil, connect: nil, open?: true) }
+  let(:socket) { instance_double(Bitflyer::Realtime::Transport, thread: nil, on: nil, send: true, close: nil, connect: nil, open?: true) }
   let(:key) { nil }
   let(:secret) { nil }
 
@@ -1034,6 +1034,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   def stub_transport(socket, events)
+    allow(socket).to receive(:thread).and_return(nil)
     allow(socket).to receive(:on) { |event, &handler| events[event] = handler }
     allow(socket).to receive(:connect) { events.fetch(:open).call }
     allow(socket).to receive(:close_for_shutdown)
@@ -1942,7 +1943,7 @@ end
 
 describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
   let(:socket) do
-    instance_double(Bitflyer::Realtime::Transport, on: nil, send: nil, close: nil, connect: nil, open?: true, closed?: false,
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, on: nil, send: nil, close: nil, connect: nil, open?: true, closed?: false,
                     close_for_shutdown: nil)
   end
   let(:host) { 'wss://example.test' }
@@ -2244,7 +2245,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
   subject(:client) { described_class.new(host: 'wss://example.test', key: 'key', secret: 'secret', debug: true) }
 
   let(:socket) do
-    instance_double(Bitflyer::Realtime::Transport, on: nil, connect: nil, send: nil, closed?: false, close_for_shutdown: nil)
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, on: nil, connect: nil, send: nil, closed?: false, close_for_shutdown: nil)
   end
 
   before do
