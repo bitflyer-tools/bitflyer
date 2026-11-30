@@ -25,6 +25,8 @@ module Bitflyer
       end
 
       def send_ping
+        # @type var ping: PingWrite?
+        # @type var sent_at: Integer?
         socket = @connection.transport
         return unless socket
 

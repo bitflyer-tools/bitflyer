@@ -66,7 +66,10 @@ module Bitflyer
       # Transport writes, closes, and user callbacks run outside those locks.
       def connection_events
         ConnectionLifecycle::Events.new(
-          reset: ->(socket, stopping: false) { reset_session(socket, stopping: stopping) },
+          reset: lambda do |socket, stopping: false|
+            # @type var stopping: bool
+            reset_session(socket, stopping: stopping)
+          end,
           replace: ->(socket, publish) { replace_transport(socket, publish) },
           opened: -> { @protocol.opened },
           message: ->(payload, socket) { handle_message(payload: payload, socket: socket) },
