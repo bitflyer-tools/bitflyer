@@ -138,7 +138,6 @@ module Bitflyer
         http = (@http ||= Net::HTTP.start(
           @uri.host.to_s, @uri.port, use_ssl: true, keep_alive_timeout: 10, max_retries: 0, ignore_eof: false
         ))
-        sign_request(request, request.path, request.body)
         request_with_retry(http, request)
       rescue StandardError
         close_session
@@ -149,6 +148,7 @@ module Bitflyer
         # Each attempt buffers its own body, so a failed GET can restart safely.
         retry_get = request.method == 'GET'
         begin
+          sign_request(request, request.path, request.body)
           http.request(request) { |response| response.body = read_response_body(response) }
         rescue Net::OpenTimeout, RequestTimeoutError
           raise
