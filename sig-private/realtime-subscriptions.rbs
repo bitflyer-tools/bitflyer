@@ -84,6 +84,8 @@ module Bitflyer
 
       private
 
+      def queue_or_reject_subscription: (Symbol channel_name) -> Transport?
+
       def cancel_subscriptions: () { () -> Array[Symbol] } -> void
       def reset: () -> void
       def registered_channels: () -> Array[Symbol]

@@ -36,13 +36,7 @@ module Bitflyer
         @log.call("Subscribe #{channel_name}")
         rejected_socket = @registry.lock.synchronize do
           @registry.register(channel_name, block)
-          next unless @session_ready
-
-          socket = @connection.transport
-          next socket unless subscription_allowed?(channel_name)
-
-          @registry.queue_subscription(channel_name, socket)
-          nil
+          queue_or_reject_subscription(channel_name) if @session_ready
         end
         @registry.flush
         @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED) if rejected_socket
@@ -163,6 +157,14 @@ module Bitflyer
       end
 
       private
+
+      def queue_or_reject_subscription(channel_name)
+        socket = @connection.transport
+        return socket unless subscription_allowed?(channel_name)
+
+        @registry.queue_subscription(channel_name, socket)
+        nil
+      end
 
       def cancel_subscriptions
         socket = @connection.synchronize do
