@@ -34,7 +34,7 @@ describe Bitflyer do
 
   describe '.realtime_client' do
     let(:socket) do
-      double('websocket transport', open?: true, closed?: false, reconnectable?: false, connect: nil, on: nil, close: nil,
+      double('websocket transport', thread: nil, open?: true, closed?: false, reconnectable?: false, connect: nil, on: nil, close: nil,
              close_for_shutdown: nil, send: nil)
     end
 
@@ -74,10 +74,15 @@ describe Bitflyer do
     end
 
     def read_realtime_frame(peer, driver)
-      frame = nil
-      driver.on(:message) { |event| frame ||= event.data }
-      driver.parse(peer.readpartial(4096)) until frame
-      frame
+      @realtime_frames ||= {}
+      frames = @realtime_frames.fetch(driver) do
+        [].tap do |buffer|
+          driver.on(:message) { |event| buffer << event.data }
+          @realtime_frames[driver] = buffer
+        end
+      end
+      driver.parse(peer.readpartial(4096)) while frames.empty?
+      frames.shift
     end
 
     it 'returns a Realtime::Client instance' do
@@ -165,7 +170,7 @@ describe Bitflyer do
     end
 
     it 'automatically reconnects after the transport closes while active' do
-      replacement = double('replacement transport', open?: true, closed?: false, reconnectable?: false, connect: nil, on: nil, close: nil,
+      replacement = double('replacement transport', thread: nil, open?: true, closed?: false, reconnectable?: false, connect: nil, on: nil, close: nil,
                            close_for_shutdown: nil)
       reconnected = Queue.new
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
@@ -291,7 +296,7 @@ describe Bitflyer do
     end
 
     it 'authenticates, resubscribes, and signals readiness when the greeting arrives during connect' do
-      replacement = double('replacement transport', closed?: false, reconnectable?: false, close_for_shutdown: nil, close: nil)
+      replacement = double('replacement transport', thread: nil, closed?: false, reconnectable?: false, close_for_shutdown: nil, close: nil)
       callbacks = {}
       ready = Queue.new
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
@@ -530,11 +535,79 @@ describe Bitflyer do
       end
     end
 
+    it 'processes an acknowledgment and event while the second replay write is blocked' do
+      allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
+      TCPServer.open('127.0.0.1', 0) do |server|
+        use_tcp_peer(server)
+        @client = Bitflyer.realtime_client('key', 'secret')
+        transport = @client.websocket_client.websocket_client
+        ready = Queue.new
+        events = Queue.new
+        stalled = Queue.new
+        resume = Queue.new
+        @client.ready = -> { ready << :ready }
+        @client.child_order_events = ->(event) { events << event }
+        @client.ticker_btc_jpy = ->(_event) {}
+        first = '421["subscribe","child_order_events"]'
+        second = '422["subscribe","lightning_ticker_BTC_JPY"]'
+        peer = replacement_peer = writer = nil
+
+        Timeout.timeout(5) do
+          peer = server.accept
+          driver = send_greeting(peer, '0{}')
+          expect(read_realtime_frame(peer, driver)).to start_with('420["auth",')
+          raw_socket = transport.instance_variable_get(:@socket)
+          writes = 0
+          allow(raw_socket).to receive(:write).and_wrap_original do |write, data|
+            writes += 1
+            if writes == 2
+              stalled << Thread.current
+              resume.pop
+            end
+            write.call(data)
+          end
+          driver.text('430[null]')
+          expect(read_realtime_frame(peer, driver)).to eq(first)
+          writer = stalled.pop
+
+          driver.text('431[null]')
+          driver.text('42["child_order_events",{"event_type":"ORDER"}]')
+          expect(events.pop).to eq('event_type' => 'ORDER')
+          expect(ready).to be_empty
+
+          resume.close
+          expect(read_realtime_frame(peer, driver)).to eq(second)
+          driver.text('432[null]')
+          expect(ready.pop).to eq(:ready)
+
+          peer.close
+          replacement_peer = server.accept
+          driver = send_greeting(replacement_peer, '0{}')
+          expect(read_realtime_frame(replacement_peer, driver)).to start_with('420["auth",')
+          driver.text('430[null]')
+          expect(read_realtime_frame(replacement_peer, driver)).to eq(first)
+          expect(read_realtime_frame(replacement_peer, driver)).to eq(second)
+          driver.text('431[null]')
+          driver.text('42["child_order_events",{"event_type":"ORDER"}]')
+          expect(events.pop).to eq('event_type' => 'ORDER')
+          expect(ready).to be_empty
+          driver.text('432[null]')
+          expect(ready.pop).to eq(:ready)
+        end
+      ensure
+        resume&.close
+        @client&.shutdown
+        writer&.join(5)
+        peer&.close
+        replacement_peer&.close
+      end
+    end
+
     %i[reset eof].each do |disconnect|
       it "reconnects after #{disconnect} closes the socket during a ping write" do
         allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
         transport = Bitflyer::Realtime::Transport.new
-        replacement = double('replacement transport', open?: true, on: nil, close_for_shutdown: nil)
+        replacement = double('replacement transport', thread: nil, open?: true, on: nil, close_for_shutdown: nil)
         allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport, replacement)
         ping_started = Queue.new
         write_released = Queue.new
@@ -577,7 +650,7 @@ describe Bitflyer do
       it "retries when #{write_error} interrupts the handshake request" do
         allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
         interrupted_transport = Bitflyer::Realtime::Transport.new
-        replacement = double('replacement transport', open?: true, on: nil, close_for_shutdown: nil)
+        replacement = double('replacement transport', thread: nil, open?: true, on: nil, close_for_shutdown: nil)
         peer = double('socket', close: nil)
         allow(peer).to receive(:write).and_raise(write_error)
         allow(interrupted_transport).to receive(:connect_tls).and_return(peer)

@@ -72,14 +72,16 @@ module Bitflyer
       end
 
       def subscribe_channels(socket: @connection.transport, authenticated: false)
-        @registry.lock.synchronize do
+        background = @registry.lock.synchronize do
           return if !@connection.transport.equal?(socket) || @session_ready
 
           @session_authenticated = authenticated
           @session_ready = true
-          @registry.setup(registered_channels, socket)
+          channels = registered_channels
+          @registry.setup(channels, socket)
+          replay_scheduled?(socket, channels)
         end
-        @registry.flush
+        @registry.flush unless background
         notify_ready(socket)
       end
 
@@ -146,6 +148,17 @@ module Bitflyer
       end
 
       private
+
+      def replay_scheduled?(socket, channels)
+        return true if channels.empty?
+        return false unless Thread.current.equal?(socket&.thread)
+
+        @registry.flush_in_background do |error|
+          @log.call(error)
+          socket&.close
+        end
+        true
+      end
 
       def cancel_subscriptions
         socket = @connection.synchronize do
