@@ -8,5 +8,5 @@ target :lib do
 
   library 'forwardable', 'json', 'net-http', 'openssl', 'securerandom', 'socket', 'timeout', 'uri'
 
-  configure_code_diagnostics(D::Ruby.default)
+  configure_code_diagnostics(D::Ruby.strict)
 end
