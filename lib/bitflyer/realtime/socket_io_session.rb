@@ -155,7 +155,9 @@ module Bitflyer
           return false unless awaiting_setup?(@session_deadline)
 
           @heartbeat.setup(body)
-          @session_deadline = authentication_deadline || :established
+          # @type var established: :established
+          established = :established
+          @session_deadline = authentication_deadline || established
           true
         end
       end
