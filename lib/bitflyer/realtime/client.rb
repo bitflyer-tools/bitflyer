@@ -36,6 +36,10 @@ module Bitflyer
         @websocket_client.order_book(product_code:)
       end
 
+      def release_order_book(product_code:)
+        @websocket_client.release_order_book(product_code:)
+      end
+
       def unsubscribe(channel_name)
         @websocket_client.unsubscribe(channel_name: channel_name.to_sym)
       end
