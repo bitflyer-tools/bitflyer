@@ -25,6 +25,7 @@ module Bitflyer
       def reset: () -> void
       def channels: () -> Array[Symbol]
       def callbacks: () -> WebSocketClient::_ChannelCallbacks
+      def registered?: (Symbol) -> bool
       def register: (Symbol, message_callback) -> void
       def unregister?: (Symbol) -> bool
       def acknowledged?: (Symbol) -> bool
@@ -70,6 +71,7 @@ module Bitflyer
       def channel_callbacks: () -> WebSocketClient::_ChannelCallbacks
       def subscribe: (channel_name: Symbol) { (untyped) -> void } -> void
       def order_book: (product_code: String) -> OrderBook::Handle
+      def release_order_book: (product_code: String) -> void
       def unsubscribe: (channel_name: Symbol) -> void
       def subscribe_channels: (?socket: Transport?, ?authenticated: bool) -> void
       def acknowledge_subscription: (Integer, Transport?) { () -> [untyped]? } -> void
@@ -80,6 +82,7 @@ module Bitflyer
 
       private
 
+      def cancel_subscriptions: () { () -> Array[Symbol] } -> void
       def reset: () -> void
       def registered_channels: () -> Array[Symbol]
       def message_token: (Symbol, Array[untyped], Transport?) -> Object?
@@ -117,10 +120,12 @@ module Bitflyer
       def include?: (Symbol) -> bool
       def invalidate: () -> void
       def register: (String) -> [OrderBook::Handle, Symbol, Symbol]
+      def release: (String) -> [Symbol, Symbol]?
       def route: (Symbol, Array[untyped]) { (Symbol) -> bool } -> void
 
       private
 
+      def product_channels: (String) -> [Symbol, Symbol]
       def register_order_book: (Symbol, Symbol) -> OrderBook
     end
 
