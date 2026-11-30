@@ -102,6 +102,8 @@ module Bitflyer
       end
 
       def connect_tls(uri)
+        # @type var tcp: TCPSocket?
+        # @type var connected: (OpenSSL::SSL::SSLSocket | TCPSocket)?
         hostname = uri.hostname
         raise ArgumentError, 'Realtime connections require a TLS hostname' unless hostname
 
@@ -116,6 +118,7 @@ module Bitflyer
       end
 
       def read_messages
+        # @type var failure: StandardError?
         socket = @socket
         return unless socket
 
@@ -157,6 +160,7 @@ module Bitflyer
       end
 
       def terminate(error = nil, notify: true)
+        # @type var closing: bool
         closing = false
         socket = @close_lock.synchronize do
           return if @close_state
