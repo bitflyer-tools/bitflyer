@@ -42,9 +42,8 @@ module Bitflyer
 
         messages.each do |message|
           handler.call(message)
-        rescue StandardError => e
-          puts e
-          puts e.backtrace&.join("\n")
+        rescue StandardError
+          next
         end
       end
 

@@ -50,11 +50,8 @@ module Bitflyer
           id = Regexp.last_match(1).to_i
           SocketIOProtocol.acknowledge_subscription(@subscriptions, id, prefix.post_match, socket)
         end
-      rescue JSON::ParserError
-        puts 'Invalid JSON in realtime frame'
-      rescue StandardError => e
-        puts e
-        puts e.backtrace&.join("\n")
+      rescue StandardError
+        nil
       end
 
       def setup_by_response(json:, socket: @connection.transport)
