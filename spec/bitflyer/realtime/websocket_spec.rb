@@ -2229,6 +2229,17 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
     it_behaves_like 'a rejected authentication response', '[{"message":"Invalid API key"}]'
     it_behaves_like 'a rejected authentication response', '[]'
+    it_behaves_like 'a rejected authentication response', '['
+
+    it 'reports malformed authentication JSON to the disconnected callback' do
+      receive_frame('0{}')
+      receive_frame('430[')
+
+      errors = []
+      client.disconnected = ->(error) { errors << error }
+
+      expect(errors).to match([an_instance_of(RuntimeError).and(have_attributes(message: 'Authentication failed: ['))])
+    end
 
     it 'logs a fixed diagnostic for a malformed private event and delivers the next event' do
       events = Queue.new
