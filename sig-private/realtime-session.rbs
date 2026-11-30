@@ -61,7 +61,7 @@ module Bitflyer
       def synchronize: [T] () { () -> T } -> T
       def inactive?: () -> bool
       def reset_backoff: () -> void
-      def reject_authentication: () -> void
+      def reject_authentication: (socket: Transport?) -> bool
       def handle_close: (error: untyped, ?socket: Transport?, ?complete_close: (^() -> void)?) -> void
       def disconnect: (?socket: Transport?) -> void
       def connect: () -> void
