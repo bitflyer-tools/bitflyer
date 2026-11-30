@@ -169,6 +169,7 @@ module Bitflyer
       end
 
       def read_response_body(response)
+        # @type var oversized: bool
         body = +''
         oversized = false
         result = response.read_body do |chunk|
