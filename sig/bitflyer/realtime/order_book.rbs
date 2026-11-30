@@ -28,7 +28,7 @@ module Bitflyer
               | (Range[Integer?] range) -> Array[Level]?
         def fetch: (int index) -> Level
                   | [T] (int index, T default) -> (Level | T)
-                  | [T] (int index) { (int index) -> T } -> (Level | T)
+                  | [I < _ToInt, T] (I index) { (I index) -> T } -> (Level | T)
         def first: () -> Level?
                  | (int count) -> Array[Level]
         def last: () -> Level?
