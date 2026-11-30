@@ -76,11 +76,11 @@ module Bitflyer
       def disconnected=(callback)
         error = @lock.synchronize do
           @disconnected = callback
-          next unless callback
-
-          pending_error = @pending_authentication_error
-          @pending_authentication_error = nil
-          pending_error
+          if callback
+            pending_error = @pending_authentication_error
+            @pending_authentication_error = nil
+            pending_error
+          end
         end
         notify_disconnected(error, callback) if error && callback
         callback
@@ -176,6 +176,7 @@ module Bitflyer
       end
 
       def deliver_disconnects(notification)
+        # @type var notification: [untyped, disconnected_callback]?
         while notification
           notify_disconnected(*notification)
           notification = next_disconnect_notification
