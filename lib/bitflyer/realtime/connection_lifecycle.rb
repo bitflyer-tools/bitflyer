@@ -43,7 +43,7 @@ module Bitflyer
         @log.call(error)
         synchronize do
           connecting_socket = @connection&.transport
-          next if inactive? || !(@events.reset.call(socket) || (socket && connecting_socket.equal?(socket)))
+          return if inactive? || !(@events.reset.call(socket) || (socket && connecting_socket.equal?(socket)))
 
           # Keep retries gated until the previous session has been invalidated.
           complete_close&.call
@@ -57,6 +57,8 @@ module Bitflyer
       end
 
       def connect
+        # @type var connection: ConnectionAttempt?
+        # @type var connected: bool?
         connection = start_connection
         return unless connection
 

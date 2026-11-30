@@ -113,12 +113,16 @@ module Bitflyer
       def expire(socket)
         expired = @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
-          next :setup_timeout if @registry.expire_setup_subscriptions
-          return unless socket.open?
 
-          @registry.expire_runtime_subscriptions
+          if @registry.expire_setup_subscriptions
+            :setup_timeout
+          else
+            return unless socket.open?
+
+            @registry.expire_runtime_subscriptions
+          end
         end
-        return close_subscription_timeout(socket) if expired == :setup_timeout
+        return close_subscription_timeout(socket) if expired.is_a?(Symbol)
 
         expired.each do |channel|
           @notifications.failure(socket, channel, 'Timed out waiting for subscription acknowledgment')
