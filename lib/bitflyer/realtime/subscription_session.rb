@@ -6,7 +6,7 @@ require_relative 'subscription_notifications'
 
 module Bitflyer
   module Realtime
-    class SubscriptionSession
+    class SubscriptionSession # rubocop:disable Metrics/ClassLength
       def initialize(connection, registry, feeds, dispatcher, log)
         @connection = connection
         @registry = registry
@@ -52,23 +52,23 @@ module Bitflyer
       end
 
       def unsubscribe(channel_name:)
-        socket, expired = @connection.synchronize do
-          @registry.lock.synchronize do
-            return unless @registry.unregister?(channel_name)
+        cancel_subscriptions do
+          return unless @registry.unregister?(channel_name)
 
-            @dispatcher.discard_channel_callbacks(channel_name)
-            return if @feeds.include?(channel_name)
+          @dispatcher.discard_channel_callbacks(channel_name)
+          return if @feeds.include?(channel_name)
 
-            transport = @connection.transport
-            expired = @registry.expire_setup_subscriptions
-            @registry.cancel_subscription(channel_name, transport, @session_ready) unless expired
-            [transport, expired]
-          end
+          [channel_name]
         end
-        return close_subscription_timeout(socket) if expired
+      end
 
-        @registry.flush
-        notify_ready(socket)
+      def release_order_book(product_code:)
+        cancel_subscriptions do
+          channels = @feeds.release(product_code)
+          return unless channels
+
+          channels.reject { |channel| @registry.registered?(channel) }
+        end
       end
 
       def subscribe_channels(socket: @connection.transport, authenticated: false)
@@ -146,6 +146,24 @@ module Bitflyer
       end
 
       private
+
+      def cancel_subscriptions
+        socket, expired = @connection.synchronize do
+          @registry.lock.synchronize do
+            channels = yield
+            return if channels.empty?
+
+            transport = @connection.transport
+            expired = @registry.expire_setup_subscriptions
+            channels.each { |channel| @registry.cancel_subscription(channel, transport, @session_ready) } unless expired
+            [transport, expired]
+          end
+        end
+        return close_subscription_timeout(socket) if expired
+
+        @registry.flush
+        notify_ready(socket)
+      end
 
       def reset
         @feeds.invalidate
