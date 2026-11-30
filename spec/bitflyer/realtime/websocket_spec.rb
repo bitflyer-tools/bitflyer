@@ -716,6 +716,7 @@ describe Bitflyer::Realtime::WebSocketClient do
     callback = ->(error) { errors << error }
 
     @client.ready = -> { raise 'Authentication rejection must not signal readiness' }
+    expect(socket).to have_received(:close).once
     @client.disconnected = nil
     @client.disconnected = callback
     @client.disconnected = callback
@@ -757,6 +758,7 @@ describe Bitflyer::Realtime::WebSocketClient do
     begin
       Timeout.timeout(5) { closing.pop }
       @client.disconnected = callback
+      expect(errors).to be_empty
     ensure
       finish_close << true
       rejection.join
