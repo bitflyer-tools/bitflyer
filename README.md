@@ -315,6 +315,7 @@ The WebSocket driver rejects oversized messages before Socket.IO parsing or JSON
 The client reports the error to `disconnected` and reconnects if automatic reconnection is enabled.
 
 Each WebSocket write has a 10-second deadline. If a write on an established connection times out or detects a reset, the client reports the error to `disconnected` and replays registered subscriptions after reconnecting.
+On a write timeout, the client closes the TCP connection immediately and discards pending TLS data.
 
 Each realtime connection attempt has a 10-second deadline for TCP and TLS establishment. If that deadline expires, the client closes the connection and retries automatically.
 
