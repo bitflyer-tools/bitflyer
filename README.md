@@ -250,6 +250,8 @@ Repeated calls for a tracked product return the same read-only handle. The subsc
 can coexist with raw board callbacks.
 Call `order_book` again for the same product to retry any rejected or timed-out feed
 on the current connection. Existing raw callbacks are preserved.
+Registering a different product whose snapshot or delta channel is already managed
+by an order book raises `ArgumentError`.
 
 Call `client.release_order_book(product_code: 'BTC_JPY')` when a product leaves the watchlist.
 The released handle becomes unavailable, and the client unsubscribes from each feed that
