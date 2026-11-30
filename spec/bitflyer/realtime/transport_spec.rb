@@ -137,3 +137,20 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
   end
 end
+
+RSpec.describe Bitflyer::Realtime::Transport, '#connect URL validation' do
+  subject(:transport) { described_class.new }
+
+  {
+    'ws://example.test' => 'Realtime connections require TLS',
+    'wss:/socket' => 'Realtime connections require a TLS hostname'
+  }.each do |url, message|
+    it "rejects #{url} before opening a TCP connection" do
+      expect(TCPSocket).not_to receive(:new)
+
+      expect { transport.connect(url) }.to raise_error(ArgumentError, message)
+      expect(transport).to be_closed
+      expect(transport.thread).to be_nil
+    end
+  end
+end
