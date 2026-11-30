@@ -715,6 +715,7 @@ describe Bitflyer::Realtime::WebSocketClient do
     callback = ->(error) { errors << error }
 
     @client.ready = -> { raise 'Authentication rejection must not signal readiness' }
+    expect(socket).to have_received(:close).once
     @client.disconnected = nil
     @client.disconnected = callback
     @client.disconnected = callback
@@ -756,6 +757,7 @@ describe Bitflyer::Realtime::WebSocketClient do
     begin
       Timeout.timeout(5) { closing.pop }
       @client.disconnected = callback
+      expect(errors).to be_empty
     ensure
       finish_close << true
       rejection.join
@@ -2092,18 +2094,18 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     receive_frame('431["x"]')
     expect(started.pop(timeout: 5)).to be(true)
 
-    # "oversize" exceeds the stubbed 8-byte budget while the callback worker is blocked, so it is dropped.
-    receive_frame('432["oversize"]')
+    # Four multibyte characters plus the JSON quotes exceed the budget.
+    receive_frame('432["éééé"]')
     expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(0)
 
-    # An ordinary small failure still fits the budget and reaches the callback.
-    receive_frame('433["y"]')
-    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(3)
+    # Three multibyte characters plus the JSON quotes fit exactly.
+    receive_frame('433["ééé"]')
+    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(8)
     resume << true
     expect(failures.pop(timeout: 5)).to eq([:lightning_ticker_BTC_JPY, 'x'])
     expect(started.pop(timeout: 5)).to be(true)
     resume << true
-    expect(failures.pop(timeout: 5)).to eq([:lightning_executions_BTC_JPY, 'y'])
+    expect(failures.pop(timeout: 5)).to eq([:lightning_executions_BTC_JPY, 'ééé'])
 
     client.shutdown
     expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(0)
@@ -2187,6 +2189,17 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
     it_behaves_like 'a rejected authentication response', '[{"message":"Invalid API key"}]'
     it_behaves_like 'a rejected authentication response', '[]'
+    it_behaves_like 'a rejected authentication response', '['
+
+    it 'reports malformed authentication JSON to the disconnected callback' do
+      receive_frame('0{}')
+      receive_frame('430[')
+
+      errors = []
+      client.disconnected = ->(error) { errors << error }
+
+      expect(errors).to match([an_instance_of(RuntimeError).and(have_attributes(message: 'Authentication failed: ['))])
+    end
 
     it 'logs a fixed diagnostic for a malformed private event and delivers the next event' do
       events = Queue.new

@@ -4,6 +4,33 @@ require 'spec_helper'
 require 'bigdecimal'
 
 describe Bitflyer::HTTP::Private::Client do
+  describe '#executions' do
+    it 'refreshes the timestamp and signature when retrying an interrupted response' do
+      client = Bitflyer.http_private_client('test_key', 'test_secret')
+      http = instance_double(Net::HTTP)
+      response = instance_double(Net::HTTPOK, code: '200', body: '[{"id":1}]')
+      path = '/v1/me/getexecutions?product_code=BTC_JPY'
+      attempts = []
+      now = Time.at(1000)
+
+      allow(Time).to receive(:now) { now }
+      allow(Net::HTTP).to receive(:start).and_return(http)
+      expect(http).to receive(:request).with(have_attributes(method: 'GET', path: path)).twice do |request|
+        attempts << [request['ACCESS-TIMESTAMP'], request['ACCESS-SIGN']]
+        if attempts.one?
+          now += 5
+          raise EOFError
+        end
+        response
+      end
+
+      expect(client.executions).to eq([{ 'id' => 1 }])
+      expect(attempts).to eq(%w[1000 1005].map do |timestamp|
+        [timestamp, OpenSSL::HMAC.hexdigest('SHA256', 'test_secret', "#{timestamp}GET#{path}")]
+      end)
+    end
+  end
+
   describe '#positions' do
     let(:client) { Bitflyer.http_private_client('test_key', 'test_secret') }
     let(:http) { instance_double(Net::HTTP) }
