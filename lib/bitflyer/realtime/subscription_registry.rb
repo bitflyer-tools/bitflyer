@@ -32,6 +32,7 @@ module Bitflyer
 
       def channels = @channel_callbacks.keys
       def callbacks = @channel_callbacks.dup.freeze
+      def registered?(channel) = @channel_callbacks.key?(channel)
 
       def register(channel, callback)
         @subscription_tokens[channel] ||= Object.new
@@ -39,7 +40,7 @@ module Bitflyer
       end
 
       def unregister?(channel)
-        return false unless @channel_callbacks.key?(channel)
+        return false unless registered?(channel)
 
         @channel_callbacks.delete(channel)
         @subscription_tokens.delete(channel)

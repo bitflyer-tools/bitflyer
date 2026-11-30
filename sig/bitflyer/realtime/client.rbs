@@ -41,6 +41,7 @@ module Bitflyer
       def subscribe: (String | Symbol channel_name) { (untyped message) -> void } -> void
 
       def order_book: (product_code: String) -> OrderBook::Handle
+      def release_order_book: (product_code: String) -> void
 
       def unsubscribe: (String | Symbol channel_name) -> void
 
