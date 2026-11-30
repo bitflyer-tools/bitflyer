@@ -162,7 +162,7 @@ describe 'Public health requests' do
     let(:http_response) { instance_double(Net::HTTPOK, code: '200', body: '{"status":"NORMAL"}') }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       allow(http).to receive(:request).and_return(http_response)
     end
 
@@ -189,7 +189,7 @@ describe 'Public health requests' do
     let(:http_response) { instance_double(Net::HTTPOK, code: '200', body: '[]') }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       allow(http).to receive(:request).and_return(http_response)
     end
 

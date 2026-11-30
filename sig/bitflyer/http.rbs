@@ -2,6 +2,7 @@ module Bitflyer
   module HTTP
     BASE_URL: String
     MAX_RESPONSE_BODY_BYTES: Integer
+    MAX_RESPONSE_HEADER_BYTES: Integer
 
     class Response < Struct[untyped]
       attr_accessor body: untyped
@@ -17,6 +18,10 @@ module Bitflyer
     end
 
     class ResponseTooLargeError < StandardError
+      def initialize: () -> void
+    end
+
+    class ResponseHeadersTooLargeError < StandardError
       def initialize: () -> void
     end
 
