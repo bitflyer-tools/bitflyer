@@ -17,7 +17,7 @@ describe Bitflyer::HTTP::Connection do
     let(:http_response) { instance_double(Net::HTTPOK, code: '200', body: response_body) }
 
     before do
-      allow(Net::HTTP).to receive(:start) do |_host, _port, **_opts|
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start) do |_host, _port, **_opts|
         http = double('http')
         allow(http).to receive(:request).and_return(http_response)
         http
@@ -46,7 +46,7 @@ describe Bitflyer::HTTP::Connection do
     let(:parameters) { { omitted: nil, flag: false, zero: 0 } }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(transport)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(transport)
       allow(Time).to receive(:now).and_return(Time.at(1_000_000))
     end
 
@@ -81,7 +81,7 @@ describe Bitflyer::HTTP::Connection do
     let(:active_request_started) { Queue.new }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(transport)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(transport)
     end
 
     after do
@@ -109,7 +109,7 @@ describe Bitflyer::HTTP::Connection do
       release << true
       expect(@active_request.value.body).to eq({})
       expect(connection.get('/next').body).to eq({})
-      expect(Net::HTTP).to have_received(:start).once
+      expect(Bitflyer::HTTP.const_get(:Transport)).to have_received(:start).once
     end
 
     it 'shares the remaining time between the queued GET and its retry' do
@@ -147,7 +147,7 @@ describe Bitflyer::HTTP::Connection do
     let(:http_response) { instance_double(Net::HTTPOK, code: '200', body: response_body) }
 
     before do
-      allow(Net::HTTP).to receive(:start) do |_host, _port, **_opts|
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start) do |_host, _port, **_opts|
         http = double('http')
         allow(http).to receive(:request).and_return(http_response)
         http
@@ -166,7 +166,7 @@ describe Bitflyer::HTTP::Connection do
 
     before do
       transport = instance_double(Net::HTTP, request: response)
-      allow(Net::HTTP).to receive(:start).and_return(transport)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(transport)
     end
 
     context 'when a GET endpoint returns a plain text response' do
@@ -228,7 +228,7 @@ describe Bitflyer::HTTP::Connection do
     let(:transport) { instance_double(Net::HTTP) }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(transport)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(transport)
     end
 
     def stub_funding_request(path, query, body)
@@ -271,7 +271,7 @@ describe Bitflyer::HTTP::Connection do
 
     %i[funding_rate funding_rate_history].each do |method|
       it "rejects a nil product code for #{method} before opening an HTTP connection" do
-        expect(Net::HTTP).not_to receive(:start)
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
 
         expect { client.public_send(method, product_code: nil) }.to raise_error(ArgumentError, 'product_code is required')
       end
@@ -284,7 +284,7 @@ describe Bitflyer::HTTP::Connection do
     let(:captured_request) { nil }
 
     before do
-      allow(Net::HTTP).to receive(:start) do |_host, _port, **_opts|
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start) do |_host, _port, **_opts|
         http = double('http')
         allow(http).to receive(:request) do |req|
           @captured_request = req
@@ -345,7 +345,7 @@ describe Bitflyer::HTTP::Connection do
     let(:http_response) { instance_double(Net::HTTPOK, code: '200', body: '{}') }
 
     before do
-      allow(Net::HTTP).to receive(:start) do |_host, _port, **_opts|
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start) do |_host, _port, **_opts|
         http = double('http')
         allow(http).to receive(:request) do |req|
           @captured_request = req
