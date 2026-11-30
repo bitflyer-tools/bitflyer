@@ -139,18 +139,9 @@ module Bitflyer
       end
 
       def reject_authentication(json, socket:)
-        error = @connection.synchronize do
-          return if @connection.inactive? || !@connection.transport.equal?(socket)
+        return unless @connection.reject_authentication(socket: socket)
 
-          @connection.reject_authentication
-          @dispatcher.stop
-          @subscriptions.reset_for(socket) do
-            reset
-            @heartbeat.clear_pending
-          end
-          RuntimeError.new("Authentication failed: #{json}")
-        end
-
+        error = RuntimeError.new("Authentication failed: #{json}")
         begin
           @connection.disconnect(socket: socket)
         rescue SystemCallError, IOError => e
