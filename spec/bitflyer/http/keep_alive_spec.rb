@@ -15,7 +15,7 @@ describe 'HTTPS connection reuse' do
 
   before do
     stub_const('Bitflyer::HTTP::BASE_URL', "https://localhost:#{listener.addr[1]}")
-    allow(Net::HTTP).to receive(:start).and_wrap_original do |start, *args, **options|
+    allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_wrap_original do |start, *args, **options|
       start.call(*args, **options, cert_store: cert_store, open_timeout: 5, read_timeout: 5)
     end
   end
@@ -145,6 +145,51 @@ describe 'HTTPS connection reuse' do
 
       expect { client.health }.to raise_error(Bitflyer::HTTP::RequestTimeoutError)
       expect(server_result).to eq(['GET /v1/gethealth HTTP/1.1'] * 2)
+    end
+  end
+
+  context 'with a response header limit' do
+    let(:limit) { 32 * 1024 }
+
+    before { stub_const('Bitflyer::HTTP::MAX_RESPONSE_HEADER_BYTES', limit) }
+
+    {
+      'status line' => ->(limit) { "HTTP/1.1 200 #{'a' * limit}" },
+      'header line' => ->(limit) { "HTTP/1.1 200 OK\r\nX-Padding: #{'a' * limit}" },
+      'collection of headers' => ->(limit) { "HTTP/1.1 200 OK\r\n" + ("X-Padding: value\r\n" * (limit / 18 + 1)) }
+    }.each do |kind, prefix|
+      it "rejects an oversized #{kind} before the headers end and reconnects" do
+        serve do
+          disconnected = with_socket do |socket|
+            read_request(socket)
+            socket.write(prefix.call(limit))
+            socket.gets
+          end
+          with_socket { |socket| respond(socket) }
+          disconnected
+        end
+
+        expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
+        expect(client.ticker).to eq('status' => 'ok')
+        expect(server_result).to be_nil
+      end
+    end
+
+    it 'accepts exactly the byte limit including informational headers and reads the chunked body' do
+      status = "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nX-Padding: "
+      ending = "\r\n\r\n"
+      padding = 'a' * (limit - status.bytesize - ending.bytesize)
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("#{status}#{padding}#{ending}2\r\n{}\r\n0\r\n\r\n")
+          respond(socket)
+        end
+      end
+
+      expect(client.ticker).to eq({})
+      expect(client.ticker).to eq('status' => 'ok')
+      server_result
     end
   end
 
