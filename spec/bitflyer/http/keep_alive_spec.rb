@@ -193,6 +193,54 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with a response chunk metadata limit' do
+    let(:limit) { 128 }
+    let(:chunked_headers) { "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" }
+
+    before { stub_const('Bitflyer::HTTP::MAX_RESPONSE_CHUNK_METADATA_BYTES', limit) }
+
+    {
+      'chunk-size line with an extension' => ->(limit) { "0;pad=#{'a' * limit}" },
+      'trailer section' => ->(limit) { "0\r\n" + ("X-Trailer: yes\r\n" * (limit / 16 + 1)) }
+    }.each do |kind, prefix|
+      it "rejects an oversized #{kind} before the metadata ends and reconnects" do
+        serve do
+          disconnected = with_socket do |socket|
+            read_request(socket)
+            socket.write(chunked_headers + prefix.call(limit))
+            socket.gets
+          end
+          with_socket { |socket| respond(socket) }
+          disconnected
+        end
+
+        expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseChunkMetadataTooLargeError)
+        expect(client.ticker).to eq('status' => 'ok')
+        expect(server_result).to be_nil
+      end
+    end
+
+    it 'accepts the exact shared limit and resets it on the same connection' do
+      size_line = "2;key=value\r\n"
+      trailer = "X-Trailer: "
+      ending = "\r\n\r\n"
+      trailer += 'a' * (limit - size_line.bytesize - "0\r\n".bytesize - trailer.bytesize - ending.bytesize)
+      response = "#{chunked_headers}#{size_line}{}\r\n0\r\n#{trailer}#{ending}"
+
+      serve do
+        with_socket do |socket|
+          2.times do
+            read_request(socket)
+            socket.write(response)
+          end
+        end
+      end
+
+      2.times { expect(client.ticker).to eq({}) }
+      server_result
+    end
+  end
+
   context 'with a response body limit' do
     let(:limit) { 32 * 1024 }
 

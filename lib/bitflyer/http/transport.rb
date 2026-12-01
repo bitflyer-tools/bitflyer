@@ -4,17 +4,17 @@ require 'net/http'
 
 module Bitflyer
   module HTTP
-    module BoundedHeaderReads
-      attr_accessor :header_bytes_remaining
+    module BoundedResponseLineReads
+      attr_accessor :line_bytes_remaining, :line_limit_error
 
       def readuntil(terminator, ignore_eof = nil)
-        remaining = header_bytes_remaining
+        remaining = line_bytes_remaining
         return super if remaining.nil?
 
         length = bounded_line_length(terminator, ignore_eof, remaining)
-        raise ResponseHeadersTooLargeError if length > remaining
+        raise line_limit_error if length > remaining
 
-        self.header_bytes_remaining = remaining - length
+        self.line_bytes_remaining = remaining - length
         rbuf_consume(length)
       end
 
@@ -27,7 +27,7 @@ module Bitflyer
           index = @rbuf.index(terminator, offset)
           return index + terminator.bytesize - @rbuf_offset if index
 
-          raise ResponseHeadersTooLargeError if rbuf_size > remaining
+          raise line_limit_error if rbuf_size > remaining
 
           offset = @rbuf.bytesize
           rbuf_fill
@@ -38,21 +38,23 @@ module Bitflyer
         rbuf_size
       end
     end
-    private_constant :BoundedHeaderReads
+    private_constant :BoundedResponseLineReads
 
     class Transport < Net::HTTP
       private
 
       def begin_transport(request)
         super
-        @socket.extend(BoundedHeaderReads) unless @socket.is_a?(BoundedHeaderReads)
-        @socket.header_bytes_remaining = MAX_RESPONSE_HEADER_BYTES
+        @socket.extend(BoundedResponseLineReads) unless @socket.is_a?(BoundedResponseLineReads)
+        @socket.line_limit_error = ResponseHeadersTooLargeError
+        @socket.line_bytes_remaining = MAX_RESPONSE_HEADER_BYTES
       end
 
       def transport_request(request, &on_response)
         # @type var read_body: ^(Net::HTTPResponse) -> void
         read_body = lambda do |response|
-          @socket.header_bytes_remaining = nil
+          @socket.line_limit_error = ResponseChunkMetadataTooLargeError
+          @socket.line_bytes_remaining = response.chunked? ? MAX_RESPONSE_CHUNK_METADATA_BYTES : nil
           on_response&.call(response)
         end
         super(request, &read_body)

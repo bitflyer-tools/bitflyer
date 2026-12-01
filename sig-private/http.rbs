@@ -38,11 +38,12 @@ end
 
 module Bitflyer
   module HTTP
-    module BoundedHeaderReads : Net::BufferedIO
+    module BoundedResponseLineReads : Net::BufferedIO
       @rbuf: String
       @rbuf_offset: Integer
 
-      attr_accessor header_bytes_remaining: Integer?
+      attr_accessor line_bytes_remaining: Integer?
+      attr_accessor line_limit_error: singleton(ResponseHeadersTooLargeError) | singleton(ResponseChunkMetadataTooLargeError)
 
       def readuntil: (String terminator, ?bool? ignore_eof) -> String
 

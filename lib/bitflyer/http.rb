@@ -13,6 +13,7 @@ module Bitflyer
     BASE_URL = 'https://api.bitflyer.jp'
     MAX_RESPONSE_BODY_BYTES = 10 * 1024 * 1024
     MAX_RESPONSE_HEADER_BYTES = 64 * 1024
+    MAX_RESPONSE_CHUNK_METADATA_BYTES = 64 * 1024
     REQUEST_TIMEOUT = 30
     private_constant :REQUEST_TIMEOUT
 
@@ -77,6 +78,12 @@ module Bitflyer
     class ResponseHeadersTooLargeError < StandardError
       def initialize
         super("bitFlyer API response status and headers exceed #{MAX_RESPONSE_HEADER_BYTES} bytes")
+      end
+    end
+
+    class ResponseChunkMetadataTooLargeError < StandardError
+      def initialize
+        super("bitFlyer API response chunk metadata exceeds #{MAX_RESPONSE_CHUNK_METADATA_BYTES} bytes")
       end
     end
 
