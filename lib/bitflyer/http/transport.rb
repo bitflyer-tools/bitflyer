@@ -27,7 +27,7 @@ module Bitflyer
           index = @rbuf.index(terminator, offset)
           return index + terminator.bytesize - @rbuf_offset if index
 
-          raise ResponseHeadersTooLargeError if rbuf_size > remaining
+          raise ResponseHeadersTooLargeError if rbuf_size >= remaining
 
           offset = @rbuf.bytesize
           rbuf_fill

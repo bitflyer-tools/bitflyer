@@ -149,16 +149,15 @@ describe 'HTTPS connection reuse' do
   end
 
   context 'with a response header limit' do
-    let(:limit) { 32 * 1024 }
-
-    before { stub_const('Bitflyer::HTTP::MAX_RESPONSE_HEADER_BYTES', limit) }
+    let(:limit) { Bitflyer::HTTP::MAX_RESPONSE_HEADER_BYTES }
 
     {
-      'status line' => ->(limit) { "HTTP/1.1 200 #{'a' * limit}" },
-      'header line' => ->(limit) { "HTTP/1.1 200 OK\r\nX-Padding: #{'a' * limit}" },
-      'collection of headers' => ->(limit) { "HTTP/1.1 200 OK\r\n" + ("X-Padding: value\r\n" * (limit / 18 + 1)) }
+      'oversized status line' => ->(limit) { "HTTP/1.1 200 #{'a' * limit}" },
+      'oversized header line' => ->(limit) { "HTTP/1.1 200 OK\r\nX-Padding: #{'a' * limit}" },
+      'oversized collection of headers' => ->(limit) { "HTTP/1.1 200 OK\r\n" + ("X-Padding: value\r\n" * (limit / 18 + 1)) },
+      'unterminated header at the byte limit' => ->(limit) { "HTTP/1.1 200 OK\r\nX-Padding: ".ljust(limit, 'a') }
     }.each do |kind, prefix|
-      it "rejects an oversized #{kind} before the headers end and reconnects" do
+      it "rejects the #{kind} before the headers end and reconnects" do
         serve do
           disconnected = with_socket do |socket|
             read_request(socket)
