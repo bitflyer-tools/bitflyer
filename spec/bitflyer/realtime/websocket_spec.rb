@@ -2201,6 +2201,21 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
       expect(errors).to match([an_instance_of(RuntimeError).and(have_attributes(message: 'Authentication failed: ['))])
     end
 
+    it 'reports the authentication rejection even when closing the socket fails' do
+      allow(socket).to receive(:close).and_raise(Errno::ECONNRESET)
+      response = '[{"message":"Invalid API key"}]'
+      receive_frame('0{}')
+      receive_frame("430#{response}")
+
+      errors = []
+      client.disconnected = ->(error) { errors << error }
+
+      expect(socket).to have_received(:close).once
+      expect(errors).to match([
+        an_instance_of(RuntimeError).and(have_attributes(message: "Authentication failed: #{response}"))
+      ])
+    end
+
     it 'logs a fixed diagnostic for a malformed private event and delivers the next event' do
       events = Queue.new
       client.subscribe(channel_name: :child_order_events) { |message| events << message }
