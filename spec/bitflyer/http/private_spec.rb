@@ -225,6 +225,13 @@ describe Bitflyer::HTTP::Private::Client do
       expect(http).to have_received(:request).with(have_attributes(path: path))
     end
 
+    it 'requests active child orders without pagination cursors' do
+      client.child_orders(product_code: 'BTC_JPY', child_order_state: 'ACTIVE')
+
+      path = '/v1/me/getchildorders?product_code=BTC_JPY&child_order_state=ACTIVE'
+      expect(http).to have_received(:request).with(have_attributes(path: path))
+    end
+
     it 'preserves the default query without ID filters' do
       client.child_orders
       expect(http).to have_received(:request).with(have_attributes(path: '/v1/me/getchildorders?product_code=BTC_JPY'))
