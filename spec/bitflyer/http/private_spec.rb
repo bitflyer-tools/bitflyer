@@ -90,6 +90,17 @@ describe Bitflyer::HTTP::Private::Client do
         .to raise_error(ArgumentError, 'product_code is required')
     end
 
+    %i[LIMIT MARKET].each do |order_type|
+      it "rejects #{order_type.inspect} before posting a child order" do
+        connection = instance_double(Bitflyer::HTTP::Connection)
+        allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+        expect(connection).not_to receive(:post)
+
+        expect { client.send_child_order(**order.merge(child_order_type: order_type)) }
+          .to raise_error(ArgumentError, 'child_order_type must be a String')
+      end
+    end
+
     [{}, { price: nil }].each do |price_option|
       it "rejects a limit order with #{price_option.empty? ? 'an omitted' : 'a nil'} price before making an HTTP request" do
         expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)

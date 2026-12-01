@@ -164,6 +164,8 @@ module Bitflyer
           (Integer | Float)? price
         ) -> void
 
+        def validate_child_order_type: (String? child_order_type) -> void
+
         def order_identifier: (**String?) -> Hash[Symbol, String]
       end
     end
