@@ -29,6 +29,23 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     resume.close
   end
 
+  %w[closed disconnected].each do |state|
+    it "delivers the next queued callback when stdout is #{state}" do
+      original_stdout = $stdout
+      IO.pipe do |reader, writer|
+        $stdout = writer
+        (state == 'closed' ? writer : reader).close
+        dispatcher.enqueue_notification(transport, :ready) { raise 'private callback error' }
+        dispatcher.enqueue_callback(:ticker, token, 'next event', transport)
+        resume << true
+
+        expect(Array.new(2) { received.pop(timeout: 5) }).to eq([:running, 'next event'])
+      ensure
+        $stdout = original_stdout
+      end
+    end
+  end
+
   it 'accounts for market data and failures independently and shares their delivery order with ready' do
     stub_const("#{described_class}::CALLBACK_QUEUE_LIMIT", 1)
     stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 1)
