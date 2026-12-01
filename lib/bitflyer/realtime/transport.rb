@@ -28,12 +28,13 @@ module Bitflyer
         @ssl_context = ssl_context
         @driver_lock = Mutex.new
         @close_lock = Mutex.new
-        @handlers = {}
+        @lifecycle_handlers = {}
+        @observers = {}
         @close_state = nil
       end
 
-      def on(event, &handler)
-        @handlers[event] = handler
+      def on(event, &observer)
+        @observers[event] = observer
       end
 
       def connect(url)
@@ -88,6 +89,10 @@ module Bitflyer
       end
 
       private
+
+      def on_lifecycle(event, &handler)
+        @lifecycle_handlers[event] = handler
+      end
 
       def setup_driver
         @events = []
@@ -151,7 +156,7 @@ module Bitflyer
           case event
           when :error then terminate(payload)
           when :close then terminate
-          else @handlers[event]&.call(payload)
+          else notify_event(event, payload)
           end
         end
       end
@@ -167,9 +172,14 @@ module Bitflyer
           @socket&.close
           @socket
         end
-        @handlers[:close]&.call(error, -> { @close_state = :closed }) if socket && notify
+        notify_event(:close, error, -> { @close_state = :closed }) if socket && notify
       ensure
         @close_state = :closed if closing
+      end
+
+      def notify_event(event, payload, complete_close = nil)
+        @lifecycle_handlers[event]&.call(payload, complete_close)
+        @observers[event]&.call(payload)
       end
     end
   end

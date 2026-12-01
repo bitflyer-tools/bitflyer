@@ -7,12 +7,15 @@ module Bitflyer
       @driver: WebSocket::Driver?
       @driver_lock: Mutex
       @close_lock: Mutex
-      @handlers: Hash[Symbol, ^(untyped, ?^() -> void) -> void]
+      @lifecycle_handlers: Hash[Symbol, ^(untyped, ?(^() -> void)?) -> void]
+      @observers: Hash[Symbol, (^(untyped) -> void)?]
       @events: Array[[Symbol, untyped]]
 
       def reconnectable?: () -> bool
 
       private
+
+      def on_lifecycle: (Symbol event) { (untyped, ?(^() -> void)?) -> void } -> void
 
       def setup_driver: () -> WebSocket::Driver
 
@@ -25,6 +28,8 @@ module Bitflyer
       def parse: (String) -> void
 
       def terminate: (?untyped error, ?notify: bool) -> void
+
+      def notify_event: (Symbol event, untyped payload, ?(^() -> void)? complete_close) -> void
     end
   end
 end

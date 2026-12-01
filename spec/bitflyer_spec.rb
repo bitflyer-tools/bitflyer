@@ -34,7 +34,7 @@ describe Bitflyer do
 
   describe '.realtime_client' do
     let(:socket) do
-      double('websocket transport', open?: true, closed?: false, reconnectable?: false, connect: nil, on: nil, close: nil,
+      double('websocket transport', open?: true, closed?: false, reconnectable?: false, connect: nil, on_lifecycle: nil, close: nil,
              close_for_shutdown: nil, send: nil)
     end
 
@@ -50,7 +50,7 @@ describe Bitflyer do
     let(:connected_at) { Time.at(1_000) }
 
     before do
-      allow(socket).to receive(:on) { |event, &handler| handlers[event] = handler }
+      allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
       allow(Time).to receive(:now).and_return(connected_at)
       allow(Process).to receive(:clock_gettime).and_call_original
       allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(10_000)
@@ -165,7 +165,7 @@ describe Bitflyer do
     end
 
     it 'automatically reconnects after the transport closes while active' do
-      replacement = double('replacement transport', open?: true, closed?: false, reconnectable?: false, connect: nil, on: nil, close: nil,
+      replacement = double('replacement transport', open?: true, closed?: false, reconnectable?: false, connect: nil, on_lifecycle: nil, close: nil,
                            close_for_shutdown: nil)
       reconnected = Queue.new
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
@@ -296,7 +296,7 @@ describe Bitflyer do
       ready = Queue.new
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
       allow(socket).to receive(:send)
-      allow(replacement).to receive(:on) { |event, &callback| callbacks[event] = callback }
+      allow(replacement).to receive(:on_lifecycle) { |event, &callback| callbacks[event] = callback }
       allow(replacement).to receive(:send)
       allow(replacement).to receive(:connect) do
         callbacks[:open]&.call
@@ -534,7 +534,7 @@ describe Bitflyer do
       it "reconnects after #{disconnect} closes the socket during a ping write" do
         allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
         transport = Bitflyer::Realtime::Transport.new
-        replacement = double('replacement transport', open?: true, on: nil, close_for_shutdown: nil)
+        replacement = double('replacement transport', open?: true, on_lifecycle: nil, close_for_shutdown: nil)
         allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport, replacement)
         ping_started = Queue.new
         write_released = Queue.new
@@ -577,7 +577,7 @@ describe Bitflyer do
       it "retries when #{write_error} interrupts the handshake request" do
         allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
         interrupted_transport = Bitflyer::Realtime::Transport.new
-        replacement = double('replacement transport', open?: true, on: nil, close_for_shutdown: nil)
+        replacement = double('replacement transport', open?: true, on_lifecycle: nil, close_for_shutdown: nil)
         peer = double('socket', close: nil)
         allow(peer).to receive(:write).and_raise(write_error)
         allow(interrupted_transport).to receive(:connect_tls).and_return(peer)
