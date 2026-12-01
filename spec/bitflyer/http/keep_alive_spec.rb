@@ -149,9 +149,21 @@ describe 'HTTPS connection reuse' do
   end
 
   context 'with a response header limit' do
-    let(:limit) { 32 * 1024 }
+    let(:limit) { Bitflyer::HTTP::MAX_RESPONSE_HEADER_BYTES }
 
-    before { stub_const('Bitflyer::HTTP::MAX_RESPONSE_HEADER_BYTES', limit) }
+    it 'rejects an unterminated header at the byte limit while the peer remains open' do
+      prefix = "HTTP/1.1 200 OK\r\nX-Padding: "
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write(prefix.ljust(limit, 'a'))
+          socket.gets
+        end
+      end
+
+      expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
+      expect(server_result).to be_nil
+    end
 
     {
       'status line' => ->(limit) { "HTTP/1.1 200 #{'a' * limit}" },
