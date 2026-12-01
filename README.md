@@ -96,6 +96,11 @@ informational responses and line endings. Exceeding this limit raises
 `Bitflyer::HTTP::ResponseHeadersTooLargeError` and closes the connection. The next request
 opens a new connection.
 
+Chunk-size lines, including extensions, and trailers share a separate 64 KiB (65,536 byte)
+limit, including their line endings. Exceeding this limit raises
+`Bitflyer::HTTP::ResponseChunkMetadataTooLargeError` and closes the connection. The next request
+opens a new connection.
+
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
 Exceeding this limit raises `Bitflyer::HTTP::ResponseTooLargeError` for any HTTP status and closes
 the connection. The next request opens a new connection.
