@@ -130,6 +130,8 @@ module Bitflyer
     end
 
     module CallbackPayloadSize
+      ESCAPED_CHARACTERS: Regexp
+
       def self?.measure: (untyped, Integer) -> Integer?
 
       private
