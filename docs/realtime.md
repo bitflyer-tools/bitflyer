@@ -1,0 +1,70 @@
+---
+layout: default
+title: Realtime subscriptions
+---
+
+# Realtime subscriptions
+
+Use `Bitflyer.realtime_client` for public market data. For private order
+events, pass your API key and secret as positional arguments to
+`Bitflyer.realtime_client(key, secret)`. Private callbacks receive events
+after authentication and subscription acknowledgment on the current connection.
+
+## Channel names
+
+Replace `<product_code>` with the product code, for example `BTC_JPY`.
+The setter examples below are built into the client. See
+[`channels.rb`](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/channels.rb)
+for the full list of product codes with built-in setters.
+
+| Events | Socket.IO channel | Ruby setter example |
+| --- | --- | --- |
+| Order book snapshots | `lightning_board_snapshot_<product_code>` | `board_snapshot_btc_jpy=` |
+| Order book updates | `lightning_board_<product_code>` | `board_btc_jpy=` |
+| Ticker | `lightning_ticker_<product_code>` | `ticker_btc_jpy=` |
+| Executions | `lightning_executions_<product_code>` | `executions_btc_jpy=` |
+| Child order events | `child_order_events` | `child_order_events=` |
+| Parent order events | `parent_order_events` | `parent_order_events=` |
+
+## Register and remove callbacks
+
+Pass the full channel name as a string or symbol to `subscribe(channel_name)`
+and give it a block that takes one decoded message. A built-in setter takes a
+lambda and registers it for the same channel. Registering a second callback
+for a channel replaces the first and reuses any pending or acknowledged subscription.
+
+```ruby
+require 'bitflyer'
+
+client = Bitflyer.realtime_client
+begin
+  client.subscription_failed = ->(channel, error) { warn "#{channel}: #{error}" }
+  client.subscribe('lightning_ticker_BTC_JPY') { |ticker| p ticker }
+  puts 'Press Enter to stop watching BTC_JPY.'
+  $stdin.gets
+  client.unsubscribe('lightning_ticker_BTC_JPY')
+ensure
+  client.shutdown
+end
+```
+
+`unsubscribe(channel_name)` removes the callback and discards its pending
+events. A callback already running can finish. The client restores registered
+subscriptions on reconnect. Call `shutdown` when you finish using the client
+to close the connection and stop automatic reconnection.
+
+For subscriptions added after setup, `subscription_failed` receives the channel
+as a symbol and the error if the server rejects the request or fails to
+acknowledge it within 10 seconds of the writer starting the request. Call
+`subscribe` again to retry on the same connection.
+
+## Track an order book
+
+`order_book(product_code:)` subscribes to snapshots and updates and returns a
+read-only handle. Use `book.current` for full depth or `book.top_of_book` for
+the best bid, best ask, and spread. Both return `nil` while waiting for a
+usable snapshot. Call `release_order_book(product_code:)` to release the handle.
+Raw callbacks registered for either feed stay subscribed.
+
+See the README for [order book examples](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#live-order-book)
+and [connection status callbacks](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#connection-status-monitoring).
