@@ -75,6 +75,23 @@ RSpec.describe Bitflyer::Realtime::Transport do
     expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
   end
 
+  it 'closes an incomplete upgrade at the original handshake deadline' do
+    clock = 0
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock }
+
+    receive_chunks do |upgrade|
+      clock += described_class::HANDSHAKE_TIMEOUT
+      [upgrade.byteslice(0...-1), upgrade.byteslice(-1, 1)]
+    end
+
+    error = an_instance_of(Timeout::Error).and(have_attributes(message: 'WebSocket upgrade timed out'))
+    expect(events).to match([[:close, error]])
+    expect(socket).to have_received(:readpartial).once
+    expect(socket).to have_received(:close).once
+    expect(transport).to be_reconnectable
+  end
+
   context 'with the realtime client' do
     let(:incoming) { Queue.new }
     let(:reconnects) { Queue.new }
