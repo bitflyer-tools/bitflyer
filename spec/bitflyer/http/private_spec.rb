@@ -4,6 +4,30 @@ require 'spec_helper'
 require 'bigdecimal'
 
 describe Bitflyer::HTTP::Private::Client do
+  shared_examples 'order time in force' do
+    let(:http) { instance_double(Net::HTTP) }
+    let(:response) { instance_double(Net::HTTPOK, code: '200', body: '{}') }
+
+    before do
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
+      allow(http).to receive(:request).and_return(response)
+    end
+
+    {
+      'defaults to GTC when the keyword is omitted' => [{}, { 'time_in_force' => 'GTC' }],
+      'omits the JSON field when the keyword is nil' => [{ time_in_force: nil }, {}],
+      'serializes the supplied string' => [{ time_in_force: 'IOC' }, { 'time_in_force' => 'IOC' }]
+    }.each do |description, (options, expected)|
+      it description do
+        place_order.call(**options)
+
+        expect(http).to have_received(:request) do |request|
+          expect(JSON.parse(request.body).slice('time_in_force')).to eq(expected)
+        end
+      end
+    end
+  end
+
   describe '#executions' do
     it 'refreshes the timestamp and signature when retrying an interrupted response' do
       client = Bitflyer.http_private_client('test_key', 'test_secret')
@@ -69,6 +93,10 @@ describe Bitflyer::HTTP::Private::Client do
   describe '#send_child_order' do
     let(:client) { Bitflyer.http_private_client('test_key', 'test_secret') }
     let(:order) { { child_order_type: 'MARKET', side: 'BUY', size: 0.1 } }
+
+    it_behaves_like 'order time in force' do
+      let(:place_order) { ->(**options) { client.send_child_order(**order, **options) } }
+    end
 
     %i[child_order_type side size].each do |field|
       it "rejects an omitted #{field} before making an HTTP request" do
@@ -463,6 +491,10 @@ describe Bitflyer::HTTP::Private::Client do
   describe '#send_parent_order' do
     let(:client) { Bitflyer.http_private_client('test_key', 'test_secret') }
     let(:condition) { { product_code: 'BTC_JPY', condition_type: 'MARKET', side: 'BUY', size: 1 } }
+
+    it_behaves_like 'order time in force' do
+      let(:place_order) { ->(**options) { client.send_parent_order(parameters: [condition], **options) } }
+    end
 
     it 'rejects a missing parameters keyword before making an HTTP request' do
       expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
