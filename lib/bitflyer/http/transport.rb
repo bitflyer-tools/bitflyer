@@ -37,7 +37,7 @@ module Bitflyer
           index = @rbuf.index(terminator, offset)
           return index + terminator.bytesize - @rbuf_offset if index
 
-          raise line_limit_error if rbuf_size > remaining
+          raise line_limit_error if rbuf_size >= remaining
 
           offset = @rbuf.bytesize
           rbuf_fill
