@@ -154,15 +154,52 @@ describe Bitflyer::HTTP::Public::Client do
   end
 end
 
-describe 'Public health requests' do
+describe 'Public HTTP requests' do
   let(:client) { Bitflyer.http_public_client }
+
+  describe 'explicit nil query arguments' do
+    let(:http) { instance_double(Net::HTTP) }
+    let(:http_response) { instance_double(Net::HTTPOK, code: '200', body: '[]') }
+
+    before do
+      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(http).to receive(:request).and_return(http_response)
+    end
+
+    {
+      board: '/v1/board',
+      ticker: '/v1/ticker',
+      board_state: '/v1/getboardstate',
+      executions: '/v1/executions'
+    }.each do |method, path|
+      it "omits a nil product_code from #{method}" do
+        client.public_send(method, product_code: nil)
+        expect(http).to have_received(:request).with(have_attributes(method: 'GET', path: path))
+      end
+    end
+
+    it 'omits a nil product_code when consuming the execution enumerator' do
+      expect(client.each_execution(product_code: nil).to_a).to be_empty
+      expect(http).to have_received(:request).with(have_attributes(method: 'GET', path: '/v1/executions'))
+    end
+
+    it 'omits a nil product_code when iterating over executions with a block' do
+      client.each_execution(product_code: nil) { |execution| raise "Unexpected execution: #{execution}" }
+      expect(http).to have_received(:request).with(have_attributes(method: 'GET', path: '/v1/executions'))
+    end
+
+    it 'omits a nil from_date from chats' do
+      client.chats(from_date: nil)
+      expect(http).to have_received(:request).with(have_attributes(method: 'GET', path: '/v1/getchats'))
+    end
+  end
 
   describe 'GET /v1/gethealth' do
     let(:http) { instance_double(Net::HTTP) }
     let(:http_response) { instance_double(Net::HTTPOK, code: '200', body: '{"status":"NORMAL"}') }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       allow(http).to receive(:request).and_return(http_response)
     end
 
@@ -189,7 +226,7 @@ describe 'Public health requests' do
     let(:http_response) { instance_double(Net::HTTPOK, code: '200', body: '[]') }
 
     before do
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       allow(http).to receive(:request).and_return(http_response)
     end
 

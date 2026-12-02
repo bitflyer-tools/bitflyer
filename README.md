@@ -91,6 +91,11 @@ that connection and the next request opens a new one.
 HTTP responses outside the 2xx range raise `Bitflyer::HTTP::ResponseError`. The error provides
 the numeric HTTP status in `status` and the raw response body in `body`.
 
+The HTTP response status line and headers share a 64 KiB (65,536 byte) limit, including
+informational responses and line endings. Exceeding this limit raises
+`Bitflyer::HTTP::ResponseHeadersTooLargeError` and closes the connection. The next request
+opens a new connection.
+
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
 Exceeding this limit raises `Bitflyer::HTTP::ResponseTooLargeError` for any HTTP status and closes
 the connection. The next request opens a new connection.
@@ -250,6 +255,8 @@ Repeated calls for a tracked product return the same read-only handle. The subsc
 can coexist with raw board callbacks.
 Call `order_book` again for the same product to retry any rejected or timed-out feed
 on the current connection. Existing raw callbacks are preserved.
+Registering a different product whose snapshot or delta channel is already managed
+by an order book raises `ArgumentError`.
 
 Call `client.release_order_book(product_code: 'BTC_JPY')` when a product leaves the watchlist.
 The released handle becomes unavailable, and the client unsubscribes from each feed that
