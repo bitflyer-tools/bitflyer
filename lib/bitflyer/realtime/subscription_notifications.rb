@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'json'
-
 module Bitflyer
   module Realtime
     class SubscriptionNotifications
@@ -29,15 +27,14 @@ module Bitflyer
       end
 
       def enqueue_ready(socket, callback)
-        @dispatcher.enqueue_notification(socket, :ready) { callback.call } if callback
+        @dispatcher.enqueue_ready(socket) { callback.call } if callback
       end
 
       def failure(socket, channel, error)
         callback = @subscription_failed
         return if error.nil? || !callback
 
-        bytes = JSON.generate(error, allow_nan: true).bytesize
-        @dispatcher.enqueue_notification(socket, :subscription_failed, bytes: bytes) { callback.call(channel, error) }
+        @dispatcher.enqueue_failure(socket, error) { callback.call(channel, error) }
       end
 
       private
