@@ -373,11 +373,12 @@ describe Bitflyer::Realtime::WebSocketClient do
     release << true
   end
 
-  it 'skips JSON serialization for market data dropped by a count-saturated callback queue' do
+  it 'skips sizing market data dropped by a count-saturated callback queue' do
     stub_const("Bitflyer::Realtime::CallbackDispatcher::CALLBACK_QUEUE_LIMIT", 1)
     @attempts = [nil]
     @client = Bitflyer.realtime_client
-    allow(JSON).to receive(:generate).and_call_original
+    sizer = Bitflyer::Realtime.const_get(:CallbackPayloadSize)
+    allow(sizer).to receive(:measure).and_call_original
     release = Queue.new
     events = Queue.new
     @client.ticker_btc_jpy = lambda do |event|
@@ -388,10 +389,10 @@ describe Bitflyer::Realtime::WebSocketClient do
     receive_message('42["lightning_ticker_BTC_JPY",0]')
     expect(events.pop(timeout: 5)).to eq(0)
     receive_message('42["lightning_ticker_BTC_JPY",1]')
-    expect(JSON).to have_received(:generate).with(1, allow_nan: true)
+    expect(sizer).to have_received(:measure).with(1, anything)
 
     receive_message('42["lightning_ticker_BTC_JPY",2]')
-    expect(JSON).not_to have_received(:generate).with(2, allow_nan: true)
+    expect(sizer).not_to have_received(:measure).with(2, anything)
 
     release << true
     expect(events.pop(timeout: 5)).to eq(1)
