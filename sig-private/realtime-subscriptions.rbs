@@ -7,7 +7,7 @@ module Bitflyer
 
       @dispatch: ^(Transport?, subscription_command) -> void
       @subscription_writer: Mutex
-      @channel_callbacks: Hash[Symbol, message_callback]
+      @channel_callbacks: Hash[Symbol, message_callback?]
       @subscription_tokens: Hash[Symbol, Object]
       @next_subscription_sequence: Integer
       @setup_subscription_limit: Integer
@@ -26,7 +26,7 @@ module Bitflyer
       def channels: () -> Array[Symbol]
       def callbacks: () -> WebSocketClient::_ChannelCallbacks
       def registered?: (Symbol) -> bool
-      def register: (Symbol, message_callback) -> void
+      def register: (Symbol, message_callback?) -> void
       def unregister?: (Symbol) -> bool
       def acknowledged?: (Symbol) -> bool
       def token: (Symbol) -> Object?
@@ -69,7 +69,7 @@ module Bitflyer
       def before_start: [T] () { () -> T } -> T?
       def channel_names: () -> Array[Symbol]
       def channel_callbacks: () -> WebSocketClient::_ChannelCallbacks
-      def subscribe: (channel_name: Symbol) { (untyped) -> void } -> void
+      def subscribe: (channel_name: Symbol) ?{ (untyped) -> void } -> void
       def order_book: (product_code: String) -> OrderBook::Handle
       def release_order_book: (product_code: String) -> void
       def unsubscribe: (channel_name: Symbol) -> void

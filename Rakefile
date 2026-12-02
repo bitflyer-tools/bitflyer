@@ -87,12 +87,17 @@ def validate_websocket_subscription_signature(signatures)
   loader = RBS::EnvironmentLoader.new(core_root: nil)
   loader.add(path: Pathname(signatures))
   environment = RBS::Environment.from_loader(loader)
-  client = RBS::TypeName.parse('::Bitflyer::Realtime::WebSocketClient')
-  subscriptions = environment.class_decls.fetch(client).primary_decl.members
-                             .grep(RBS::AST::Members::MethodDefinition)
-                             .select { |method| method.kind == :instance && method.name == :subscribe }
-  expected = RBS::Parser.parse_method_type('(channel_name: Symbol) { (untyped message) -> void } -> void')
-  return if subscriptions.flat_map(&:overloads).map(&:method_type) == [expected]
+  {
+    'Client' => 'String | Symbol channel_name',
+    'WebSocketClient' => 'channel_name: Symbol'
+  }.each do |client, parameter|
+    name = RBS::TypeName.parse("::Bitflyer::Realtime::#{client}")
+    subscriptions = environment.class_decls.fetch(name).primary_decl.members
+                               .grep(RBS::AST::Members::MethodDefinition)
+                               .select { |method| method.kind == :instance && method.name == :subscribe }
+    expected = RBS::Parser.parse_method_type("(#{parameter}) ?{ (untyped message) -> void } -> void")
+    next if subscriptions.flat_map(&:overloads).map(&:method_type) == [expected]
 
-  abort 'Expected WebSocketClient#subscribe to require the channel_name: Symbol keyword and a message block'
+    abort "Expected #{client}#subscribe to accept (#{parameter}) and an optional message block"
+  end
 end
