@@ -1236,6 +1236,29 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(callbacks).to eq(channel => callback)
   end
 
+  it 'exposes nil callbacks for blockless subscriptions through either client' do
+    client = realtime_client
+    websocket = client.websocket_client
+    ticker = :lightning_ticker_BTC_JPY
+    executions = :lightning_executions_BTC_JPY
+    callback = ->(_message) {}
+
+    client.subscribe(ticker)
+    websocket.subscribe(channel_name: executions)
+    client.subscribe(:lightning_ticker_ETH_JPY, &callback)
+
+    callbacks = websocket.channel_callbacks
+    expect(callbacks).to be_frozen
+    expect(callbacks[ticker]).to be_nil
+    expect(callbacks.fetch(ticker)).to be_nil
+    expect(callbacks.fetch(executions, :missing)).to be_nil
+    expect(callbacks.fetch(:missing, :default)).to eq(:default)
+    expect(callbacks.values).to eq([nil, nil, callback])
+    expect(callbacks.each.to_a).to eq([[ticker, nil], [executions, nil], [:lightning_ticker_ETH_JPY, callback]])
+    expect(callbacks.each_pair.to_a).to eq(callbacks.each.to_a)
+    expect(callbacks.map { |_channel, handler| handler }).to eq(callbacks.values)
+  end
+
   it 'keeps order book channels registered after removing a user callback' do
     client = realtime_client
     websocket = client.websocket_client

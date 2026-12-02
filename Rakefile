@@ -20,7 +20,7 @@ task :validate_public_signatures do
     installed = Gem::Installer.at(package, install_dir: directory, ignore_dependencies: true).install
     signatures = File.join(installed.full_gem_path, 'sig')
     sh 'rbs', '-I', signatures, '-r', 'uri', '-r', 'net-http', '-r', 'forwardable', '-r', 'openssl', 'validate'
-    validate_websocket_subscription_signature(signatures)
+    validate_subscription_signatures(signatures)
     validate_websocket_channel_snapshot_signatures(signatures)
     validate_order_book_side_signatures(signatures)
     validate_private_constants_are_hidden(signatures)
@@ -81,18 +81,23 @@ def validate_order_book_side_signatures(signatures)
   end
 end
 
-def validate_websocket_subscription_signature(signatures)
+def validate_subscription_signatures(signatures)
   require 'rbs'
 
   loader = RBS::EnvironmentLoader.new(core_root: nil)
   loader.add(path: Pathname(signatures))
   environment = RBS::Environment.from_loader(loader)
-  client = RBS::TypeName.parse('::Bitflyer::Realtime::WebSocketClient')
-  subscriptions = environment.class_decls.fetch(client).primary_decl.members
-                             .grep(RBS::AST::Members::MethodDefinition)
-                             .select { |method| method.kind == :instance && method.name == :subscribe }
-  expected = RBS::Parser.parse_method_type('(channel_name: Symbol) { (untyped message) -> void } -> void')
-  return if subscriptions.flat_map(&:overloads).map(&:method_type) == [expected]
+  {
+    Client: 'String | Symbol channel_name',
+    WebSocketClient: 'channel_name: Symbol'
+  }.each do |client, parameter|
+    name = RBS::TypeName.parse("::Bitflyer::Realtime::#{client}")
+    subscriptions = environment.class_decls.fetch(name).primary_decl.members
+                               .grep(RBS::AST::Members::MethodDefinition)
+                               .select { |method| method.kind == :instance && method.name == :subscribe }
+    expected = RBS::Parser.parse_method_type("(#{parameter}) ?{ (untyped message) -> void } -> void")
+    next if subscriptions.flat_map(&:overloads).map(&:method_type) == [expected]
 
-  abort 'Expected WebSocketClient#subscribe to require the channel_name: Symbol keyword and a message block'
+    abort "Expected #{client}#subscribe to accept #{parameter} with an optional message block"
+  end
 end
