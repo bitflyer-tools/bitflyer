@@ -55,17 +55,25 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'transport observers' do
 end
 
 RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
-  it 'reports a disconnected callback error and reconnects after the pong deadline' do
+  it 'reports a disconnected callback failure and delivers later disconnects after reconnecting' do
     original = Bitflyer::Realtime::Transport.new
     replacement = Bitflyer::Realtime::Transport.new
     driver = instance_double(WebSocket::Driver::Client, state: :open, on: nil, start: nil, text: true, close: nil)
     socket = instance_double(OpenSSL::SSL::SSLSocket, close: nil)
+    replacement_socket = instance_double(OpenSSL::SSL::SSLSocket, close: nil)
     reconnect_attempts = Queue.new
     warnings = Queue.new
-    allow(WebSocket::Driver).to receive(:client).with(original, max_length: Bitflyer::Realtime::Transport::MAX_MESSAGE_SIZE).and_return(driver)
+    later_disconnects = Queue.new
+    [original, replacement].each do |transport|
+      allow(WebSocket::Driver).to receive(:client).with(transport, max_length: Bitflyer::Realtime::Transport::MAX_MESSAGE_SIZE).and_return(driver)
+      allow(transport).to receive(:read_messages)
+    end
     allow(original).to receive(:connect_tls).and_return(socket)
-    allow(original).to receive(:read_messages)
-    allow(replacement).to receive(:connect) { |url| reconnect_attempts << url }
+    allow(replacement).to receive(:connect_tls).and_return(replacement_socket)
+    allow(replacement).to receive(:connect).and_wrap_original do |connect, url|
+      connect.call(url)
+      reconnect_attempts << url
+    end
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(original, replacement)
 
     client = described_class.new(host: 'wss://example.com', key: nil, secret: nil)
@@ -80,8 +88,11 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
 
       expect(Timeout.timeout(5) { reconnect_attempts.pop }).to eq('wss://example.com/socket.io/?transport=websocket')
       expect(warnings.pop(timeout: 5)).to be(true)
+      client.disconnected = ->(error) { later_disconnects << [error] }
+      replacement.close
+      expect(later_disconnects.pop(timeout: 5)).to eq([nil])
       expect { client.shutdown }.not_to raise_error
-    end.to output(/callback failed/).to_stderr
+    end.to output("Realtime disconnected callback failed\n").to_stderr
     expect(socket).to have_received(:close).once
   ensure
     client&.shutdown
@@ -777,18 +788,34 @@ describe Bitflyer::Realtime::WebSocketClient do
     ))
   end
 
-  it 'reports an exception from a late disconnected callback and consumes the pending error' do
-    @attempts = [nil]
-    @client = Bitflyer.realtime_client('key', 'secret')
-    receive_message('0{}')
-    receive_message('430[{"message":"Invalid API key"}]')
+  %i[before after].each do |registration|
+    it "redacts a re-raised authentication error when registering #{registration} rejection" do
+      @attempts = [nil]
+      @client = Bitflyer.realtime_client('key', 'secret')
+      response = '[{"message":"dummy-private-value"}]'
+      deliveries = Queue.new
+      callback = lambda do |error|
+        deliveries << [error, Thread.current]
+        raise error
+      end
 
-    expect do
-      @client.disconnected = ->(_error) { raise 'late callback failed' }
-    end.to output(/late callback failed/).to_stderr
-    callback = spy('replacement disconnected callback')
-    @client.disconnected = callback
-    expect(callback).not_to have_received(:call)
+      expect do
+        @client.disconnected = callback if registration == :before
+        receive_message('0{}')
+        receive_message("430#{response}")
+        @client.disconnected = callback if registration == :after
+
+        delivery = deliveries.pop(timeout: 5)
+        expect(delivery).to match([an_instance_of(RuntimeError), an_instance_of(Thread)])
+        error, thread = delivery
+        expect(error.message).to eq("Authentication failed: #{response}")
+        expect(thread.join(5)).to equal(thread) if registration == :before
+      end.to output("Realtime disconnected callback failed\n").to_stderr
+
+      replacement = spy('replacement disconnected callback')
+      @client.disconnected = replacement
+      expect(replacement).not_to have_received(:call)
+    end
   end
 
   it 'delivers an authentication error once when registration overlaps rejection' do
