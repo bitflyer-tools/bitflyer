@@ -7,6 +7,9 @@ module Bitflyer
     module CallbackPayloadSize
       extend self
 
+      ESCAPED_CHARACTERS = /["\\\x00-\x1f]/
+      private_constant :ESCAPED_CHARACTERS
+
       def measure(payload, budget)
         catch(:callback_payload_too_large) { budget - remaining_after(payload, budget) }
       end
@@ -27,7 +30,7 @@ module Bitflyer
       end
 
       def remaining_after_integer(integer, budget)
-        return consume(budget, JSON.generate(integer, allow_nan: true).bytesize) if integer.bit_length <= 63
+        return consume(budget, integer.to_s.bytesize) if integer.bit_length <= 63
 
         magnitude = integer.abs
         # A lower bound on log10(2) lets oversized integers fail before constructing a power of ten.
@@ -57,7 +60,9 @@ module Bitflyer
 
       def remaining_after_string(string, budget)
         budget = consume(budget, string.bytesize + 2)
-        string.scan(/["\\\x00-\x1f]/) do |character|
+        return budget unless ESCAPED_CHARACTERS.match?(string)
+
+        string.scan(ESCAPED_CHARACTERS) do |character|
           budget = consume(budget, "\b\t\n\f\r\"\\".include?(character.to_s) ? 1 : 5)
         end
         budget
