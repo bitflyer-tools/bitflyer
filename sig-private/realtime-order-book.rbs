@@ -2,6 +2,7 @@ module Bitflyer
   module Realtime
     class OrderBook
       MAX_LEVELS_PER_SIDE: Integer
+      MAX_LEVEL_INTEGER_BITS: Integer
     end
   end
 end
