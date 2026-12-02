@@ -27,12 +27,17 @@ After installing the gem, run this command to print the public BTC/JPY order boo
 ruby -r bitflyer -e 'p Bitflyer.http_public_client.board(product_code: "BTC_JPY")'
 ```
 
-Or run `bitflyer-console` to open an IRB session with `public_client` already set up. Set
-`BITFLYER_API_KEY` and `BITFLYER_API_SECRET` beforehand to also get a `private_client`:
+To explore the public API interactively, start IRB with the gem loaded:
 
 ```sh
-bitflyer-console
-irb(main):001> public_client.board(product_code: "BTC_JPY")
+irb -r bitflyer
+```
+
+Then run this in IRB:
+
+```ruby
+public_client = Bitflyer.http_public_client
+public_client.board(product_code: 'BTC_JPY')
 ```
 
 See the [getting started guide](docs/getting-started.md) for a script that lists markets and fetches an order book.
