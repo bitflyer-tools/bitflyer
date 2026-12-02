@@ -25,6 +25,8 @@ module Bitflyer
       def parse: (String) -> void
 
       def terminate: (?untyped error, ?notify: bool) -> void
+
+      def close_socket: () -> StandardError?
     end
   end
 end
