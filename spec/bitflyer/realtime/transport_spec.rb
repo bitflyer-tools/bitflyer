@@ -75,8 +75,9 @@ RSpec.describe Bitflyer::Realtime::Transport do
     expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
   end
 
-  it 'closes an incomplete upgrade at the original handshake deadline' do
+  it 'preserves the handshake timeout when closing the socket also fails' do
     clock = 0
+    allow(socket).to receive(:close).and_raise(Errno::EPIPE)
     allow(Process).to receive(:clock_gettime).and_call_original
     allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock }
 
