@@ -171,7 +171,13 @@ module Bitflyer
         end
         channel ? callback&.call(message) : message.call
       rescue StandardError
+        report_callback_failure
+      end
+
+      def report_callback_failure
         puts 'Realtime callback failed'
+      rescue IOError, SystemCallError
+        nil
       end
 
       def active_callback_transport?(socket)

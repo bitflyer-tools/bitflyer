@@ -34,6 +34,29 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     resume.close
   end
 
+  it 'delivers the next queued callback when stdout is disconnected' do
+    original_stdout = $stdout
+    IO.pipe do |reader, writer|
+      reader.close
+      writer.sync = true
+      $stdout = writer
+      expect_next_callback_after_failure
+    ensure
+      $stdout = original_stdout
+    end
+  end
+
+  it 'delivers the next queued callback when stdout is closed' do
+    original_stdout = $stdout
+    IO.pipe do |_reader, writer|
+      writer.close
+      $stdout = writer
+      expect_next_callback_after_failure
+    ensure
+      $stdout = original_stdout
+    end
+  end
+
   it 'accounts for market data and failures independently and shares their delivery order with ready' do
     stub_const("#{described_class}::CALLBACK_QUEUE_LIMIT", 1)
     stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 1)
@@ -164,5 +187,13 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     resume << true
 
     expect(Array.new(2) { received.pop(timeout: 5) }).to eq([:running, 'fresh'])
+  end
+
+  def expect_next_callback_after_failure
+    dispatcher.enqueue_ready(transport) { raise 'Sensitive callback details' }
+    dispatcher.enqueue_callback(:ticker, token, 'next', transport)
+    resume << true
+
+    expect(Array.new(2) { received.pop(timeout: 5) }).to eq([:running, 'next'])
   end
 end

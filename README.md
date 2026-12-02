@@ -352,8 +352,8 @@ data messages or subscription errors, respectively. The client drops a new entry
 count limit has already been reached or if adding it would exceed its byte budget.
 Dequeuing or discarding an entry frees its capacity. The limits exclude the running callback.
 Pending entries run in the order they were queued, including `ready` notifications.
-If an event callback raises a `StandardError`, the worker writes a fixed diagnostic to standard output
-and continues delivering queued callbacks.
+If an event callback raises a `StandardError`, the worker attempts to write a fixed diagnostic to
+standard output and continues delivering queued callbacks even if the write fails.
 Disconnecting or shutting down discards pending callbacks from that connection and allows any
 callback already running to finish.
 

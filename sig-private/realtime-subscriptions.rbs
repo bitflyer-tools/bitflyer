@@ -187,6 +187,7 @@ module Bitflyer
       def deliver_callbacks: () -> void
       def next_callback_event: () -> callback_event?
       def deliver_callback: (Symbol?, Object?, untyped, Transport?) -> void
+      def report_callback_failure: () -> void
       def active_callback_transport?: (Transport?) -> boolish
       def clear_callback_queue: () -> void
       def deliver_disconnects: ([untyped, disconnected_callback]? notification) -> void
