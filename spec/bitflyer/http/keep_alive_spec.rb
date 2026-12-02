@@ -181,7 +181,7 @@ describe 'HTTPS connection reuse' do
         with_socket do |socket|
           read_request(socket)
           socket.write("#{status}#{padding}")
-          socket.write("#{ending}2\r\n{}\r\n0\r\n\r\n")
+          socket.write("#{ending}2\r\n{}\r\n0\r\nX-Trailer: value\r\n\r\n")
           respond(socket)
         end
       end
