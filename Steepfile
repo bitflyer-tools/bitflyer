@@ -5,6 +5,7 @@ D = Steep::Diagnostic
 target :lib do
   signature 'sig', 'sig-private'
   check 'lib'
+  check 'spec/typecheck'
 
   library 'forwardable', 'json', 'net-http', 'openssl', 'securerandom', 'socket', 'timeout', 'uri'
 
