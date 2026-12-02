@@ -8,7 +8,8 @@ module Bitflyer
       # Caps retained levels per side so a feed sending small deltas at distinct prices, or a single
       # oversized snapshot, cannot grow client memory without bound.
       MAX_LEVELS_PER_SIDE = 5_000
-      private_constant :MAX_LEVELS_PER_SIDE
+      MAX_LEVEL_INTEGER_BITS = 64
+      private_constant :MAX_LEVELS_PER_SIDE, :MAX_LEVEL_INTEGER_BITS
 
       class Level
         attr_reader :price, :size
@@ -180,8 +181,10 @@ module Bitflyer
         levels.each do |level|
           price = level.fetch('price')
           size = level.fetch('size')
-          raise ArgumentError, 'Order book price and size must be finite non-negative numbers' unless
-            valid_level_number?(price) && valid_level_number?(size)
+          unless valid_level_number?(price) && valid_level_number?(size)
+            raise ArgumentError, 'Order book price and size must be finite non-negative numbers ' \
+                                 "(integers limited to #{MAX_LEVEL_INTEGER_BITS} bits)"
+          end
 
           updates[price.to_r] = Level.new(price: price, size: size) unless price.zero?
         end
@@ -203,7 +206,11 @@ module Bitflyer
       end
 
       def valid_level_number?(value)
-        (value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)) && value >= 0
+        case value
+        when Integer then value >= 0 && value.bit_length <= MAX_LEVEL_INTEGER_BITS
+        when Float then value.finite? && value >= 0
+        else false
+        end
       end
 
       def sorted_levels(side)
