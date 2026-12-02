@@ -27,12 +27,17 @@ After installing the gem, run this command to print the public BTC/JPY order boo
 ruby -r bitflyer -e 'p Bitflyer.http_public_client.board(product_code: "BTC_JPY")'
 ```
 
-Or run `bitflyer-console` to open an IRB session with `public_client` already set up. Set
-`BITFLYER_API_KEY` and `BITFLYER_API_SECRET` beforehand to also get a `private_client`:
+To explore the public API interactively, start IRB with the gem loaded:
 
 ```sh
-bitflyer-console
-irb(main):001> public_client.board(product_code: "BTC_JPY")
+irb -r bitflyer
+```
+
+Then run this in IRB:
+
+```ruby
+public_client = Bitflyer.http_public_client
+public_client.board(product_code: 'BTC_JPY')
 ```
 
 See the [getting started guide](docs/getting-started.md) for a script that lists markets and fetches an order book.
@@ -295,8 +300,9 @@ for a fresh snapshot after a disconnect or a delta that fails to apply. The book
 deltas while waiting for a fresh snapshot. Raw board callbacks still receive decoded messages
 in arrival order when a book update fails. Views already read stay unchanged as new messages arrive.
 
-Updates with a non-finite or negative price or size invalidate the book until a valid
-snapshot arrives. Zero-price levels are ignored, and a zero size removes the level at its price.
+Integer prices and sizes may use up to 64 bits (maximum `2**64 - 1`). A snapshot or delta
+with a larger integer or a non-finite or negative price or size invalidates the book until
+a valid snapshot arrives. Zero-price levels are ignored, and a zero size removes the level at its price.
 Within a snapshot or delta, the last entry for each price determines its final size.
 Each side retains at most 5,000 price levels. A message whose resulting depth would exceed
 that limit invalidates the book until a valid snapshot arrives.
