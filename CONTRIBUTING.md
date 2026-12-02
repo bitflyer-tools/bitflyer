@@ -28,6 +28,9 @@ ruby script/generate_realtime_signatures.rb --check
 bundle exec rake steep
 ```
 
+To check the GitHub Actions workflows locally, run `actionlint` from the
+repository root after [installing it](https://github.com/rhysd/actionlint/blob/main/docs/install.md).
+
 To apply formatting fixes to the library code, run:
 
 ```sh

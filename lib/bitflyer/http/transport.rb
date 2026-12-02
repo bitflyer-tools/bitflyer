@@ -7,18 +7,28 @@ module Bitflyer
     module BoundedHeaderReads
       attr_accessor :header_bytes_remaining
 
-      def readuntil(terminator, ignore_eof = nil)
+      def readuntil(terminator, ignore_eof = nil, limit: nil)
         remaining = header_bytes_remaining
+        return super(terminator, ignore_eof) if remaining.nil? && limit.nil?
         return super if remaining.nil?
 
-        length = bounded_line_length(terminator, remaining)
-        raise ResponseHeadersTooLargeError if length > remaining
-
-        self.header_bytes_remaining = remaining - length
-        rbuf_consume(length)
+        line = if limit && limit < remaining
+                 super(terminator, false, limit: limit)
+               else
+                 read_header_line(terminator, remaining)
+               end
+        self.header_bytes_remaining = remaining - line.bytesize
+        line
       end
 
       private
+
+      def read_header_line(terminator, remaining)
+        length = bounded_line_length(terminator, remaining)
+        raise ResponseHeadersTooLargeError if length > remaining
+
+        rbuf_consume(length)
+      end
 
       # Use Net::BufferedIO's buffer so read-ahead remains available to the body reader.
       def bounded_line_length(terminator, remaining)

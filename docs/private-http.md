@@ -65,6 +65,10 @@ to strings. Sizes, prices, and trigger prices must be integers or finite floats.
 Pass `minute_to_expire` as an integer. Child order placement and all cancellation
 methods raise `ArgumentError` if `product_code: nil` is passed explicitly.
 
+Both `send_child_order` and `send_parent_order` send `"GTC"` when you omit
+`time_in_force:` and send the supplied value when you pass a string. Pass
+`time_in_force: nil` to omit the field from the JSON request body.
+
 Both streaming methods fetch pages on demand and use the lowest ID on each
 page as the next exclusive `before` cursor. Omit the block to get an enumerator.
 Set `max_pages: 0` to skip all requests.

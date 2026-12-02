@@ -165,9 +165,7 @@ describe 'HTTPS connection reuse' do
   end
 
   context 'with a response header limit' do
-    let(:limit) { 32 * 1024 }
-
-    before { stub_const('Bitflyer::HTTP::MAX_RESPONSE_HEADER_BYTES', limit) }
+    let(:limit) { 64 * 1024 }
 
     {
       'status line' => ->(limit) { "HTTP/1.1 200 #{'a' * limit}" },
@@ -198,13 +196,29 @@ describe 'HTTPS connection reuse' do
       serve do
         with_socket do |socket|
           read_request(socket)
-          socket.write("#{status}#{padding}#{ending}2\r\n{}\r\n0\r\n\r\n")
+          socket.write("#{status}#{padding}")
+          socket.write("#{ending}2\r\n{}\r\n0\r\nX-Trailer: value\r\n\r\n")
           respond(socket)
         end
       end
 
       expect(client.ticker).to eq({})
       expect(client.ticker).to eq('status' => 'ok')
+      server_result
+    end
+
+    it 'rejects a final header terminator one byte over the aggregate limit' do
+      status = "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Padding: "
+      ending = "\r\n\r\n"
+      padding = 'a' * (limit + 1 - status.bytesize - ending.bytesize)
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("#{status}#{padding}#{ending}{}")
+        end
+      end
+
+      expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
       server_result
     end
   end

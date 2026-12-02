@@ -16,7 +16,7 @@ end
 
 module Net
   class BufferedIO
-    def readuntil: (String terminator, ?bool? ignore_eof) -> String
+    def readuntil: (String terminator, ?bool? ignore_eof, ?limit: Integer?) -> String
 
     private
 
@@ -44,9 +44,11 @@ module Bitflyer
 
       attr_accessor header_bytes_remaining: Integer?
 
-      def readuntil: (String terminator, ?bool? ignore_eof) -> String
+      def readuntil: (String terminator, ?bool? ignore_eof, ?limit: Integer?) -> String
 
       private
+
+      def read_header_line: (String terminator, Integer remaining) -> String
 
       def bounded_line_length: (String terminator, Integer remaining) -> Integer
     end
