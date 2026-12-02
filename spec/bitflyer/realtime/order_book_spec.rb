@@ -344,6 +344,8 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   {
     'an overflowing price' => '{"price":1e309,"size":1}',
     'an overflowing size' => '{"price":100,"size":1e309}',
+    'an integer price above the 64-bit limit' => %({"price":#{2**64},"size":1}),
+    'an integer size above the 64-bit limit' => %({"price":100,"size":#{2**64}}),
     'a negative price' => '{"price":-100,"size":1}',
     'a negative size' => '{"price":100,"size":-1}',
     'a negative size at a zero price' => '{"price":0,"size":-1}',
@@ -376,6 +378,20 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
       board(delta, bids: [[103.5, 0.0], [0, 1]])
       expect(book.current.bids).to be_empty
     end
+  end
+
+  it 'accepts integer prices and sizes at the 64-bit limit' do
+    book
+    frame('0{}')
+    frame('431[null]')
+
+    max_integer = (2**64) - 1
+    board(snapshot, bids: [[max_integer, max_integer]])
+    expect(book.top_of_book.best_bid).to have_attributes(price: max_integer, size: max_integer)
+
+    board(delta, bids: [[max_integer, 0]])
+    expect(book).to be_ready
+    expect(book.current.bids).to be_empty
   end
 
   it 'invalidates before notifying disconnect and waits for a new snapshot on the replacement connection' do
