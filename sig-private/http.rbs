@@ -13,3 +13,54 @@ module Bitflyer
     end
   end
 end
+
+module Net
+  class BufferedIO
+    def readuntil: (String terminator, ?bool? ignore_eof, ?limit: Integer?) -> String
+
+    private
+
+    def rbuf_size: () -> Integer
+
+    def rbuf_fill: () -> void
+
+    def rbuf_consume: (?Integer length) -> String
+  end
+
+  class HTTP
+    private
+
+    def begin_transport: (HTTPRequest request) -> void
+
+    def transport_request: (HTTPRequest request) ?{ (HTTPResponse response) -> void } -> HTTPResponse
+  end
+end
+
+module Bitflyer
+  module HTTP
+    module BoundedHeaderReads : Net::BufferedIO
+      @rbuf: String
+      @rbuf_offset: Integer
+
+      attr_accessor header_bytes_remaining: Integer?
+
+      def readuntil: (String terminator, ?bool? ignore_eof, ?limit: Integer?) -> String
+
+      private
+
+      def read_header_line: (String terminator, bool? ignore_eof, Integer remaining) -> String
+
+      def bounded_line_length: (String terminator, bool? ignore_eof, Integer remaining) -> Integer
+    end
+
+    class Transport < Net::HTTP
+      @socket: untyped
+
+      private
+
+      def begin_transport: (Net::HTTPRequest request) -> void
+
+      def transport_request: (Net::HTTPRequest request) ?{ (Net::HTTPResponse response) -> void } -> Net::HTTPResponse
+    end
+  end
+end

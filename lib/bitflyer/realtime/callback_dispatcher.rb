@@ -38,7 +38,7 @@ module Bitflyer
       def enqueue_callback(channel, token, message, socket)
         return if @pending_callback_counts[:market_data] >= CALLBACK_QUEUE_LIMIT
 
-        bytes = measure_callback_payload(message) || return
+        bytes = measure_callback_payload(message) { CALLBACK_PAYLOAD_LIMIT - @pending_callback_bytes } || return
 
         @lock.synchronize do
           return unless active_callback_transport?(socket)
@@ -50,16 +50,26 @@ module Bitflyer
         end
       end
 
-      def enqueue_notification(socket, kind, bytes: 0, &notification)
+      def enqueue_ready(socket, &notification)
         @lock.synchronize do
           return unless active_callback_transport?(socket)
 
-          if kind == :subscription_failed
-            return if @pending_callback_counts[kind] >= FAILURE_NOTIFICATION_QUEUE_LIMIT
-            return if @pending_failure_bytes + bytes > FAILURE_NOTIFICATION_PAYLOAD_LIMIT
-          end
+          push_callback(:ready, [0, nil, nil, notification, socket])
+        end
+      end
 
-          push_callback(kind, [bytes, nil, nil, notification, socket])
+      def enqueue_failure(socket, error, &notification)
+        return if @pending_callback_counts[:subscription_failed] >= FAILURE_NOTIFICATION_QUEUE_LIMIT
+
+        bytes = measure_callback_payload(error) { FAILURE_NOTIFICATION_PAYLOAD_LIMIT - @pending_failure_bytes }
+        return unless bytes
+
+        @lock.synchronize do
+          return unless active_callback_transport?(socket)
+          return if @pending_callback_counts[:subscription_failed] >= FAILURE_NOTIFICATION_QUEUE_LIMIT
+          return if @pending_failure_bytes + bytes > FAILURE_NOTIFICATION_PAYLOAD_LIMIT
+
+          push_callback(:subscription_failed, [bytes, nil, nil, notification, socket])
         end
       end
 
@@ -76,11 +86,11 @@ module Bitflyer
       def disconnected=(callback)
         error = @lock.synchronize do
           @disconnected = callback
-          next unless callback
-
-          pending_error = @pending_authentication_error
-          @pending_authentication_error = nil
-          pending_error
+          if callback
+            pending_error = @pending_authentication_error
+            @pending_authentication_error = nil
+            pending_error
+          end
         end
         notify_disconnected(error, callback) if error && callback
         callback
@@ -106,13 +116,13 @@ module Bitflyer
 
       private
 
-      def measure_callback_payload(message)
-        budget = CALLBACK_PAYLOAD_LIMIT - @pending_callback_bytes
+      def measure_callback_payload(message, &available_budget)
+        budget = available_budget.call
         loop do
           bytes = CallbackPayloadSize.measure(message, budget)
           return bytes if bytes
 
-          available = @lock.synchronize { CALLBACK_PAYLOAD_LIMIT - @pending_callback_bytes }
+          available = @lock.synchronize(&available_budget)
           return if available <= budget
 
           budget = available
@@ -176,6 +186,7 @@ module Bitflyer
       end
 
       def deliver_disconnects(notification)
+        # @type var notification: [untyped, disconnected_callback]?
         while notification
           notify_disconnected(*notification)
           notification = next_disconnect_notification
