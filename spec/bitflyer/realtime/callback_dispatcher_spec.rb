@@ -13,10 +13,15 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   let(:received) { Queue.new }
   let(:started) { Queue.new }
   let(:resume) { Queue.new }
+  let(:notifications) do
+    Bitflyer::Realtime::SubscriptionNotifications.new(dispatcher).tap do |notifier|
+      notifier.subscription_failed = ->(channel, error) { received << [channel, error] }
+    end
+  end
 
   before do
     lock.synchronize { dispatcher.reset(transport) }
-    dispatcher.enqueue_notification(transport, :ready) do
+    dispatcher.enqueue_ready(transport) do
       started << true
       resume.pop
       received << :running
@@ -33,12 +38,12 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     stub_const("#{described_class}::CALLBACK_QUEUE_LIMIT", 1)
     stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 1)
     dispatcher.enqueue_callback(:ticker, token, 'discarded', transport)
-    dispatcher.enqueue_notification(transport, :subscription_failed, bytes: 1) { received << :failure }
-    dispatcher.enqueue_notification(transport, :subscription_failed, bytes: 1) { received << :dropped_failure }
+    dispatcher.enqueue_failure(transport, 0) { received << :failure }
+    dispatcher.enqueue_failure(transport, 0) { received << :dropped_failure }
     dispatcher.enqueue_callback(:ticker, token, 'dropped', transport)
     lock.synchronize { dispatcher.discard_channel_callbacks(:ticker) }
     dispatcher.enqueue_callback(:ticker, token, 'fresh', transport)
-    dispatcher.enqueue_notification(transport, :ready) { received << :ready }
+    dispatcher.enqueue_ready(transport) { received << :ready }
     resume << true
 
     expect(Array.new(4) { received.pop(timeout: 5) }).to eq([:running, :failure, 'fresh', :ready])
@@ -47,17 +52,64 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   it 'stops sizing repeated oversized payloads before visiting their remaining values' do
     stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 2_048)
     pending = 'a' * 1_024
-    oversized = ["\n" * 900, 123]
+    oversized = ["\n" * 900, 1.5]
     dispatcher.enqueue_callback(:ticker, token, pending, transport)
 
     allow(JSON).to receive(:generate).and_call_original
     10.times { dispatcher.enqueue_callback(:ticker, token, oversized, transport) }
     dispatcher.enqueue_callback(:ticker, token, 10**1_024, transport)
-    dispatcher.enqueue_notification(transport, :ready) { received << :ready }
+    dispatcher.enqueue_ready(transport) { received << :ready }
     resume << true
 
     expect(JSON).not_to have_received(:generate)
     expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, pending, :ready])
+  end
+
+  it 'drops repeated failures over the remaining byte budget and admits exact fits in FIFO order' do
+    first = { 'message' => "日本語\n" }
+    second = "\x00\t"
+    budget = [first, second].sum { |error| JSON.generate(error, allow_nan: true).bytesize }
+    stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", budget)
+    notifications.failure(transport, :first, first)
+
+    allow(JSON).to receive(:generate).and_call_original
+    10.times { notifications.failure(transport, :oversized, ["\n" * budget, 1.5]) }
+    notifications.failure(transport, :over_escaped_budget, ["\n" * 5, 1.5])
+    notifications.failure(transport, :second, second)
+    notifications.failure(transport, :over_budget, 0)
+    dispatcher.enqueue_ready(transport) { received << :ready }
+    resume << true
+
+    expect(JSON).not_to have_received(:generate)
+    expect(Array.new(4) { received.pop(timeout: 5) }).to eq([:running, [:first, first], [:second, second], :ready])
+  end
+
+  it 'skips measuring failures when the failure queue reaches its count limit' do
+    stub_const("#{described_class}::FAILURE_NOTIFICATION_QUEUE_LIMIT", 1)
+    notifications.failure(transport, :first, 'queued')
+    sizer = Bitflyer::Realtime.const_get(:CallbackPayloadSize)
+    allow(sizer).to receive(:measure).and_call_original
+
+    notifications.failure(transport, :dropped, 'extra')
+    dispatcher.enqueue_ready(transport) { received << :ready }
+    resume << true
+
+    expect(sizer).not_to have_received(:measure)
+    expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, [:first, 'queued'], :ready])
+  end
+
+  it 'rechecks the failure byte budget after sizing' do
+    stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 3)
+    allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
+      notifications.failure(transport, :first, 'x')
+      '1.5'
+    end
+
+    notifications.failure(transport, :dropped, 1.5)
+    dispatcher.enqueue_ready(transport) { received << :ready }
+    resume << true
+
+    expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, [:first, 'x'], :ready])
   end
 
   it 'admits exactly the compact JSON byte budget in delivery order' do
@@ -68,7 +120,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     dispatcher.enqueue_callback(:ticker, token, first, transport)
     dispatcher.enqueue_callback(:ticker, token, second, transport)
     dispatcher.enqueue_callback(:ticker, token, 0, transport)
-    dispatcher.enqueue_notification(transport, :ready) { received << :ready }
+    dispatcher.enqueue_ready(transport) { received << :ready }
     resume << true
 
     expect(Array.new(4) { received.pop(timeout: 5) }).to eq([:running, first, second, :ready])
@@ -76,12 +128,12 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
 
   it 'rechecks the byte budget when another event fills the queue during sizing' do
     stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 3)
-    allow(JSON).to receive(:generate).with(123, allow_nan: true) do
+    allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
       dispatcher.enqueue_callback(:ticker, token, 'x', transport)
-      '123'
+      '1.5'
     end
-    dispatcher.enqueue_callback(:ticker, token, 123, transport)
-    dispatcher.enqueue_notification(transport, :ready) { received << :ready }
+    dispatcher.enqueue_callback(:ticker, token, 1.5, transport)
+    dispatcher.enqueue_ready(transport) { received << :ready }
     resume << true
 
     expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, 'x', :ready])
@@ -90,13 +142,13 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   it 'retries sizing when queued work is discarded during an over-budget measurement' do
     stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 10)
     dispatcher.enqueue_callback(:other, token, 'abc', transport)
-    payload = [123, 'x']
-    allow(JSON).to receive(:generate).with(123, allow_nan: true) do
+    payload = [1.5, 'x']
+    allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
       lock.synchronize { dispatcher.discard_channel_callbacks(:other) }
-      '123'
+      '1.5'
     end
     dispatcher.enqueue_callback(:ticker, token, payload, transport)
-    dispatcher.enqueue_notification(transport, :ready) { received << :ready }
+    dispatcher.enqueue_ready(transport) { received << :ready }
     resume << true
 
     expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, payload, :ready])
@@ -105,7 +157,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   it 'discards queued work from the previous transport while its running callback finishes' do
     replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false)
     dispatcher.enqueue_callback(:ticker, token, 'stale', transport)
-    dispatcher.enqueue_notification(transport, :subscription_failed) { received << :stale_failure }
+    dispatcher.enqueue_failure(transport, 'stale') { received << :stale_failure }
     lock.synchronize { dispatcher.reset(replacement) }
     dispatcher.enqueue_callback(:ticker, token, 'late', transport)
     dispatcher.enqueue_callback(:ticker, token, 'fresh', replacement)
