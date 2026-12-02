@@ -52,8 +52,9 @@ Follow the [code of conduct](CODE_OF_CONDUCT.md) when participating.
 In the repository's **Settings → Pages**, set the publishing source to
 **GitHub Actions**. To run the first deployment after merging the workflow,
 open **Actions → pages → Run workflow**, select `master`, and run it.
-Subsequent pushes to `master` that change `docs/` or the Pages workflow
-trigger a deployment automatically.
+Pull requests and pushes to `master` that change `docs/` or the Pages workflow
+build the site even when Pages is disabled. Only runs on `master` publish the
+site, and they do so automatically when the publishing source is GitHub Actions.
 
 ## Release a gem
 
