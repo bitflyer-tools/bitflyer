@@ -7,18 +7,28 @@ module Bitflyer
     module BoundedResponseLineReads
       attr_accessor :line_bytes_remaining, :line_limit_error
 
-      def readuntil(terminator, ignore_eof = nil)
+      def readuntil(terminator, ignore_eof = nil, limit: nil)
         remaining = line_bytes_remaining
+        return super(terminator, ignore_eof) if remaining.nil? && limit.nil?
         return super if remaining.nil?
 
-        length = bounded_line_length(terminator, ignore_eof, remaining)
-        raise line_limit_error if length > remaining
-
-        self.line_bytes_remaining = remaining - length
-        rbuf_consume(length)
+        line = if limit && limit < remaining
+                 super
+               else
+                 read_bounded_line(terminator, ignore_eof, remaining)
+               end
+        self.line_bytes_remaining = remaining - line.bytesize
+        line
       end
 
       private
+
+      def read_bounded_line(terminator, ignore_eof, remaining)
+        length = bounded_line_length(terminator, ignore_eof, remaining)
+        raise line_limit_error if length > remaining
+
+        rbuf_consume(length)
+      end
 
       # Use Net::BufferedIO's buffer so read-ahead remains available to the body reader.
       def bounded_line_length(terminator, ignore_eof, remaining)
