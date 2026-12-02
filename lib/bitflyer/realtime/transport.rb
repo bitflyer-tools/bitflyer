@@ -159,17 +159,23 @@ module Bitflyer
       def terminate(error = nil, notify: true)
         # @type var closing: bool
         closing = false
-        socket = @close_lock.synchronize do
+        socket, close_error = @close_lock.synchronize do
           return if @close_state
 
           closing = true
           @close_state = :closing
-          @socket&.close
-          @socket
+          [@socket, close_socket]
         end
-        @handlers[:close]&.call(error, -> { @close_state = :closed }) if socket && notify
+        @handlers[:close]&.call(error || close_error, -> { @close_state = :closed }) if socket && notify
       ensure
         @close_state = :closed if closing
+      end
+
+      def close_socket
+        @socket&.close
+        nil
+      rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
+        e
       end
     end
   end

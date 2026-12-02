@@ -75,6 +75,22 @@ RSpec.describe Bitflyer::Realtime::Transport do
     expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
   end
 
+  it 'reports the original read error when closing the TLS socket also fails' do
+    read_error = Errno::ECONNRESET.new
+    allow(socket).to receive(:close).and_raise(Errno::EPIPE)
+    allow(socket).to receive(:readpartial).with(described_class::READ_SIZE) do
+      response.empty? ? raise(read_error) : response.pop(true)
+    end
+
+    Timeout.timeout(2) do
+      transport.connect('wss://example.test')
+      transport.thread.join
+    end
+
+    expect(events).to eq([:open, [:close, read_error]])
+    expect(transport).to be_reconnectable
+  end
+
   context 'with the realtime client' do
     let(:incoming) { Queue.new }
     let(:reconnects) { Queue.new }
