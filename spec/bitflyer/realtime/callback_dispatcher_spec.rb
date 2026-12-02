@@ -52,7 +52,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   it 'stops sizing repeated oversized payloads before visiting their remaining values' do
     stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 2_048)
     pending = 'a' * 1_024
-    oversized = ["\n" * 900, 123]
+    oversized = ["\n" * 900, 1.5]
     dispatcher.enqueue_callback(:ticker, token, pending, transport)
 
     allow(JSON).to receive(:generate).and_call_original
@@ -73,8 +73,8 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     notifications.failure(transport, :first, first)
 
     allow(JSON).to receive(:generate).and_call_original
-    10.times { notifications.failure(transport, :oversized, ["\n" * budget, 123]) }
-    notifications.failure(transport, :over_escaped_budget, ["\n" * 5, 123])
+    10.times { notifications.failure(transport, :oversized, ["\n" * budget, 1.5]) }
+    notifications.failure(transport, :over_escaped_budget, ["\n" * 5, 1.5])
     notifications.failure(transport, :second, second)
     notifications.failure(transport, :over_budget, 0)
     dispatcher.enqueue_ready(transport) { received << :ready }
@@ -100,12 +100,12 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
 
   it 'rechecks the failure byte budget after sizing' do
     stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 3)
-    allow(JSON).to receive(:generate).with(123, allow_nan: true) do
+    allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
       notifications.failure(transport, :first, 'x')
-      '123'
+      '1.5'
     end
 
-    notifications.failure(transport, :dropped, 123)
+    notifications.failure(transport, :dropped, 1.5)
     dispatcher.enqueue_ready(transport) { received << :ready }
     resume << true
 
@@ -128,11 +128,11 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
 
   it 'rechecks the byte budget when another event fills the queue during sizing' do
     stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 3)
-    allow(JSON).to receive(:generate).with(123, allow_nan: true) do
+    allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
       dispatcher.enqueue_callback(:ticker, token, 'x', transport)
-      '123'
+      '1.5'
     end
-    dispatcher.enqueue_callback(:ticker, token, 123, transport)
+    dispatcher.enqueue_callback(:ticker, token, 1.5, transport)
     dispatcher.enqueue_ready(transport) { received << :ready }
     resume << true
 
@@ -142,10 +142,10 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   it 'retries sizing when queued work is discarded during an over-budget measurement' do
     stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 10)
     dispatcher.enqueue_callback(:other, token, 'abc', transport)
-    payload = [123, 'x']
-    allow(JSON).to receive(:generate).with(123, allow_nan: true) do
+    payload = [1.5, 'x']
+    allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
       lock.synchronize { dispatcher.discard_channel_callbacks(:other) }
-      '123'
+      '1.5'
     end
     dispatcher.enqueue_callback(:ticker, token, payload, transport)
     dispatcher.enqueue_ready(transport) { received << :ready }
