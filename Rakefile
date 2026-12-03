@@ -24,9 +24,38 @@ task :validate_public_signatures do
     libraries = PUBLIC_SIGNATURE_LIBRARIES.flat_map { |library| ['-r', library] }
     sh 'rbs', '-I', signatures, *libraries, 'validate'
     validate_websocket_subscription_signature(signatures)
+    validate_private_product_code_signatures(signatures)
     validate_websocket_channel_snapshot_signatures(signatures)
     validate_order_book_side_signatures(signatures)
     validate_private_constants_are_hidden(signatures)
+  end
+end
+
+def validate_private_product_code_signatures(signatures)
+  loader = RBS::EnvironmentLoader.new(core_root: nil)
+  loader.add(path: Pathname(signatures))
+  environment = RBS::Environment.from_loader(loader)
+  client = RBS::TypeName.parse('::Bitflyer::HTTP::Private::Client')
+  methods = environment.class_decls.fetch(client).primary_decl.members
+                       .grep(RBS::AST::Members::MethodDefinition)
+                       .to_h { |method| [method.name, method.overloads] }
+
+  {
+    child_orders: ['String?'],
+    parent_orders: ['String?'],
+    executions: ['String?'],
+    each_execution: ['String?', 'String?'],
+    positions: ['String?'],
+    trading_commission: ['String?'],
+    send_child_order: ['String'],
+    cancel_child_order: %w[String String],
+    cancel_parent_order: %w[String String],
+    cancel_all_child_orders: ['String']
+  }.each do |method, expected|
+    types = methods.fetch(method).map do |overload|
+      overload.method_type.type.optional_keywords.fetch(:product_code).type.to_s
+    end
+    abort "Unexpected product_code signature for Private::Client##{method}: #{types.inspect}" unless types == expected
   end
 end
 
