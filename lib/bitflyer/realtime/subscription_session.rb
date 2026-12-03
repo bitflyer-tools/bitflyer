@@ -7,6 +7,9 @@ require_relative 'subscription_notifications'
 module Bitflyer
   module Realtime
     class SubscriptionSession # rubocop:disable Metrics/ClassLength
+      AUTHENTICATION_REQUIRED = 'Private subscriptions require authentication'
+      private_constant :AUTHENTICATION_REQUIRED
+
       def initialize(connection, registry, feeds, dispatcher, log)
         @connection = connection
         @registry = registry
@@ -31,11 +34,12 @@ module Bitflyer
 
       def subscribe(channel_name:, &block)
         @log.call("Subscribe #{channel_name}")
-        @registry.lock.synchronize do
+        rejected_socket = @registry.lock.synchronize do
           @registry.register(channel_name, block)
-          @registry.queue_subscription(channel_name, @connection.transport) if @session_ready
+          queue_or_reject_subscription(channel_name) if @session_ready
         end
         @registry.flush
+        @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED) if rejected_socket
       end
 
       def order_book(product_code:)
@@ -56,7 +60,7 @@ module Bitflyer
           return unless @registry.unregister?(channel_name)
 
           @dispatcher.discard_channel_callbacks(channel_name)
-          return if @feeds.include?(channel_name)
+          return if @feeds.include?(channel_name) || !subscription_allowed?(channel_name)
 
           [channel_name]
         end
@@ -72,16 +76,17 @@ module Bitflyer
       end
 
       def subscribe_channels(socket: @connection.transport, authenticated: false)
-        background = @registry.lock.synchronize do
+        rejected, background = @registry.lock.synchronize do
           return if !@connection.transport.equal?(socket) || @session_ready
 
           @session_authenticated = authenticated
           @session_ready = true
-          channels = registered_channels
-          @registry.setup(channels, socket)
-          replay_scheduled?(socket, channels)
+          allowed, rejected_channels = registered_channels.partition { |channel| subscription_allowed?(channel) }
+          @registry.setup(allowed, socket)
+          [rejected_channels, replay_scheduled?(socket, allowed)]
         end
         @registry.flush unless background
+        rejected.each { |channel| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED) }
         notify_ready(socket)
       end
 
@@ -164,6 +169,14 @@ module Bitflyer
         true
       end
 
+      def queue_or_reject_subscription(channel_name)
+        socket = @connection.transport
+        return socket unless subscription_allowed?(channel_name)
+
+        @registry.queue_subscription(channel_name, socket)
+        nil
+      end
+
       def cancel_subscriptions
         socket = @connection.synchronize do
           @registry.lock.synchronize do
@@ -200,9 +213,12 @@ module Bitflyer
         end
       end
 
+      def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.to_s)
+
+      def subscription_allowed?(channel) = @session_authenticated || !private_channel?(channel)
+
       def callback_channel_ready?(channel)
-        !PRIVATE_CHANNEL_NAMES.include?(channel.to_s) ||
-          (@session_authenticated && @registry.acknowledged?(channel))
+        !private_channel?(channel) || (@session_authenticated && @registry.acknowledged?(channel))
       end
 
       def notify_ready(socket)

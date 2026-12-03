@@ -1279,6 +1279,53 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(transport).to have_received(:send).with('422["subscribe","lightning_board_snapshot_BTC_JPY"]').once
   end
 
+  it 'reports a private setup rejection while public replay is blocked off the reader' do
+    writes = Queue.new
+    resume = Queue.new
+    client = realtime_client
+    client.child_order_events = ->(_message) {}
+    client.ticker_btc_jpy = ->(_message) {}
+    allow(transport).to receive(:thread).and_return(Thread.current)
+    allow(transport).to receive(:send) do |frame|
+      writes << [Thread.current, frame]
+      resume.pop(timeout: 5)
+      true
+    end
+
+    receive_frame('0{}')
+
+    writer, frame = writes.pop(timeout: 5)
+    expect(writer).to be_a(Thread)
+    expect(writer).not_to equal(Thread.current)
+    expect(frame).to eq('421["subscribe","lightning_ticker_BTC_JPY"]')
+    expect(failure_notifications.pop(timeout: 5))
+      .to eq([:child_order_events, 'Private subscriptions require authentication'])
+    expect(ready).not_to have_received(:call)
+
+    resume.close
+    expect(writer.join(5)).to eq(writer)
+    expect(transport).to have_received(:send).once
+    receive_frame('431[null]')
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+  ensure
+    resume&.close
+    writer&.join(5)
+  end
+
+  it 'reports a private runtime subscription failure without sending a wire command' do
+    client = realtime_client
+    receive_frame('0{}')
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+
+    client.subscribe('parent_order_events') { |_message| }
+    expect(failure_notifications.pop(timeout: 5))
+      .to eq([:parent_order_events, 'Private subscriptions require authentication'])
+    client.unsubscribe('parent_order_events')
+
+    expect(transport).not_to have_received(:send)
+    expect(ready).to have_received(:call).once
+  end
+
   it 'unsubscribes one runtime channel while retaining the others across reconnect' do
     client = @client = Bitflyer.realtime_client('key', 'secret')
     client.ready = ready
@@ -1314,12 +1361,14 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('430[null]', next_handlers)
     client.websocket_client.handle_message(payload: double(data: '431[null]'), socket: transport)
     receive_frame('42["child_order_events","before acknowledgment"]', next_handlers)
+    expect(ready).to have_received(:call).once
     receive_frame('431[null]', next_handlers)
     receive_frame('42["child_order_events",4]', next_handlers)
 
     expect(next_transport).to have_received(:send).with('421["subscribe","child_order_events"]')
     expect(next_transport).to have_received(:send).exactly(2).times
     expect(events.pop(timeout: 5)).to eq([:order, 4])
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
     expect(ready).to have_received(:call).twice
   end
 
