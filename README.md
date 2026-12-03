@@ -329,6 +329,7 @@ The WebSocket driver rejects oversized messages before Socket.IO parsing or JSON
 The client reports the error to `disconnected` and reconnects if automatic reconnection is enabled.
 
 Each WebSocket write has a 10-second deadline. If a write on an established connection times out or detects a reset, the client reports the error to `disconnected` and replays registered subscriptions after reconnecting.
+On a write timeout, the client closes the TCP connection immediately and discards pending TLS data.
 
 Each realtime connection attempt has a 10-second deadline for TCP and TLS establishment. If that deadline expires, the client closes the connection and retries automatically.
 
@@ -393,6 +394,9 @@ subscriptions, `subscription_failed` reports server rejections and acknowledgmen
 timeouts. The 10-second acknowledgment deadline starts when the writer begins
 sending the request. The next connection check after the deadline reports the
 timeout if the acknowledgment is still pending. Other subscriptions stay active.
+Private subscriptions require an authenticated connection. On an unauthenticated
+connection, `subscription_failed` receives the private channel and an explanation,
+while `ready` still follows acknowledgment of the public setup subscriptions.
 Call `subscribe` again to retry a failed channel on the same connection.
 An acknowledged or pending subscription is reused when its callback changes.
 
