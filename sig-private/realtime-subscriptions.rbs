@@ -53,6 +53,8 @@ module Bitflyer
     class SubscriptionSession
       extend Forwardable
 
+      AUTHENTICATION_REQUIRED: String
+
       @connection: ConnectionLifecycle
       @registry: SubscriptionRegistry
       @feeds: OrderBookFeeds
@@ -82,10 +84,14 @@ module Bitflyer
 
       private
 
+      def queue_or_reject_subscription: (Symbol channel_name) -> Transport?
+
       def cancel_subscriptions: () { () -> Array[Symbol] } -> void
       def reset: () -> void
       def registered_channels: () -> Array[Symbol]
       def message_token: (Symbol, Array[untyped], Transport?) -> Object?
+      def private_channel?: (Symbol) -> bool
+      def subscription_allowed?: (Symbol) -> bool
       def callback_channel_ready?: (Symbol) -> bool
       def close_subscription_timeout: (Transport?) -> void
       def notify_ready: (Transport?) -> void
