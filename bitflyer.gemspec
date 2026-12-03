@@ -13,9 +13,10 @@ Gem::Specification.new do |spec|
   spec.description   = %q{Bitflyer API wrapper}
   spec.homepage      = 'https://github.com/bitflyer-tools/bitflyer'
   spec.license       = 'MIT'
-  spec.files         = `git ls-files -z`.split("\x0").reject { |f| f.match(%r{^(test|spec|features)/}) }
+  package_paths      = %w[lib/**/*.rb exe/bitflyer-console sig{,-private}/**/*.rbs docs/**/* *.md LICENSE.txt bitflyer.gemspec]
+  spec.files         = Dir.glob(package_paths, base: __dir__).select { |path| File.file?(File.join(__dir__, path)) }.sort
   spec.bindir        = 'exe'
-  spec.executables   = spec.files.grep(%r{^exe/}) { |f| File.basename(f) }
+  spec.executables   = ['bitflyer-console']
   spec.require_paths = ['lib']
 
   spec.add_dependency 'irb'
