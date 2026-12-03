@@ -80,9 +80,13 @@ module Bitflyer
 
       def reset: () -> void
       def merge: (untyped message) -> void
+      def message_sides: (untyped message) -> [Array[untyped], Array[untyped]]
+      def snapshot_side: (Array[untyped] levels) -> Hash[Rational, Level]
+      def refresh_best_levels: () -> void
       def merge_side: (Hash[Rational, Level] side, Array[untyped] levels, PriceIndex index) -> bool
       def best_level: (Hash[Rational, Level] side, PriceIndex index) -> Level?
       def check_final_depth: (Hash[Rational, Level] side, Array[Rational] upserts, Array[Rational] removals) -> void
+      def check_depth: (Integer depth) -> void
       def level_updates: (Array[untyped] levels) -> Hash[Rational, Level]
       def set_level: (Hash[Rational, Level] side, PriceIndex index, Rational key, Level level) -> Level?
       def remove_level: (Hash[Rational, Level] side, PriceIndex index, Rational key) -> Level?

@@ -103,7 +103,12 @@ module Bitflyer
       def replace(message)
         @lock.synchronize do
           reset
-          merge(message)
+          bids, asks = message_sides(message)
+          @bids = snapshot_side(bids)
+          @bid_index = PriceIndex.new(descending: true, keys: @bids.keys)
+          @asks = snapshot_side(asks)
+          @ask_index = PriceIndex.new(descending: false, keys: @asks.keys)
+          refresh_best_levels
           @ready = true
         end
       end
@@ -140,12 +145,27 @@ module Bitflyer
       end
 
       def merge(message)
+        bids, asks = message_sides(message)
+        @sorted_bids = @current = nil if merge_side(@bids, bids, @bid_index)
+        @sorted_asks = @current = nil if merge_side(@asks, asks, @ask_index)
+        refresh_best_levels
+      end
+
+      def message_sides(message)
         bids = message.fetch('bids')
         asks = message.fetch('asks')
         raise ArgumentError, 'Order book sides must be arrays' unless bids.is_a?(Array) && asks.is_a?(Array)
 
-        @sorted_bids = @current = nil if merge_side(@bids, bids, @bid_index)
-        @sorted_asks = @current = nil if merge_side(@asks, asks, @ask_index)
+        [bids, asks]
+      end
+
+      def snapshot_side(levels)
+        side = level_updates(levels).select { |_key, level| level.size.positive? }
+        check_depth(side.size)
+        side
+      end
+
+      def refresh_best_levels
         best_bid = best_level(@bids, @bid_index)
         best_ask = best_level(@asks, @ask_index)
         @top_of_book = nil unless @best_bid.equal?(best_bid) && @best_ask.equal?(best_ask)
@@ -170,7 +190,11 @@ module Bitflyer
       def check_final_depth(side, upserts, removals)
         added = upserts.count { |key| !side.key?(key) }
         removed = removals.count { |key| side.key?(key) }
-        return if side.size + added - removed <= MAX_LEVELS_PER_SIDE
+        check_depth(side.size + added - removed)
+      end
+
+      def check_depth(depth)
+        return if depth <= MAX_LEVELS_PER_SIDE
 
         raise ArgumentError, "Order book side exceeds #{MAX_LEVELS_PER_SIDE} levels"
       end
