@@ -54,7 +54,7 @@ module Bitflyer
       end
 
       def closed?
-        @socket.nil? || !@close_state.nil?
+        @socket.nil? || !@close_state.nil? || !@write_timeout.nil?
       end
 
       def reconnectable?
@@ -86,6 +86,9 @@ module Bitflyer
         raise IOError, 'WebSocket is closed' if closed? || !socket
 
         Timeout.timeout(WRITE_TIMEOUT) { socket.write(data) }
+      rescue Timeout::Error => e
+        @write_timeout = e
+        raise
       end
 
       private
@@ -169,10 +172,10 @@ module Bitflyer
 
           closing = true
           @close_state = :closing
-          @socket&.close
+          close_socket(@socket)
           @socket
         end
-        notify_event(:close, error, -> { @close_state = :closed }) if socket && notify
+        notify_event(:close, @write_timeout || error, -> { @close_state = :closed }) if socket && notify
       ensure
         @close_state = :closed if closing
       end
@@ -180,6 +183,13 @@ module Bitflyer
       def notify_event(event, payload, complete_close = nil)
         @lifecycle_handlers[event]&.call(payload, complete_close)
         @observers[event]&.call(payload)
+      end
+
+      def close_socket(socket)
+        # SSLSocket#close flushes pending writes, which can stall on the same peer.
+        return socket&.close unless @write_timeout && socket.is_a?(OpenSSL::SSL::SSLSocket)
+
+        socket.io.close
       end
     end
   end

@@ -103,6 +103,47 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     release << true
   end
 
+  it 'reports a stalled TLS write and replays the subscription while the first peer stays open' do
+    stub_const('Bitflyer::Realtime::Transport::WRITE_TIMEOUT', 0.25)
+    allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring).and_call_original
+    allow_any_instance_of(Bitflyer::Realtime::Transport).to receive(:connect_tls).and_wrap_original do |connect, uri|
+      connect.call(uri).tap { |socket| socket.io.setsockopt(Socket::SOL_SOCKET, Socket::SO_SNDBUF, 4096) }
+    end
+    subscriptions = Queue.new
+    disconnects = Queue.new
+    serve(trusted_certificate) do |socket|
+      socket.io.setsockopt(Socket::SOL_SOCKET, Socket::SO_RCVBUF, 4096)
+      subscriptions << receive_subscription(socket)
+      sleep
+    end
+    stalled_peer = @server
+    @client = described_class.new(host: host, key: nil, secret: nil)
+    @client.disconnected = ->(error) { disconnects << error }
+    @client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { nil }
+    subscription = ['subscribe', 'lightning_ticker_BTC_JPY']
+    expect(subscriptions.pop(timeout: 5)).to eq(subscription)
+
+    serve(trusted_certificate) do |socket|
+      subscriptions << receive_subscription(socket)
+      socket.read
+    end
+    transport = @client.websocket_client
+    observed_disconnects = Queue.new
+    transport.on(:close, &->(error) { observed_disconnects << error })
+    writer = Thread.new { transport.send('x' * (4 * 1024 * 1024)) }
+    error = disconnects.pop(timeout: 5)
+    expect(error).to be_a(Timeout::Error).and have_attributes(message: 'execution expired')
+    expect(observed_disconnects.pop(timeout: 5)).to equal(error)
+    expect(writer.join(5)&.value).to be(false)
+
+    expect(subscriptions.pop(timeout: 5)).to eq(subscription)
+    expect(@client.websocket_client).not_to equal(transport)
+    expect(stalled_peer).to be_alive
+  ensure
+    writer&.kill&.join
+    stalled_peer&.kill&.join
+  end
+
   {
     untrusted_certificate: /self-signed certificate/,
     wrong_hostname_certificate: /hostname mismatch/
@@ -164,15 +205,24 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   def receive_authentication(socket)
+    receive_packet(socket, '0{}')
+  end
+
+  def receive_subscription(socket)
+    packet = receive_packet(socket, '0{"pingInterval":60000}')
+    JSON.parse(packet.sub(/\A42\d+/, ''))
+  end
+
+  def receive_packet(socket, setup)
     driver = WebSocket::Driver.server(socket)
-    authentication = nil
+    packet = nil
     driver.on(:connect) do
       driver.start
-      driver.text('0{}')
+      driver.text(setup)
     end
-    driver.on(:message) { |event| authentication = event.data }
-    driver.parse(socket.readpartial(4096)) until authentication
-    authentication
+    driver.on(:message) { |event| packet = event.data }
+    driver.parse(socket.readpartial(4096)) until packet
+    packet
   end
 
   def answer_heartbeats(socket)

@@ -3,6 +3,7 @@ module Bitflyer
     class Transport
       @ssl_context: OpenSSL::SSL::SSLContext?
       @socket: (OpenSSL::SSL::SSLSocket | TCPSocket)?
+      @write_timeout: Timeout::Error?
       @close_state: (:closing | :closed)?
       @driver: WebSocket::Driver?
       @driver_lock: Mutex
@@ -30,6 +31,8 @@ module Bitflyer
       def terminate: (?untyped error, ?notify: bool) -> void
 
       def notify_event: (Symbol event, untyped payload, ?(^() -> void)? complete_close) -> void
+
+      def close_socket: ((OpenSSL::SSL::SSLSocket | TCPSocket)?) -> void
     end
   end
 end
