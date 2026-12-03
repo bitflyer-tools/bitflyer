@@ -21,7 +21,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   after { client.shutdown }
 
   def stub_transport(socket, handlers)
-    allow(socket).to receive(:on) { |event, &handler| handlers[event] = handler }
+    allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
     allow(socket).to receive(:connect) { handlers.fetch(:open).call }
   end
 
@@ -54,7 +54,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(view.asks.map(&:price)).to eq([10, 12])
     expect(view.best_bid.size).to eq(2)
     expect(view.best_ask.size).to eq(4)
-    expect(view.spread).to eq(1)
+    expect(view.spread).to eql(1)
     expect(view).to be_frozen
     expect(view.bids).to be_frozen
     expect(view.asks).to be_frozen
@@ -73,6 +73,24 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current.bids).to be_empty
     expect(book.current.asks.map(&:price)).to eq([13])
     expect(book.current.spread).to be_nil
+    expect(book.top_of_book.spread).to be_nil
+  end
+
+  [
+    [9_007_199_254_740_992.0, 9_007_199_254_740_993, 1.0],
+    [9_007_199_254_740_993, 9_007_199_254_740_992.0, -1.0],
+    [9_007_199_254_740_992.0, 9_007_199_254_740_992, 0.0],
+    [9.5, 10.0, 0.5]
+  ].each do |bid_price, ask_price, spread|
+    it "reports a spread of #{spread} for bid #{bid_price} and ask #{ask_price}" do
+      book
+      frame('0{}')
+      frame('431[null]')
+      board(snapshot, bids: [[bid_price, 1]], asks: [[ask_price, 1]])
+
+      expect(book.current.spread).to eql(spread)
+      expect(book.top_of_book.spread).to eql(spread)
+    end
   end
 
   %w[BTC_JPY snapshot_BTC_JPY].permutation.each do |registered_product, conflicting_product|
@@ -602,6 +620,46 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book).to be_ready
     expect(book.current.asks.map { |level| [level.price, level.size] }).to eq([[7.0, 3], [9.0, 4]])
     expect(book.top_of_book.best_ask.price).to eq(7.0)
+  end
+
+  it 'builds both snapshot heaps within a linear comparison bound and supports subsequent deltas' do
+    comparisons = 0
+    allow_any_instance_of(described_class::PriceIndex).to receive(:before?).and_wrap_original do |compare, *keys|
+      comparisons += 1
+      compare.call(*keys)
+    end
+    depth = 1_000
+    book
+    frame('0{}')
+    frame('431[null]')
+    bids = (1..depth).map { |price| [price, 1] }
+    asks = (2 * depth).downto(depth + 1).map { |price| [price, 1] }
+
+    board(snapshot, bids: bids, asks: asks)
+
+    expect(comparisons).to be <= 4 * depth
+    expect(book.top_of_book.best_bid.price).to eq(depth)
+    expect(book.top_of_book.best_ask.price).to eq(depth + 1)
+
+    board(delta, bids: [[depth, 0], [depth - 2, 0]], asks: [[depth + 1, 0], [depth + 3, 0]])
+    expect(book.top_of_book.best_bid.price).to eq(depth - 1)
+    expect(book.top_of_book.best_ask.price).to eq(depth + 2)
+
+    board(delta, bids: [[depth, 2]], asks: [[depth + 1, 3]])
+    expect(book.top_of_book.best_bid.size).to eq(2)
+    expect(book.top_of_book.best_ask.size).to eq(3)
+  end
+
+  it 'checks snapshot depth after resolving duplicate prices and filtering zero sizes' do
+    stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 2)
+    book
+    frame('0{}')
+    frame('431[null]')
+
+    board(snapshot, bids: [[8, 1], [9, 1], [10, 1], [10.0, 0], [9.0, 2], [0, 1], [7, 0]])
+
+    expect(book.current.bids.map { |level| [level.price, level.size] }).to eql([[9.0, 2], [8, 1]])
+    expect(book.top_of_book.best_bid.price).to eql(9.0)
   end
 
   it 'invalidates the book when deltas push a side past the configured level limit and recovers on a valid snapshot' do
