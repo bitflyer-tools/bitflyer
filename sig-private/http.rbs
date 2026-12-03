@@ -48,9 +48,9 @@ module Bitflyer
 
       private
 
-      def read_header_line: (String terminator, bool? ignore_eof, Integer remaining) -> String
+      def read_header_line: (String terminator, Integer remaining) -> String
 
-      def bounded_line_length: (String terminator, bool? ignore_eof, Integer remaining) -> Integer
+      def bounded_line_length: (String terminator, Integer remaining) -> Integer
     end
 
     class Transport < Net::HTTP
