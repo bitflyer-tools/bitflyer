@@ -30,12 +30,13 @@ module Bitflyer
         @write_lock = Mutex.new
         @outbound_frames = []
         @close_lock = Mutex.new
-        @handlers = {}
+        @lifecycle_handlers = {}
+        @observers = {}
         @close_state = nil
       end
 
-      def on(event, &handler)
-        @handlers[event] = handler
+      def on(event, &observer)
+        @observers[event] = observer
       end
 
       def connect(url)
@@ -127,6 +128,10 @@ module Bitflyer
         raise
       end
 
+      def on_lifecycle(event, &handler)
+        @lifecycle_handlers[event] = handler
+      end
+
       def setup_driver
         @events = []
         driver = WebSocket::Driver.client(self, max_length: MAX_MESSAGE_SIZE)
@@ -197,7 +202,7 @@ module Bitflyer
         case event
         when :error then terminate(payload)
         when :close then terminate
-        else @handlers[event]&.call(payload)
+        else notify_event(event, payload)
         end
       end
 
@@ -212,18 +217,21 @@ module Bitflyer
           close_socket(@socket)
           @socket
         end
-        @handlers[:close]&.call(@write_timeout || error, -> { @close_state = :closed }) if socket && notify
+        notify_event(:close, @write_timeout || error, -> { @close_state = :closed }) if socket && notify
       ensure
         @close_state = :closed if closing
       end
 
+      def notify_event(event, payload, complete_close = nil)
+        @lifecycle_handlers[event]&.call(payload, complete_close)
+        @observers[event]&.call(payload)
+      end
+
       def close_socket(socket)
         # SSLSocket#close flushes pending writes, which can stall on the same peer.
-        if @write_timeout && socket.is_a?(OpenSSL::SSL::SSLSocket)
-          socket.io.close
-        else
-          socket&.close
-        end
+        return socket&.close unless @write_timeout && socket.is_a?(OpenSSL::SSL::SSLSocket)
+
+        socket.io.close
       end
     end
   end

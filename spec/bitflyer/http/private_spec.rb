@@ -28,6 +28,42 @@ describe Bitflyer::HTTP::Private::Client do
     end
   end
 
+  describe 'GET requests with an explicit nil product code' do
+    let(:client) { Bitflyer.http_private_client('test_key', 'test_secret') }
+    let(:http) { instance_double(Net::HTTP) }
+
+    before do
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
+      allow(http).to receive(:request).and_return(instance_double(Net::HTTPOK, code: '200', body: '[]'))
+    end
+
+    {
+      child_orders: 'getchildorders',
+      parent_orders: 'getparentorders',
+      executions: 'getexecutions',
+      positions: 'getpositions',
+      trading_commission: 'gettradingcommission'
+    }.each do |method, endpoint|
+      it "omits product_code for ##{method}" do
+        client.public_send(method, product_code: nil)
+
+        expect(http).to have_received(:request).with(have_attributes(method: 'GET', path: "/v1/me/#{endpoint}"))
+      end
+    end
+
+    it 'omits product_code when consuming the execution enumerator' do
+      client.each_execution(product_code: nil, count: 10).to_a
+
+      expect(http).to have_received(:request).with(have_attributes(method: 'GET', path: '/v1/me/getexecutions?count=10'))
+    end
+
+    it 'omits product_code when iterating over executions with a block' do
+      client.each_execution(product_code: nil) { |execution| execution }
+
+      expect(http).to have_received(:request).with(have_attributes(method: 'GET', path: '/v1/me/getexecutions'))
+    end
+  end
+
   describe '#executions' do
     it 'refreshes the timestamp and signature when retrying an interrupted response' do
       client = Bitflyer.http_private_client('test_key', 'test_secret')
@@ -116,6 +152,17 @@ describe Bitflyer::HTTP::Private::Client do
       expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
       expect { client.send_child_order(**order.merge(product_code: nil)) }
         .to raise_error(ArgumentError, 'product_code is required')
+    end
+
+    %i[LIMIT MARKET].each do |order_type|
+      it "rejects #{order_type.inspect} before posting a child order" do
+        connection = instance_double(Bitflyer::HTTP::Connection)
+        allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+        expect(connection).not_to receive(:post)
+
+        expect { client.send_child_order(**order.merge(child_order_type: order_type)) }
+          .to raise_error(ArgumentError, 'child_order_type must be a String')
+      end
     end
 
     [{}, { price: nil }].each do |price_option|
