@@ -75,6 +75,29 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current.spread).to be_nil
   end
 
+  describe 'spread in both views' do
+    large_price = 2**53
+    {
+      'a float bid and a higher integer ask' => [large_price.to_f, large_price + 1, 1.0],
+      'an integer bid and a lower float ask' => [large_price + 1, large_price.to_f, -1.0],
+      'equal prices of different types' => [large_price.to_f, large_price, 0.0],
+      'two integers' => [large_price, large_price + 1, 1],
+      'two floats' => [1.5, 2.0, 0.5],
+      'no bid' => [nil, 2, nil],
+      'no ask' => [1, nil, nil]
+    }.each do |prices, (bid, ask, spread)|
+      it "reports the expected spread for #{prices}" do
+        book
+        frame('0{}')
+        frame('431[null]')
+        board(snapshot, bids: bid ? [[bid, 1]] : [], asks: ask ? [[ask, 1]] : [])
+
+        expect(book.current.spread).to eql(spread)
+        expect(book.top_of_book.spread).to eql(spread)
+      end
+    end
+  end
+
   %w[BTC_JPY snapshot_BTC_JPY].permutation.each do |registered_product, conflicting_product|
     it "preserves both feeds for #{registered_product} when #{conflicting_product} conflicts" do
       original = client.order_book(product_code: registered_product)

@@ -37,7 +37,10 @@ module Bitflyer
 
           # @type var ask_price: untyped
           ask_price = ask.price
-          ask_price - bid.price
+          bid_price = bid.price
+          return ask_price - bid_price if ask_price.instance_of?(bid_price.class)
+
+          (ask_price.to_r - bid_price.to_r).to_f
         end
       end
 
