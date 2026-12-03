@@ -114,8 +114,9 @@ if neither identifier or both identifiers are non-nil.
 default `product_code` to `BTC_JPY` when omitted, but raise `ArgumentError` before sending a
 request if `product_code: nil` is passed explicitly.
 
-`send_child_order` requires `child_order_type`, `side`, and `size`. A `LIMIT` order also requires
-`price`. Missing or nil required values raise `ArgumentError` before an HTTP request is made.
+`send_child_order` requires a string `child_order_type`, plus `side` and `size`. A `LIMIT` order
+also requires `price`. Missing or nil required values and non-string order types raise
+`ArgumentError` before an HTTP request is made.
 
 `send_parent_order` takes an array of condition hashes with symbol or string keys.
 Provide one condition for `SIMPLE` (the default), two for `IFD` or `OCO`, and three for `IFDOCO`.
@@ -329,6 +330,7 @@ The WebSocket driver rejects oversized messages before Socket.IO parsing or JSON
 The client reports the error to `disconnected` and reconnects if automatic reconnection is enabled.
 
 Each WebSocket write has a 10-second deadline. If a write on an established connection times out or detects a reset, the client reports the error to `disconnected` and replays registered subscriptions after reconnecting.
+On a write timeout, the client closes the TCP connection immediately and discards pending TLS data.
 
 Each realtime connection attempt has a 10-second deadline for TCP and TLS establishment. If that deadline expires, the client closes the connection and retries automatically.
 
@@ -360,6 +362,9 @@ callback already running to finish.
 
 The realtime client's `websocket_client` reference and the WebSocket client's transport reference
 (`websocket_client`) are read-only. The realtime lifecycle manages connection replacement.
+Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
+client handles the event. Registering again for the same event replaces its observer.
+A close observer receives the error, or `nil` when the connection closes without an error.
 
 #### Examples
 
@@ -393,6 +398,9 @@ subscriptions, `subscription_failed` reports server rejections and acknowledgmen
 timeouts. The 10-second acknowledgment deadline starts when the writer begins
 sending the request. The next connection check after the deadline reports the
 timeout if the acknowledgment is still pending. Other subscriptions stay active.
+Private subscriptions require an authenticated connection. On an unauthenticated
+connection, `subscription_failed` receives the private channel and an explanation,
+while `ready` still follows acknowledgment of the public setup subscriptions.
 Call `subscribe` again to retry a failed channel on the same connection.
 An acknowledged or pending subscription is reused when its callback changes.
 

@@ -52,6 +52,11 @@ subscription lock. Transport replacement resets the session and clears
 queued callbacks while both locks are held. Writes and user callbacks
 run outside those locks.
 
+The WebSocket reader queues initial subscriptions for a session-specific
+writer. The transport serializes socket writes separately from WebSocket
+frame parsing so the reader can process acknowledgments and events during
+replay. Readiness still waits for every required subscription acknowledgment.
+
 For changes to subscriptions or connection behavior, start with the relevant
 specs in [`spec/bitflyer/realtime/`](https://github.com/bitflyer-tools/bitflyer/tree/master/spec/bitflyer/realtime).
 

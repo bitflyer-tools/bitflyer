@@ -22,8 +22,8 @@ Run the same test, formatting, lint, and type-check commands used by
 
 ```sh
 COVERAGE=true bundle exec rspec
-bundle exec rubocop --only Layout lib
-bundle exec rubocop --except Layout lib
+bundle exec rubocop --only Layout
+bundle exec rubocop --except Layout
 ruby script/generate_realtime_signatures.rb --check
 bundle exec rake steep
 ```
@@ -31,10 +31,10 @@ bundle exec rake steep
 To check the GitHub Actions workflows locally, run `actionlint` from the
 repository root after [installing it](https://github.com/rhysd/actionlint/blob/main/docs/install.md).
 
-To apply formatting fixes to the library code, run:
+To apply formatting fixes to the library and console executable, run:
 
 ```sh
-bundle exec rubocop --autocorrect --only Layout lib
+bundle exec rubocop --autocorrect --only Layout
 ```
 
 ## Open a pull request
