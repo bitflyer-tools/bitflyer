@@ -4,6 +4,7 @@ module Bitflyer
 
     class SubscriptionRegistry
       ACK_TIMEOUT_MS: Integer
+      RUNTIME_TIMEOUT_ERROR: String
 
       @dispatch: ^(Transport?, subscription_command) -> void
       @subscription_writer: Mutex
@@ -43,6 +44,8 @@ module Bitflyer
 
       private
 
+      def runtime_deadline_expired?: (Integer | :queued | nil, Integer) -> bool
+      def timeout_runtime_subscription: (Symbol) -> [Symbol, String]
       def take_subscription_command: (Mutex) -> [Transport?, subscription_command]?
       def begin_subscription_dispatch?: (Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void

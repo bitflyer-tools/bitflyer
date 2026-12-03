@@ -1442,6 +1442,31 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       websocket.send(:poll_transport)
     end
 
+    [10_000, 10_001].each do |elapsed|
+      it "times out an acknowledgment received after #{elapsed} ms before polling" do
+        client.ticker_btc_jpy = ->(_message) {}
+        @now += elapsed
+        receive_frame('432[null]')
+
+        expect(failure_notifications.pop(timeout: 5))
+          .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
+        poll_after(0)
+        receive_frame('432[null]')
+
+        client.ticker_btc_jpy = ->(_message) {}
+        expect(transport).to have_received(:send).with('423["subscribe","lightning_ticker_BTC_JPY"]').once
+        @now += 9_999
+        receive_frame('433[null]')
+        poll_after(1)
+        expect(registry).to be_acknowledged(:lightning_ticker_BTC_JPY)
+
+        receive_frame('42["lightning_executions_BTC_JPY",1]')
+        expect(events.pop(timeout: 5)).to eq(1)
+        expect(subscription_failed).to have_received(:call).once
+        expect(websocket.websocket_client).to equal(transport)
+      end
+    end
+
     it 'gives a queued subscription the full acknowledgment window after dispatch' do
       frame = '422["subscribe","lightning_ticker_BTC_JPY"]'
       writer.synchronize do
