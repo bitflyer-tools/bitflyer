@@ -103,7 +103,19 @@ describe Bitflyer::HTTP::Public::Client do
       expect(client.each_execution(max_pages: 1).to_a.size).to eq(2)
     end
 
-    it 'defaults to a budget of ten requests' do
+    it 'allows a GET retry within a one-page budget' do
+      transport = instance_double(Net::HTTP, finish: nil)
+      page = instance_double(Net::HTTPOK, code: '200', body: '[{"id":42}]')
+      request = have_attributes(method: 'GET', path: '/v1/executions?product_code=BTC_JPY')
+      allow(Bitflyer::HTTP::Connection).to receive(:new).with(nil, nil).and_call_original
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(transport)
+      expect(transport).to receive(:request).with(request).ordered.and_raise(EOFError)
+      expect(transport).to receive(:request).with(request).ordered.and_return(page)
+
+      expect(client.each_execution(max_pages: 1).to_a).to eq([{ 'id' => 42 }])
+    end
+
+    it 'defaults to a budget of ten page fetches' do
       id = 100
       expect(connection).to receive(:get).exactly(10).times { execution_page(id -= 1) }
 

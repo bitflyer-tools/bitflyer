@@ -220,9 +220,11 @@ private_client.each_execution(child_order_acceptance_id: 'YOUR_ORDER_ACCEPTANCE_
 end
 ```
 
-`max_pages` defaults to 10 requests per traversal. Set it to 0 to skip fetching. Iteration also
-stops when a page is empty, when the cursor stops moving backward, or when the caller stops
-consuming the enumerator. Request errors propagate to the caller.
+`max_pages` caps page fetches per traversal and defaults to 10. Each page fetch can make a
+second HTTP attempt if the GET is retried, so `max_pages: 1` allows one page fetch and up to
+two HTTP attempts. Set `max_pages: 0` to skip fetching. Iteration also stops when a page is
+empty, when the cursor stops moving backward, or when the caller stops consuming the
+enumerator. Request errors propagate to the caller.
 
 #### Stream account balance history
 
