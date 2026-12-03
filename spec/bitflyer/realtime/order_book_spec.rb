@@ -622,6 +622,46 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.top_of_book.best_ask.price).to eq(7.0)
   end
 
+  it 'builds both snapshot heaps within a linear comparison bound and supports subsequent deltas' do
+    comparisons = 0
+    allow_any_instance_of(described_class::PriceIndex).to receive(:before?).and_wrap_original do |compare, *keys|
+      comparisons += 1
+      compare.call(*keys)
+    end
+    depth = 1_000
+    book
+    frame('0{}')
+    frame('431[null]')
+    bids = (1..depth).map { |price| [price, 1] }
+    asks = (2 * depth).downto(depth + 1).map { |price| [price, 1] }
+
+    board(snapshot, bids: bids, asks: asks)
+
+    expect(comparisons).to be <= 4 * depth
+    expect(book.top_of_book.best_bid.price).to eq(depth)
+    expect(book.top_of_book.best_ask.price).to eq(depth + 1)
+
+    board(delta, bids: [[depth, 0], [depth - 2, 0]], asks: [[depth + 1, 0], [depth + 3, 0]])
+    expect(book.top_of_book.best_bid.price).to eq(depth - 1)
+    expect(book.top_of_book.best_ask.price).to eq(depth + 2)
+
+    board(delta, bids: [[depth, 2]], asks: [[depth + 1, 3]])
+    expect(book.top_of_book.best_bid.size).to eq(2)
+    expect(book.top_of_book.best_ask.size).to eq(3)
+  end
+
+  it 'checks snapshot depth after resolving duplicate prices and filtering zero sizes' do
+    stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 2)
+    book
+    frame('0{}')
+    frame('431[null]')
+
+    board(snapshot, bids: [[8, 1], [9, 1], [10, 1], [10.0, 0], [9.0, 2], [0, 1], [7, 0]])
+
+    expect(book.current.bids.map { |level| [level.price, level.size] }).to eql([[9.0, 2], [8, 1]])
+    expect(book.top_of_book.best_bid.price).to eql(9.0)
+  end
+
   it 'invalidates the book when deltas push a side past the configured level limit and recovers on a valid snapshot' do
     stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 2)
     book
