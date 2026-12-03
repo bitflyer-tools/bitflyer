@@ -208,6 +208,58 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with an HTTP CONNECT proxy' do
+    let(:limit) { 64 * 1024 }
+
+    before do
+      stub_const('Bitflyer::HTTP::BASE_URL', 'https://192.0.2.1')
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with('http_proxy').and_return("http://127.0.0.1:#{listener.addr[1]}")
+      allow(ENV).to receive(:[]).with('no_proxy').and_return('')
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_wrap_original do |start, *args, **options|
+        start.call(*args, **options, cert_store: cert_store, verify_hostname: false, open_timeout: 5, read_timeout: 5)
+      end
+    end
+
+    {
+      'status line' => "HTTP/1.1 200 ",
+      'header section' => "HTTP/1.1 200 OK\r\n" + "X-Small: value\r\n" * 200 + 'X-Padding: '
+    }.each do |part, prefix|
+      it "closes the socket before reading the rest of an oversized CONNECT #{part} or starting TLS" do
+        serve do
+          with_proxy_socket do |socket|
+            read_request(socket)
+            socket.write(prefix.ljust(limit, 'a'))
+            socket.read(1)
+          end
+        end
+
+        expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
+        expect(server_result).to be_nil
+      end
+    end
+
+    it 'establishes a tunnel at the CONNECT limit and gives the origin response its own limit' do
+      serve do
+        with_proxy_socket do |socket|
+          read_request(socket)
+          socket.write("HTTP/1.1 200 OK\r\nX-Padding: ".ljust(limit - 4, 'a') + "\r\n\r\n")
+          tls = OpenSSL::SSL::SSLSocket.new(socket, context)
+          tls.accept
+          respond(tls)
+          read_request(tls)
+          tls.write("HTTP/1.1 200 OK\r\nX-Padding: ".ljust(limit + 1, 'a'))
+        ensure
+          tls&.close
+        end
+      end
+
+      expect(client.ticker).to eq('status' => 'ok')
+      expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
+      server_result
+    end
+  end
+
   context 'with a response body limit' do
     let(:limit) { 32 * 1024 }
 
@@ -314,6 +366,13 @@ describe 'HTTPS connection reuse' do
 
   def with_socket
     socket = server.accept
+    yield socket
+  ensure
+    socket&.close
+  end
+
+  def with_proxy_socket
+    socket = listener.accept
     yield socket
   ensure
     socket&.close

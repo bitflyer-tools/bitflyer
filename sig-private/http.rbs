@@ -30,6 +30,8 @@ module Net
   class HTTP
     private
 
+    def connect: () -> void
+
     def begin_transport: (HTTPRequest request) -> void
 
     def transport_request: (HTTPRequest request) ?{ (HTTPResponse response) -> void } -> HTTPResponse
@@ -53,10 +55,16 @@ module Bitflyer
       def bounded_line_length: (String terminator, bool? ignore_eof, Integer remaining) -> Integer
     end
 
+    module ConnectHeaderReads
+      def read_new: (untyped socket) -> Net::HTTPResponse
+    end
+
     class Transport < Net::HTTP
       @socket: untyped
 
       private
+
+      def connect: () -> void
 
       def begin_transport: (Net::HTTPRequest request) -> void
 

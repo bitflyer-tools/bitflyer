@@ -99,7 +99,8 @@ the numeric HTTP status in `status` and the raw response body in `body`.
 The HTTP response status line and headers share a 64 KiB (65,536 byte) limit, including
 informational responses and line endings. Exceeding this limit raises
 `Bitflyer::HTTP::ResponseHeadersTooLargeError` and closes the connection. The next request
-opens a new connection.
+opens a new connection. When HTTPS runs through a proxy, the CONNECT response has a separate
+64 KiB limit for its status line and headers, enforced before the TLS handshake with the origin.
 
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
 Exceeding this limit raises `Bitflyer::HTTP::ResponseTooLargeError` for any HTTP status and closes
