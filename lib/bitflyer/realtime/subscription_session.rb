@@ -76,17 +76,17 @@ module Bitflyer
       end
 
       def subscribe_channels(socket: @connection.transport, authenticated: false)
-        rejected_channels = @registry.lock.synchronize do
+        rejected, background = @registry.lock.synchronize do
           return if !@connection.transport.equal?(socket) || @session_ready
 
           @session_authenticated = authenticated
           @session_ready = true
-          allowed, rejected = registered_channels.partition { |channel| subscription_allowed?(channel) }
+          allowed, rejected_channels = registered_channels.partition { |channel| subscription_allowed?(channel) }
           @registry.setup(allowed, socket)
-          rejected
+          [rejected_channels, replay_scheduled?(socket, allowed)]
         end
-        @registry.flush
-        rejected_channels.each { |channel| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED) }
+        @registry.flush unless background
+        rejected.each { |channel| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED) }
         notify_ready(socket)
       end
 
@@ -157,6 +157,17 @@ module Bitflyer
       end
 
       private
+
+      def replay_scheduled?(socket, channels)
+        return true if channels.empty?
+        return false unless Thread.current.equal?(socket&.thread)
+
+        @registry.flush_in_background do |error|
+          @log.call(error)
+          socket&.close
+        end
+        true
+      end
 
       def queue_or_reject_subscription(channel_name)
         socket = @connection.transport
