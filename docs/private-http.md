@@ -61,8 +61,8 @@ See the [bitFlyer List Orders API](https://lightning.bitflyer.com/docs?lang=en#l
 open_orders = client.child_orders(product_code: 'BTC_JPY', child_order_state: 'ACTIVE')
 ```
 
-For `send_child_order`, `LIMIT` orders require `price`. For `send_parent_order`,
-pass an array of condition hashes in `parameters`. The default `SIMPLE` method
+For `send_child_order`, pass `child_order_type` as a string. `LIMIT` orders require `price`.
+For `send_parent_order`, pass an array of condition hashes in `parameters`. The default `SIMPLE` method
 requires one condition, `IFD` and `OCO` require two, and `IFDOCO` requires three.
 Each condition requires `product_code`, `condition_type`, `side`, and `size`.
 `LIMIT` and `STOP_LIMIT` also require `price`, `STOP` and `STOP_LIMIT` require

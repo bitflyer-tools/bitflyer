@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'timeout'
 
 RSpec.describe Bitflyer::Realtime::OrderBook do
-  let(:transport) { instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false, reconnectable?: false, close_for_shutdown: nil) }
+  let(:transport) { instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, closed?: false, reconnectable?: false, close_for_shutdown: nil) }
   let(:events) { {} }
   let(:client) { Bitflyer.realtime_client }
   let(:book) { client.order_book(product_code: 'BTC_JPY') }
@@ -403,7 +403,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[9, 1]])
     expect(book.current).to be_nil
 
-    replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, close_for_shutdown: nil)
+    replacement = instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, close_for_shutdown: nil)
     replacement_events = {}
     stub_transport(replacement, replacement_events)
     allow(transport).to receive(:reconnectable?).and_return(true)
@@ -510,7 +510,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     book
     expect(client.websocket_client.channel_names).to eq([delta.to_sym, snapshot.to_sym])
 
-    replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, close_for_shutdown: nil)
+    replacement = instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, close_for_shutdown: nil)
     replacement_events = {}
     stub_transport(replacement, replacement_events)
     allow(transport).to receive(:reconnectable?).and_return(true)
