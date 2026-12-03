@@ -54,8 +54,8 @@ two-factor authentication is required. Passing `currency_code: nil` raises
 | `cancel_parent_order` | `product_code: 'BTC_JPY'` and exactly one of `parent_order_id:` or `parent_order_acceptance_id:` | Requests cancellation of a parent order. |
 | `cancel_all_child_orders` | `product_code: 'BTC_JPY'` | Requests cancellation of all child orders for the product. |
 
-For `send_child_order`, `LIMIT` orders require `price`. For `send_parent_order`,
-pass an array of condition hashes in `parameters`. The default `SIMPLE` method
+For `send_child_order`, pass `child_order_type` as a string. `LIMIT` orders require `price`.
+For `send_parent_order`, pass an array of condition hashes in `parameters`. The default `SIMPLE` method
 requires one condition, `IFD` and `OCO` require two, and `IFDOCO` requires three.
 Each condition requires `product_code`, `condition_type`, `side`, and `size`.
 `LIMIT` and `STOP_LIMIT` also require `price`, `STOP` and `STOP_LIMIT` require
