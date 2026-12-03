@@ -252,10 +252,19 @@ module Bitflyer
 
         def validate_send_child_order_params(product_code, child_order_type, side, size, price)
           raise ArgumentError, 'product_code is required' if product_code.nil?
-          raise ArgumentError, 'child_order_type is required' if child_order_type.nil?
+
+          validate_child_order_type(child_order_type)
           raise ArgumentError, 'side is required' if side.nil?
           raise ArgumentError, 'size is required' if size.nil?
           raise ArgumentError, 'price is required for LIMIT orders' if child_order_type == 'LIMIT' && price.nil?
+        end
+
+        def validate_child_order_type(child_order_type)
+          case child_order_type
+          when String then nil
+          when nil then raise ArgumentError, 'child_order_type is required'
+          else raise ArgumentError, 'child_order_type must be a String'
+          end
         end
 
         def order_identifier(**identifiers)
