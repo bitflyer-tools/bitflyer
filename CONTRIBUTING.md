@@ -31,7 +31,7 @@ bundle exec rake steep
 To check the GitHub Actions workflows locally, run `actionlint` from the
 repository root after [installing it](https://github.com/rhysd/actionlint/blob/main/docs/install.md).
 
-To apply formatting fixes to the library and console executable, run:
+To apply formatting fixes to the library, console executable, and development scripts, run:
 
 ```sh
 bundle exec rubocop --autocorrect --only Layout
