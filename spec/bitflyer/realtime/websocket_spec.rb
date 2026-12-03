@@ -5,17 +5,25 @@ require 'timeout'
 require_relative '../../support/blocked_stdout'
 
 RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
-  it 'reports a disconnected callback error and reconnects after the pong deadline' do
+  it 'reports a disconnected callback failure and delivers later disconnects after reconnecting' do
     original = Bitflyer::Realtime::Transport.new
     replacement = Bitflyer::Realtime::Transport.new
     driver = instance_double(WebSocket::Driver::Client, state: :open, on: nil, start: nil, text: true, close: nil)
     socket = instance_double(OpenSSL::SSL::SSLSocket, close: nil)
+    replacement_socket = instance_double(OpenSSL::SSL::SSLSocket, close: nil)
     reconnect_attempts = Queue.new
     warnings = Queue.new
-    allow(WebSocket::Driver).to receive(:client).with(original, max_length: Bitflyer::Realtime::Transport::MAX_MESSAGE_SIZE).and_return(driver)
+    later_disconnects = Queue.new
+    [original, replacement].each do |transport|
+      allow(WebSocket::Driver).to receive(:client).with(transport, max_length: Bitflyer::Realtime::Transport::MAX_MESSAGE_SIZE).and_return(driver)
+      allow(transport).to receive(:read_messages)
+    end
     allow(original).to receive(:connect_tls).and_return(socket)
-    allow(original).to receive(:read_messages)
-    allow(replacement).to receive(:connect) { |url| reconnect_attempts << url }
+    allow(replacement).to receive(:connect_tls).and_return(replacement_socket)
+    allow(replacement).to receive(:connect).and_wrap_original do |connect, url|
+      connect.call(url)
+      reconnect_attempts << url
+    end
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(original, replacement)
 
     client = described_class.new(host: 'wss://example.com', key: nil, secret: nil)
@@ -30,8 +38,11 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
 
       expect(Timeout.timeout(5) { reconnect_attempts.pop }).to eq('wss://example.com/socket.io/?transport=websocket')
       expect(warnings.pop(timeout: 5)).to be(true)
+      client.disconnected = ->(error) { later_disconnects << [error] }
+      replacement.close
+      expect(later_disconnects.pop(timeout: 5)).to eq([nil])
       expect { client.shutdown }.not_to raise_error
-    end.to output(/callback failed/).to_stderr
+    end.to output("Realtime disconnected callback failed\n").to_stderr
     expect(socket).to have_received(:close).once
   ensure
     client&.shutdown
@@ -727,18 +738,34 @@ describe Bitflyer::Realtime::WebSocketClient do
     ))
   end
 
-  it 'reports an exception from a late disconnected callback and consumes the pending error' do
-    @attempts = [nil]
-    @client = Bitflyer.realtime_client('key', 'secret')
-    receive_message('0{}')
-    receive_message('430[{"message":"Invalid API key"}]')
+  %i[before after].each do |registration|
+    it "redacts a re-raised authentication error when registering #{registration} rejection" do
+      @attempts = [nil]
+      @client = Bitflyer.realtime_client('key', 'secret')
+      response = '[{"message":"dummy-private-value"}]'
+      deliveries = Queue.new
+      callback = lambda do |error|
+        deliveries << [error, Thread.current]
+        raise error
+      end
 
-    expect do
-      @client.disconnected = ->(_error) { raise 'late callback failed' }
-    end.to output(/late callback failed/).to_stderr
-    callback = spy('replacement disconnected callback')
-    @client.disconnected = callback
-    expect(callback).not_to have_received(:call)
+      expect do
+        @client.disconnected = callback if registration == :before
+        receive_message('0{}')
+        receive_message("430#{response}")
+        @client.disconnected = callback if registration == :after
+
+        delivery = deliveries.pop(timeout: 5)
+        expect(delivery).to match([an_instance_of(RuntimeError), an_instance_of(Thread)])
+        error, thread = delivery
+        expect(error.message).to eq("Authentication failed: #{response}")
+        expect(thread.join(5)).to equal(thread) if registration == :before
+      end.to output("Realtime disconnected callback failed\n").to_stderr
+
+      replacement = spy('replacement disconnected callback')
+      @client.disconnected = replacement
+      expect(replacement).not_to have_received(:call)
+    end
   end
 
   it 'delivers an authentication error once when registration overlaps rejection' do
@@ -1252,6 +1279,37 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(transport).to have_received(:send).with('422["subscribe","lightning_board_snapshot_BTC_JPY"]').once
   end
 
+  it 'reports a private setup subscription failure and becomes ready after the public acknowledgment' do
+    client = realtime_client
+    client.child_order_events = ->(_message) {}
+    client.ticker_btc_jpy = ->(_message) {}
+
+    receive_frame('0{}')
+
+    expect(transport).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]').once
+    expect(transport).to have_received(:send).once
+    expect(failure_notifications.pop(timeout: 5))
+      .to eq([:child_order_events, 'Private subscriptions require authentication'])
+    expect(ready).not_to have_received(:call)
+
+    receive_frame('431[null]')
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+  end
+
+  it 'reports a private runtime subscription failure without sending a wire command' do
+    client = realtime_client
+    receive_frame('0{}')
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+
+    client.subscribe('parent_order_events') { |_message| }
+    expect(failure_notifications.pop(timeout: 5))
+      .to eq([:parent_order_events, 'Private subscriptions require authentication'])
+    client.unsubscribe('parent_order_events')
+
+    expect(transport).not_to have_received(:send)
+    expect(ready).to have_received(:call).once
+  end
+
   it 'unsubscribes one runtime channel while retaining the others across reconnect' do
     client = @client = Bitflyer.realtime_client('key', 'secret')
     client.ready = ready
@@ -1287,12 +1345,14 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('430[null]', next_handlers)
     client.websocket_client.handle_message(payload: double(data: '431[null]'), socket: transport)
     receive_frame('42["child_order_events","before acknowledgment"]', next_handlers)
+    expect(ready).to have_received(:call).once
     receive_frame('431[null]', next_handlers)
     receive_frame('42["child_order_events",4]', next_handlers)
 
     expect(next_transport).to have_received(:send).with('421["subscribe","child_order_events"]')
     expect(next_transport).to have_received(:send).exactly(2).times
     expect(events.pop(timeout: 5)).to eq([:order, 4])
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
     expect(ready).to have_received(:call).twice
   end
 
