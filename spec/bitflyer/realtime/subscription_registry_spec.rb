@@ -66,6 +66,40 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     expect(commands).to eq([[transport, [:subscribe, :ticker, 0]], [transport, [:unsubscribe, :ticker, nil]]])
   end
 
+  it 'replays on the replacement while the old session writer is still blocked' do
+    replacement = instance_double(Bitflyer::Realtime::Transport)
+    started = Queue.new
+    resume = Queue.new
+    errors = Queue.new
+    registry = described_class.new do |socket, command|
+      if socket.equal?(transport)
+        started << command
+        resume.pop
+      else
+        commands << [socket, command]
+      end
+    end
+    old_writer = registry.lock.synchronize do
+      registry.setup(%i[first second], transport)
+      registry.flush_in_background { |error| errors << error }
+    end
+    expect(started.pop(timeout: 5)).to eq([:subscribe, :first, 0])
+
+    registry.lock.synchronize do
+      registry.reset
+      registry.setup(%i[first second], replacement)
+    end
+    registry.flush
+    expect(commands).to eq([[replacement, [:subscribe, :first, 0]], [replacement, [:subscribe, :second, 1]]])
+    resume.close
+    expect(old_writer.join(5)).to eq(old_writer)
+    expect(started).to be_empty
+    expect(errors).to be_empty
+  ensure
+    resume&.close
+    old_writer&.join(5)
+  end
+
   it 'starts the runtime deadline at dispatch and removes canceled requests before they are sent' do
     registry.lock.synchronize do
       registry.setup([], transport)

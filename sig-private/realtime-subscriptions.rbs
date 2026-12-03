@@ -36,13 +36,14 @@ module Bitflyer
       def expire_runtime_subscriptions: () -> Array[Symbol]
       def queue_subscription: (Symbol, Transport?) -> void
       def cancel_subscription: (Symbol, Transport?, bool) -> void
-      def flush: () -> void
+      def flush_in_background: () { (StandardError) -> void } -> Thread
+      def flush: (?Mutex) -> void
       def expire_setup_subscriptions: () -> boolish
       def setup_acknowledged?: () -> bool
 
       private
 
-      def take_subscription_command: () -> [Transport?, subscription_command]?
+      def take_subscription_command: (Mutex) -> [Transport?, subscription_command]?
       def begin_subscription_dispatch?: (Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
       def remove_pending_subscription: (Symbol) -> void
@@ -52,6 +53,8 @@ module Bitflyer
 
     class SubscriptionSession
       extend Forwardable
+
+      AUTHENTICATION_REQUIRED: String
 
       @connection: ConnectionLifecycle
       @registry: SubscriptionRegistry
@@ -82,11 +85,16 @@ module Bitflyer
 
       private
 
+      def queue_or_reject_subscription: (Symbol channel_name) -> Transport?
+
       def cancel_subscriptions: () { () -> Array[Symbol] } -> void
       def reset: () -> void
       def registered_channels: () -> Array[Symbol]
       def message_token: (Symbol, Array[untyped], Transport?) -> Object?
+      def private_channel?: (Symbol) -> bool
+      def subscription_allowed?: (Symbol) -> bool
       def callback_channel_ready?: (Symbol) -> bool
+      def replay_scheduled?: (Transport?, Array[Symbol]) -> bool
       def close_subscription_timeout: (Transport?) -> void
       def notify_ready: (Transport?) -> void
     end

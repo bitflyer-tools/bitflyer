@@ -3,6 +3,57 @@
 require 'spec_helper'
 require 'timeout'
 
+RSpec.describe Bitflyer::Realtime::WebSocketClient, 'transport observers' do
+  let(:transport) { Bitflyer::Realtime::Transport.new }
+  let(:socket) { instance_double(OpenSSL::SSL::SSLSocket, close: nil) }
+  let(:driver) { instance_double(WebSocket::Driver::Client, state: :open, start: nil, text: true, close: nil) }
+  let!(:driver_handlers) { {} }
+  let(:client) { described_class.new(host: 'wss://example.test', key: nil, secret: nil) }
+
+  before do
+    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport)
+    allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
+    allow(transport).to receive(:connect_tls).and_return(socket)
+    allow(transport).to receive(:read_messages)
+    allow(WebSocket::Driver).to receive(:client).and_return(driver)
+    allow(driver).to receive(:on) { |event, &handler| driver_handlers[event] = handler }
+    allow(driver).to receive(:parse) { |data| driver_handlers.fetch(:message).call(double(data: data)) }
+  end
+
+  after do
+    client.shutdown
+    transport.thread&.join(5)
+  end
+
+  it 'runs lifecycle handlers and observers for open, message, and close' do
+    book = client.order_book(product_code: 'BTC_JPY')
+    protocol = client.instance_variable_get(:@protocol)
+    allow(protocol).to receive(:opened).and_call_original
+    disconnected = Queue.new
+    client.disconnected = ->(error) { disconnected << [error] }
+    observed = []
+    exposed_transport = client.websocket_client
+    exposed_transport.on(:open) { observed << :open }
+    exposed_transport.on(:message) { |payload| observed << payload.data }
+    exposed_transport.on(:close, &->(error) { observed << [:close, error, book.current] })
+
+    driver_handlers.fetch(:open).call(nil)
+    greeting = '0{}'
+    snapshot = '42["lightning_board_snapshot_BTC_JPY",{"bids":[{"price":8,"size":1}],"asks":[]}]'
+    [greeting, '431[null]', snapshot].each { |frame| exposed_transport.__send__(:parse, frame) }
+
+    expect(protocol).to have_received(:opened).once
+    expect(book.current.best_bid.price).to eq(8)
+
+    exposed_transport.close
+
+    expect(book.current).to be_nil
+    expect(disconnected.pop(timeout: 5)).to eq([nil])
+    expect(disconnected).to be_empty
+    expect(observed).to eq([:open, greeting, '431[null]', snapshot, [:close, nil, nil]])
+  end
+end
+
 RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
   it 'reports a disconnected callback failure and delivers later disconnects after reconnecting' do
     original = Bitflyer::Realtime::Transport.new
@@ -119,7 +170,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'WebSocket handshakes' do
     [original, replacement].each do |transport|
       allow(transport).to receive(:connect)
       allow(transport).to receive_messages(open?: false, closed?: false, reconnectable?: false)
-      allow(transport).to receive(:on) { |event, &handler| handlers[transport][event] = handler }
+      allow(transport).to receive(:on_lifecycle) { |event, &handler| handlers[transport][event] = handler }
       allow(transport).to receive(:close_for_shutdown) { handlers[transport].fetch(:close).call(nil) }
     end
     allow(transport_class).to receive(:new).and_return(original, replacement)
@@ -279,13 +330,13 @@ end
 
 describe Bitflyer::Realtime::WebSocketClient do
   let(:socket) do
-    instance_double(Bitflyer::Realtime::Transport, open?: true, closed?: false, reconnectable?: false, send: nil, close: nil,
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, open?: true, closed?: false, reconnectable?: false, send: nil, close: nil,
                     close_for_shutdown: nil)
   end
   let(:handlers) { {} }
 
   before do
-    allow(socket).to receive(:on) { |event, &handler| handlers[event] = handler }
+    allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
     allow(socket).to receive(:connect) { connect_socket }
     allow($stdout).to receive(:puts)
@@ -549,7 +600,7 @@ describe Bitflyer::Realtime::WebSocketClient do
     let(:pongs) { Queue.new }
     let(:notifications) { Queue.new }
     let(:replacement) do
-      instance_double(Bitflyer::Realtime::Transport, send: nil, close: nil, close_for_shutdown: nil,
+      instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, close: nil, close_for_shutdown: nil,
                       open?: true, closed?: false, reconnectable?: false)
     end
 
@@ -565,7 +616,7 @@ describe Bitflyer::Realtime::WebSocketClient do
       end
       replacement_handlers = {}
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
-      allow(replacement).to receive(:on) { |event, &handler| replacement_handlers[event] = handler }
+      allow(replacement).to receive(:on_lifecycle) { |event, &handler| replacement_handlers[event] = handler }
       allow(replacement).to receive(:connect) do
         handlers.replace(replacement_handlers)
         handlers.fetch(:open).call
@@ -799,14 +850,14 @@ describe Bitflyer::Realtime::WebSocketClient do
 end
 
 describe Bitflyer::Realtime::WebSocketClient, 'when replacing a socket' do
-  let(:original_socket) { instance_double(Bitflyer::Realtime::Transport, reconnectable?: false) }
-  let(:replacement_socket) { instance_double(Bitflyer::Realtime::Transport) }
+  let(:original_socket) { instance_double(Bitflyer::Realtime::Transport, thread: nil, reconnectable?: false) }
+  let(:replacement_socket) { instance_double(Bitflyer::Realtime::Transport, thread: nil) }
   let(:message_handlers) { {} }
 
   before do
     [original_socket, replacement_socket].each do |socket|
       allow(socket).to receive_messages(connect: nil, send: true)
-      allow(socket).to receive(:on) do |event, &handler|
+      allow(socket).to receive(:on_lifecycle) do |event, &handler|
         message_handlers[socket] = handler if event == :message
       end
     end
@@ -888,7 +939,7 @@ end
 RSpec.describe Bitflyer::Realtime::WebSocketClient do
   subject(:client) { described_class.new(host: 'wss://example.test', key: key, secret: secret) }
 
-  let(:socket) { instance_double(Bitflyer::Realtime::Transport, on: nil, send: true, close: nil, connect: nil, open?: true) }
+  let(:socket) { instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, send: true, close: nil, connect: nil, open?: true) }
   let(:key) { nil }
   let(:secret) { nil }
 
@@ -1064,7 +1115,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   def stub_transport(socket, events)
-    allow(socket).to receive(:on) { |event, &handler| events[event] = handler }
+    allow(socket).to receive(:thread).and_return(nil)
+    allow(socket).to receive(:on_lifecycle) { |event, &handler| events[event] = handler }
     allow(socket).to receive(:connect) { events.fetch(:open).call }
     allow(socket).to receive(:close_for_shutdown)
   end
@@ -1301,6 +1353,53 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(transport).to have_received(:send).with('422["subscribe","lightning_board_snapshot_BTC_JPY"]').once
   end
 
+  it 'reports a private setup rejection while public replay is blocked off the reader' do
+    writes = Queue.new
+    resume = Queue.new
+    client = realtime_client
+    client.child_order_events = ->(_message) {}
+    client.ticker_btc_jpy = ->(_message) {}
+    allow(transport).to receive(:thread).and_return(Thread.current)
+    allow(transport).to receive(:send) do |frame|
+      writes << [Thread.current, frame]
+      resume.pop(timeout: 5)
+      true
+    end
+
+    receive_frame('0{}')
+
+    writer, frame = writes.pop(timeout: 5)
+    expect(writer).to be_a(Thread)
+    expect(writer).not_to equal(Thread.current)
+    expect(frame).to eq('421["subscribe","lightning_ticker_BTC_JPY"]')
+    expect(failure_notifications.pop(timeout: 5))
+      .to eq([:child_order_events, 'Private subscriptions require authentication'])
+    expect(ready).not_to have_received(:call)
+
+    resume.close
+    expect(writer.join(5)).to eq(writer)
+    expect(transport).to have_received(:send).once
+    receive_frame('431[null]')
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+  ensure
+    resume&.close
+    writer&.join(5)
+  end
+
+  it 'reports a private runtime subscription failure without sending a wire command' do
+    client = realtime_client
+    receive_frame('0{}')
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+
+    client.subscribe('parent_order_events') { |_message| }
+    expect(failure_notifications.pop(timeout: 5))
+      .to eq([:parent_order_events, 'Private subscriptions require authentication'])
+    client.unsubscribe('parent_order_events')
+
+    expect(transport).not_to have_received(:send)
+    expect(ready).to have_received(:call).once
+  end
+
   it 'unsubscribes one runtime channel while retaining the others across reconnect' do
     client = @client = Bitflyer.realtime_client('key', 'secret')
     client.ready = ready
@@ -1336,12 +1435,14 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('430[null]', next_handlers)
     client.websocket_client.handle_message(payload: double(data: '431[null]'), socket: transport)
     receive_frame('42["child_order_events","before acknowledgment"]', next_handlers)
+    expect(ready).to have_received(:call).once
     receive_frame('431[null]', next_handlers)
     receive_frame('42["child_order_events",4]', next_handlers)
 
     expect(next_transport).to have_received(:send).with('421["subscribe","child_order_events"]')
     expect(next_transport).to have_received(:send).exactly(2).times
     expect(events.pop(timeout: 5)).to eq([:order, 4])
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
     expect(ready).to have_received(:call).twice
   end
 
@@ -1995,7 +2096,7 @@ end
 
 describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
   let(:socket) do
-    instance_double(Bitflyer::Realtime::Transport, on: nil, send: nil, close: nil, connect: nil, open?: true, closed?: false,
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, send: nil, close: nil, connect: nil, open?: true, closed?: false,
                     close_for_shutdown: nil)
   end
   let(:host) { 'wss://example.test' }
@@ -2007,7 +2108,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
   before do
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
-    allow(socket).to receive(:on).with(:message) { |&callback| @receive = callback }
+    allow(socket).to receive(:on_lifecycle).with(:message) { |&callback| @receive = callback }
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
     client.ready = ready
   end
@@ -2312,7 +2413,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
   subject(:client) { described_class.new(host: 'wss://example.test', key: 'key', secret: 'secret', debug: true) }
 
   let(:socket) do
-    instance_double(Bitflyer::Realtime::Transport, on: nil, connect: nil, send: nil, closed?: false, close_for_shutdown: nil)
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, connect: nil, send: nil, closed?: false, close_for_shutdown: nil)
   end
 
   before do
