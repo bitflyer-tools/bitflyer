@@ -128,8 +128,12 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       socket.read
     end
     transport = @client.websocket_client
+    observed_disconnects = Queue.new
+    transport.on(:close, &->(error) { observed_disconnects << error })
     writer = Thread.new { transport.send('x' * (4 * 1024 * 1024)) }
-    expect(disconnects.pop(timeout: 5)).to be_a(Timeout::Error).and have_attributes(message: 'execution expired')
+    error = disconnects.pop(timeout: 5)
+    expect(error).to be_a(Timeout::Error).and have_attributes(message: 'execution expired')
+    expect(observed_disconnects.pop(timeout: 5)).to equal(error)
     expect(writer.join(5)&.value).to be(false)
 
     expect(subscriptions.pop(timeout: 5)).to eq(subscription)

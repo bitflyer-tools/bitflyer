@@ -83,8 +83,9 @@ For a successful (2xx) HTTP response, the client returns the parsed Ruby value i
 If the body is non-JSON text or an empty string, the client returns the original string.
 If the response has no body, the client returns `nil`.
 
-If the connection closes before the declared body length is received, the client retries a GET
-once and raises `EOFError` if the retry is also incomplete. A POST raises `EOFError` without retrying.
+If the connection closes before the response headers end or before the declared body length is
+received, the client retries a GET once and raises `EOFError` if the retry is also incomplete.
+A POST raises `EOFError` without retrying.
 Retried authenticated GET requests use a fresh timestamp and signature.
 
 Each HTTP request has a 30-second deadline covering the wait for another request on the same client,
@@ -366,6 +367,9 @@ callback already running to finish.
 
 The realtime client's `websocket_client` reference and the WebSocket client's transport reference
 (`websocket_client`) are read-only. The realtime lifecycle manages connection replacement.
+Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
+client handles the event. Registering again for the same event replaces its observer.
+A close observer receives the error, or `nil` when the connection closes without an error.
 
 #### Examples
 

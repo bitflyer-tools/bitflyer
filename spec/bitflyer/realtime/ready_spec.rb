@@ -17,7 +17,7 @@ describe 'Realtime ready notifications' do
   after { @client&.shutdown }
 
   def stub_connection(socket)
-    allow(socket).to receive(:on) { |event, &handler| handlers[event] = handler }
+    allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
     allow(socket).to receive(:connect) { handlers.fetch(:open).call }
   end
 
