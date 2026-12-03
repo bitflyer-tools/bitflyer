@@ -209,15 +209,14 @@ module Bitflyer
       def terminate(error = nil, notify: true)
         # @type var closing: bool
         closing = false
-        socket = @close_lock.synchronize do
+        socket, close_error = @close_lock.synchronize do
           return if @close_state
 
           closing = true
           @close_state = :closing
-          close_socket(@socket)
-          @socket
+          [@socket, close_socket(@socket)]
         end
-        notify_event(:close, @write_timeout || error, -> { @close_state = :closed }) if socket && notify
+        notify_event(:close, @write_timeout || error || close_error, -> { @close_state = :closed }) if socket && notify
       ensure
         @close_state = :closed if closing
       end
@@ -229,9 +228,11 @@ module Bitflyer
 
       def close_socket(socket)
         # SSLSocket#close flushes pending writes, which can stall on the same peer.
-        return socket&.close unless @write_timeout && socket.is_a?(OpenSSL::SSL::SSLSocket)
-
-        socket.io.close
+        socket = socket.io if @write_timeout && socket.is_a?(OpenSSL::SSL::SSLSocket)
+        socket&.close
+        nil
+      rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
+        e
       end
     end
   end
