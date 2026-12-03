@@ -7,13 +7,21 @@ module Bitflyer
       @close_state: (:closing | :closed)?
       @driver: WebSocket::Driver?
       @driver_lock: Mutex
+      @write_lock: Mutex
+      @outbound_frames: Array[String]
       @close_lock: Mutex
-      @handlers: Hash[Symbol, ^(untyped, ?^() -> void) -> void]
+      @lifecycle_handlers: Hash[Symbol, ^(untyped, ?(^() -> void)?) -> void]
+      @observers: Hash[Symbol, (^(untyped) -> void)?]
       @events: Array[[Symbol, untyped]]
 
       def reconnectable?: () -> bool
 
       private
+
+      def on_lifecycle: (Symbol event) { (untyped, ?(^() -> void)?) -> void } -> void
+      def flush_writes: (?wait: bool) ?{ () -> bool? } -> bool?
+      def next_outbound_frame: () -> String?
+      def write_frame: (String) -> void
 
       def setup_driver: () -> WebSocket::Driver
 
@@ -25,9 +33,11 @@ module Bitflyer
 
       def parse: (String) -> void
 
+      def dispatch_event: (Symbol, untyped) -> void
+
       def terminate: (?untyped error, ?notify: bool) -> void
 
-      def notify_close: (untyped error, StandardError? close_error) -> void
+      def notify_event: (Symbol event, untyped payload, ?(^() -> void)? complete_close) -> void
 
       def close_socket: ((OpenSSL::SSL::SSLSocket | TCPSocket)?) -> StandardError?
     end
