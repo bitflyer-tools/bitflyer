@@ -113,8 +113,9 @@ if neither identifier or both identifiers are non-nil.
 default `product_code` to `BTC_JPY` when omitted, but raise `ArgumentError` before sending a
 request if `product_code: nil` is passed explicitly.
 
-`send_child_order` requires `child_order_type`, `side`, and `size`. A `LIMIT` order also requires
-`price`. Missing or nil required values raise `ArgumentError` before an HTTP request is made.
+`send_child_order` requires a string `child_order_type`, plus `side` and `size`. A `LIMIT` order
+also requires `price`. Missing or nil required values and non-string order types raise
+`ArgumentError` before an HTTP request is made.
 
 `send_parent_order` takes an array of condition hashes with symbol or string keys.
 Provide one condition for `SIMPLE` (the default), two for `IFD` or `OCO`, and three for `IFDOCO`.
@@ -360,6 +361,9 @@ callback already running to finish.
 
 The realtime client's `websocket_client` reference and the WebSocket client's transport reference
 (`websocket_client`) are read-only. The realtime lifecycle manages connection replacement.
+Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
+client handles the event. Registering again for the same event replaces its observer.
+A close observer receives the error, or `nil` when the connection closes without an error.
 
 #### Examples
 
