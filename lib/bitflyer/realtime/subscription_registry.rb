@@ -2,8 +2,9 @@
 
 module Bitflyer
   module Realtime
-    class SubscriptionRegistry
+    class SubscriptionRegistry # rubocop:disable Metrics/ClassLength
       ACK_TIMEOUT_MS = 10_000
+      RUNTIME_TIMEOUT_ERROR = 'Timed out waiting for subscription acknowledgment'
       private_constant :ACK_TIMEOUT_MS
 
       attr_reader :lock
@@ -69,10 +70,15 @@ module Bitflyer
         return unless pending && pending.last != :queued
         return :expired if expire_setup_subscriptions
 
+        channel, deadline = pending
+        if deadline.is_a?(Integer) && monotonic_milliseconds >= deadline
+          remove_pending_subscription(channel)
+          return [channel, RUNTIME_TIMEOUT_ERROR]
+        end
+
         acknowledgment = yield
         return unless acknowledgment
 
-        channel = pending.first
         error = acknowledgment.first
         remove_pending_subscription(channel)
         record_subscription_result(id, channel, error)

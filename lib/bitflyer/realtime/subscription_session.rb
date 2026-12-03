@@ -119,7 +119,7 @@ module Bitflyer
         return close_subscription_timeout(socket) if expired.is_a?(Symbol)
 
         expired.each do |channel|
-          @notifications.failure(socket, channel, 'Timed out waiting for subscription acknowledgment')
+          @notifications.failure(socket, channel, SubscriptionRegistry::RUNTIME_TIMEOUT_ERROR)
         end
       end
 

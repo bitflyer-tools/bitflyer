@@ -55,7 +55,8 @@ to close the connection and stop automatic reconnection.
 
 For subscriptions added after setup, `subscription_failed` receives the channel
 as a symbol and the error if the server rejects the request or fails to
-acknowledge it within 10 seconds of the writer starting the request. Call
+acknowledge it within 10 seconds of the writer starting the request. An
+acknowledgment at or after the deadline also triggers the timeout. Call
 `subscribe` again to retry on the same connection.
 
 ## Track an order book
