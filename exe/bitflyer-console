@@ -6,8 +6,8 @@ require 'irb'
 
 public_client = Bitflyer.http_public_client
 
-api_key = ENV['BITFLYER_API_KEY']
-api_secret = ENV['BITFLYER_API_SECRET']
+api_key = ENV.fetch('BITFLYER_API_KEY', nil)
+api_secret = ENV.fetch('BITFLYER_API_SECRET', nil)
 
 if api_key && api_secret
   private_client = Bitflyer.http_private_client(api_key, api_secret)
@@ -16,4 +16,4 @@ else
   puts 'public_client is ready. Set BITFLYER_API_KEY and BITFLYER_API_SECRET to also get a private client.'
 end
 
-binding.irb
+binding.irb # rubocop:disable Lint/Debugger -- Launch the interactive console.
