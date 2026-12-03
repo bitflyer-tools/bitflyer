@@ -8,7 +8,8 @@ module Bitflyer
       # Caps retained levels per side so a feed sending small deltas at distinct prices, or a single
       # oversized snapshot, cannot grow client memory without bound.
       MAX_LEVELS_PER_SIDE = 5_000
-      private_constant :MAX_LEVELS_PER_SIDE
+      MAX_LEVEL_INTEGER_BITS = 64
+      private_constant :MAX_LEVELS_PER_SIDE, :MAX_LEVEL_INTEGER_BITS
 
       class Level
         attr_reader :price, :size
@@ -36,7 +37,13 @@ module Bitflyer
 
           # @type var ask_price: untyped
           ask_price = ask.price
-          ask_price - bid.price
+          bid_price = bid.price
+          if (ask_price.is_a?(Integer) && bid_price.is_a?(Float)) ||
+             (ask_price.is_a?(Float) && bid_price.is_a?(Integer))
+            return (ask_price.to_r - bid_price.to_r).to_f
+          end
+
+          ask_price - bid_price
         end
       end
 
@@ -102,7 +109,12 @@ module Bitflyer
       def replace(message)
         @lock.synchronize do
           reset
-          merge(message)
+          bids, asks = message_sides(message)
+          @bids = snapshot_side(bids)
+          @bid_index = PriceIndex.new(descending: true, keys: @bids.keys)
+          @asks = snapshot_side(asks)
+          @ask_index = PriceIndex.new(descending: false, keys: @asks.keys)
+          refresh_best_levels
           @ready = true
         end
       end
@@ -139,12 +151,27 @@ module Bitflyer
       end
 
       def merge(message)
+        bids, asks = message_sides(message)
+        @sorted_bids = @current = nil if merge_side(@bids, bids, @bid_index)
+        @sorted_asks = @current = nil if merge_side(@asks, asks, @ask_index)
+        refresh_best_levels
+      end
+
+      def message_sides(message)
         bids = message.fetch('bids')
         asks = message.fetch('asks')
         raise ArgumentError, 'Order book sides must be arrays' unless bids.is_a?(Array) && asks.is_a?(Array)
 
-        @sorted_bids = @current = nil if merge_side(@bids, bids, @bid_index)
-        @sorted_asks = @current = nil if merge_side(@asks, asks, @ask_index)
+        [bids, asks]
+      end
+
+      def snapshot_side(levels)
+        side = level_updates(levels).select { |_key, level| level.size.positive? }
+        check_depth(side.size)
+        side
+      end
+
+      def refresh_best_levels
         best_bid = best_level(@bids, @bid_index)
         best_ask = best_level(@asks, @ask_index)
         @top_of_book = nil unless @best_bid.equal?(best_bid) && @best_ask.equal?(best_ask)
@@ -169,7 +196,11 @@ module Bitflyer
       def check_final_depth(side, upserts, removals)
         added = upserts.count { |key| !side.key?(key) }
         removed = removals.count { |key| side.key?(key) }
-        return if side.size + added - removed <= MAX_LEVELS_PER_SIDE
+        check_depth(side.size + added - removed)
+      end
+
+      def check_depth(depth)
+        return if depth <= MAX_LEVELS_PER_SIDE
 
         raise ArgumentError, "Order book side exceeds #{MAX_LEVELS_PER_SIDE} levels"
       end
@@ -180,8 +211,10 @@ module Bitflyer
         levels.each do |level|
           price = level.fetch('price')
           size = level.fetch('size')
-          raise ArgumentError, 'Order book price and size must be finite non-negative numbers' unless
-            valid_level_number?(price) && valid_level_number?(size)
+          unless valid_level_number?(price) && valid_level_number?(size)
+            raise ArgumentError, 'Order book price and size must be finite non-negative numbers ' \
+                                 "(integers limited to #{MAX_LEVEL_INTEGER_BITS} bits)"
+          end
 
           updates[price.to_r] = Level.new(price: price, size: size) unless price.zero?
         end
@@ -203,7 +236,11 @@ module Bitflyer
       end
 
       def valid_level_number?(value)
-        (value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)) && value >= 0
+        case value
+        when Integer then value >= 0 && value.bit_length <= MAX_LEVEL_INTEGER_BITS
+        when Float then value.finite? && value >= 0
+        else false
+        end
       end
     end
   end

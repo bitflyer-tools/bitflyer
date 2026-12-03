@@ -27,12 +27,17 @@ After installing the gem, run this command to print the public BTC/JPY order boo
 ruby -r bitflyer -e 'p Bitflyer.http_public_client.board(product_code: "BTC_JPY")'
 ```
 
-Or run `bitflyer-console` to open an IRB session with `public_client` already set up. Set
-`BITFLYER_API_KEY` and `BITFLYER_API_SECRET` beforehand to also get a `private_client`:
+To explore the public API interactively, start IRB with the gem loaded:
 
 ```sh
-bitflyer-console
-irb(main):001> public_client.board(product_code: "BTC_JPY")
+irb -r bitflyer
+```
+
+Then run this in IRB:
+
+```ruby
+public_client = Bitflyer.http_public_client
+public_client.board(product_code: 'BTC_JPY')
 ```
 
 See the [getting started guide](docs/getting-started.md) for a script that lists markets and fetches an order book.
@@ -78,8 +83,10 @@ For a successful (2xx) HTTP response, the client returns the parsed Ruby value i
 If the body is non-JSON text or an empty string, the client returns the original string.
 If the response has no body, the client returns `nil`.
 
-If the connection closes before the declared body length is received, the client retries a GET
-once and raises `EOFError` if the retry is also incomplete. A POST raises `EOFError` without retrying.
+If the connection closes before the response headers end or before the declared body length is
+received, the client retries a GET once and raises `EOFError` if the retry is also incomplete.
+A POST raises `EOFError` without retrying.
+Retried authenticated GET requests use a fresh timestamp and signature.
 
 Each HTTP request has a 30-second deadline covering the wait for another request on the same client,
 connection establishment, the full response, and any GET retry. An expired request raises
@@ -89,6 +96,11 @@ that connection and the next request opens a new one.
 
 HTTP responses outside the 2xx range raise `Bitflyer::HTTP::ResponseError`. The error provides
 the numeric HTTP status in `status` and the raw response body in `body`.
+
+The HTTP response status line and headers share a 64 KiB (65,536 byte) limit, including
+informational responses and line endings. Exceeding this limit raises
+`Bitflyer::HTTP::ResponseHeadersTooLargeError` and closes the connection. The next request
+opens a new connection.
 
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
 Exceeding this limit raises `Bitflyer::HTTP::ResponseTooLargeError` for any HTTP status and closes
@@ -102,8 +114,9 @@ if neither identifier or both identifiers are non-nil.
 default `product_code` to `BTC_JPY` when omitted, but raise `ArgumentError` before sending a
 request if `product_code: nil` is passed explicitly.
 
-`send_child_order` requires `child_order_type`, `side`, and `size`. A `LIMIT` order also requires
-`price`. Missing or nil required values raise `ArgumentError` before an HTTP request is made.
+`send_child_order` requires a string `child_order_type`, plus `side` and `size`. A `LIMIT` order
+also requires `price`. Missing or nil required values and non-string order types raise
+`ArgumentError` before an HTTP request is made.
 
 `send_parent_order` takes an array of condition hashes with symbol or string keys.
 Provide one condition for `SIMPLE` (the default), two for `IFD` or `OCO`, and three for `IFDOCO`.
@@ -245,10 +258,17 @@ You can set lambda to get realtime events.
 #### Live order book
 
 Use `order_book` to track a product's snapshot and delta channels on the realtime client.
-Repeated calls for the same product return the same read-only handle. The subscriptions
-stay active for the lifetime of the client and can coexist with raw board callbacks.
+Repeated calls for a tracked product return the same read-only handle. The subscriptions
+can coexist with raw board callbacks.
 Call `order_book` again for the same product to retry any rejected or timed-out feed
 on the current connection. Existing raw callbacks are preserved.
+Registering a different product whose snapshot or delta channel is already managed
+by an order book raises `ArgumentError`.
+
+Call `client.release_order_book(product_code: 'BTC_JPY')` when a product leaves the watchlist.
+The released handle becomes unavailable, and the client unsubscribes from each feed that
+has no raw callback. Releasing an untracked product has no effect. Calling `order_book`
+again returns a new handle that waits for a fresh snapshot.
 
 ```ruby
 client = Bitflyer.realtime_client
@@ -282,8 +302,9 @@ for a fresh snapshot after a disconnect or a delta that fails to apply. The book
 deltas while waiting for a fresh snapshot. Raw board callbacks still receive decoded messages
 in arrival order when a book update fails. Views already read stay unchanged as new messages arrive.
 
-Updates with a non-finite or negative price or size invalidate the book until a valid
-snapshot arrives. Zero-price levels are ignored, and a zero size removes the level at its price.
+Integer prices and sizes may use up to 64 bits (maximum `2**64 - 1`). A snapshot or delta
+with a larger integer or a non-finite or negative price or size invalidates the book until
+a valid snapshot arrives. Zero-price levels are ignored, and a zero size removes the level at its price.
 Within a snapshot or delta, the last entry for each price determines its final size.
 Each side retains at most 5,000 price levels. A message whose resulting depth would exceed
 that limit invalidates the book until a valid snapshot arrives.
@@ -309,6 +330,7 @@ The WebSocket driver rejects oversized messages before Socket.IO parsing or JSON
 The client reports the error to `disconnected` and reconnects if automatic reconnection is enabled.
 
 Each WebSocket write has a 10-second deadline. If a write on an established connection times out or detects a reset, the client reports the error to `disconnected` and replays registered subscriptions after reconnecting.
+On a write timeout, the client closes the TCP connection immediately and discards pending TLS data.
 
 Each realtime connection attempt has a 10-second deadline for TCP and TLS establishment. If that deadline expires, the client closes the connection and retries automatically.
 
@@ -327,11 +349,11 @@ Market data callbacks and `subscription_failed` notifications run serially on a 
 so a slow callback does not block heartbeat processing. When an incoming frame or an unsubscribe
 completes setup, any registered `ready` callback runs on that same thread.
 The queue holds up to 1,024 pending market data callbacks and, independently, up to
-1,024 pending `subscription_failed` notifications. Market data also has an 8 MiB
-(8,388,608 byte) pending payload budget, measured as the sum of the messages' compact JSON
-byte lengths. New entries are dropped when their count limit is reached or, for market
-data, when adding the message would exceed the byte budget. Dequeuing or discarding an
-entry frees its capacity. The limits exclude the running callback.
+1,024 pending `subscription_failed` notifications. Each has its own 8 MiB (8,388,608 bytes)
+pending payload budget, measured as the sum of the compact JSON byte lengths of the market
+data messages or subscription errors, respectively. The client drops a new entry if its
+count limit has already been reached or if adding it would exceed its byte budget.
+Dequeuing or discarding an entry frees its capacity. The limits exclude the running callback.
 Pending entries run in the order they were queued, including `ready` notifications.
 If an event callback raises a `StandardError`, the worker writes a fixed diagnostic to standard output
 and continues delivering queued callbacks.
@@ -340,6 +362,9 @@ callback already running to finish.
 
 The realtime client's `websocket_client` reference and the WebSocket client's transport reference
 (`websocket_client`) are read-only. The realtime lifecycle manages connection replacement.
+Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
+client handles the event. Registering again for the same event replaces its observer.
+A close observer receives the error, or `nil` when the connection closes without an error.
 
 #### Examples
 
@@ -373,6 +398,9 @@ subscriptions, `subscription_failed` reports server rejections and acknowledgmen
 timeouts. The 10-second acknowledgment deadline starts when the writer begins
 sending the request. The next connection check after the deadline reports the
 timeout if the acknowledgment is still pending. Other subscriptions stay active.
+Private subscriptions require an authenticated connection. On an unauthenticated
+connection, `subscription_failed` receives the private channel and an explanation,
+while `ready` still follows acknowledgment of the public setup subscriptions.
 Call `subscribe` again to retry a failed channel on the same connection.
 An acknowledged or pending subscription is reused when its callback changes.
 

@@ -53,6 +53,7 @@ ruby market_snapshot.rb ETH_JPY
 ```
 
 See the [public HTTP API reference](public-http.md) for other public requests.
-See the [README usage examples](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#usage) for authenticated requests
-and realtime subscriptions. See [Troubleshooting](troubleshooting.md) if a
-request or subscription fails.
+See the [README usage examples](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#usage)
+for authenticated HTTP requests and the [realtime subscription reference](realtime.md)
+for live events. See [Troubleshooting](troubleshooting.md) if a request or
+subscription fails.

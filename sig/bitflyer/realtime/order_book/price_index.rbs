@@ -7,7 +7,7 @@ module Bitflyer
         @positions: Hash[Rational, Integer]
         @ordered_levels: Hash[Rational, Level]?
 
-        def initialize: (descending: bool) -> void
+        def initialize: (descending: bool, ?keys: Array[Rational]) -> void
         def best: () -> Rational?
         def ordered_levels: (Hash[Rational, Level] side) -> Array[Level]
         def update_level: (Rational key, Level level) -> void

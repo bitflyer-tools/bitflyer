@@ -2,7 +2,7 @@
 
 require 'bitflyer/http/public'
 require 'bitflyer/http/private'
-require 'net/http'
+require 'bitflyer/http/transport'
 require 'uri'
 require 'json'
 require 'openssl'
@@ -12,6 +12,7 @@ module Bitflyer
   module HTTP
     BASE_URL = 'https://api.bitflyer.jp'
     MAX_RESPONSE_BODY_BYTES = 10 * 1024 * 1024
+    MAX_RESPONSE_HEADER_BYTES = 64 * 1024
     REQUEST_TIMEOUT = 30
     private_constant :REQUEST_TIMEOUT
 
@@ -70,6 +71,12 @@ module Bitflyer
     class ResponseTooLargeError < StandardError
       def initialize
         super("bitFlyer API response body exceeds #{MAX_RESPONSE_BODY_BYTES} bytes")
+      end
+    end
+
+    class ResponseHeadersTooLargeError < StandardError
+      def initialize
+        super("bitFlyer API response status and headers exceed #{MAX_RESPONSE_HEADER_BYTES} bytes")
       end
     end
 
@@ -135,10 +142,9 @@ module Bitflyer
       end
 
       def send_request(request)
-        http = (@http ||= Net::HTTP.start(
+        http = (@http ||= Transport.start(
           @uri.host.to_s, @uri.port, use_ssl: true, keep_alive_timeout: 10, max_retries: 0, ignore_eof: false
         ))
-        sign_request(request, request.path, request.body)
         request_with_retry(http, request)
       rescue StandardError
         close_session
@@ -149,6 +155,7 @@ module Bitflyer
         # Each attempt buffers its own body, so a failed GET can restart safely.
         retry_get = request.method == 'GET'
         begin
+          sign_request(request, request.path, request.body)
           http.request(request) { |response| response.body = read_response_body(response) }
         rescue Net::OpenTimeout, RequestTimeoutError
           raise
@@ -162,6 +169,7 @@ module Bitflyer
       end
 
       def read_response_body(response)
+        # @type var oversized: bool
         body = +''
         oversized = false
         result = response.read_body do |chunk|

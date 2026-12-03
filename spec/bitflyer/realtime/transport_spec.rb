@@ -75,6 +75,34 @@ RSpec.describe Bitflyer::Realtime::Transport do
     expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
   end
 
+  it 'notifies the close observer when closing after EOF fails' do
+    error = Errno::EPIPE.new
+    allow(socket).to receive(:close).and_raise(error)
+
+    receive_chunks { |upgrade| [upgrade] }
+
+    expect(events).to eq([:open, [:close, error]])
+    expect(transport).to be_reconnectable
+  end
+
+  it 'preserves the handshake timeout when closing the socket also fails' do
+    clock = 0
+    allow(socket).to receive(:close).and_raise(Errno::EPIPE)
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock }
+
+    receive_chunks do |upgrade|
+      clock += described_class::HANDSHAKE_TIMEOUT
+      [upgrade.byteslice(0...-1), upgrade.byteslice(-1, 1)]
+    end
+
+    error = an_instance_of(Timeout::Error).and(have_attributes(message: 'WebSocket upgrade timed out'))
+    expect(events).to match([[:close, error]])
+    expect(socket).to have_received(:readpartial).once
+    expect(socket).to have_received(:close).once
+    expect(transport).to be_reconnectable
+  end
+
   context 'with the realtime client' do
     let(:incoming) { Queue.new }
     let(:reconnects) { Queue.new }
@@ -134,6 +162,23 @@ RSpec.describe Bitflyer::Realtime::Transport do
         expect(JSON).not_to have_received(:parse).with(oversized.delete_prefix('42'))
         expect(snapshots).to be_empty
       end
+    end
+  end
+end
+
+RSpec.describe Bitflyer::Realtime::Transport, '#connect URL validation' do
+  subject(:transport) { described_class.new }
+
+  {
+    'ws://example.test' => 'Realtime connections require TLS',
+    'wss:/socket' => 'Realtime connections require a TLS hostname'
+  }.each do |url, message|
+    it "rejects #{url} before opening a TCP connection" do
+      expect(TCPSocket).not_to receive(:new)
+
+      expect { transport.connect(url) }.to raise_error(ArgumentError, message)
+      expect(transport).to be_closed
+      expect(transport.thread).to be_nil
     end
   end
 end

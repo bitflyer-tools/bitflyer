@@ -1,0 +1,76 @@
+---
+layout: default
+title: Private HTTP API
+---
+
+# Private HTTP API
+
+Create a client with `Bitflyer.http_private_client(key, secret)`. The API key
+must have permission for the endpoint you call. Use `permissions` to inspect
+the permissions granted to the key. Call `client.close` to release the HTTPS
+connection when you are done.
+
+In the tables, **pagination** means the optional keywords `count`, `before`,
+and `after`, all defaulting to `nil`. `before` and `after` are exclusive record
+ID bounds. Other optional keywords default to `nil` unless shown otherwise.
+The client omits query parameters whose value is `nil`.
+
+## Account and funding
+
+| Method | Keyword arguments | Result |
+| --- | --- | --- |
+| `permissions` | None | API key permissions. |
+| `balance` | None | Account balances. |
+| `balance_history` | Pagination, `currency_code` | One page of balance changes. |
+| `each_balance_history` | Same as `balance_history`, plus `max_pages: 10` | Streams balance changes across pages. |
+| `collateral` | None | Current margin information. |
+| `collateral_history` | Pagination | One page of margin changes. |
+| `addresses` | None | Crypto deposit addresses. |
+| `coin_ins` | Pagination | Crypto deposit history. |
+| `coin_outs` | Pagination | Crypto withdrawal history. |
+| `bank_accounts` | None | Registered bank accounts. |
+| `deposits` | Pagination | Fiat deposit history. |
+| `withdrawals` | Pagination, `message_id` | Fiat withdrawal history. |
+| `withdraw` | Required `bank_account_id:` and `amount:`, optional `currency_code: 'JPY'` and `code` | Requests a withdrawal to a registered bank account. |
+
+`withdraw` requires an integer or finite float for `amount`. Pass `code` when
+two-factor authentication is required. Passing `currency_code: nil` raises
+`ArgumentError`.
+
+## Orders and trading
+
+| Method | Keyword arguments | Result |
+| --- | --- | --- |
+| `child_orders` | `product_code: 'BTC_JPY'`, pagination, `child_order_state`, `parent_order_id`, `child_order_id`, `child_order_acceptance_id` | One page of child orders. |
+| `parent_orders` | `product_code: 'BTC_JPY'`, pagination, `parent_order_state` | One page of parent orders. |
+| `parent_order` | Exactly one of `parent_order_id:` or `parent_order_acceptance_id:` | Details for one parent order. |
+| `executions` | `product_code: 'BTC_JPY'`, pagination, `child_order_id`, `child_order_acceptance_id` | One page of account executions. |
+| `each_execution` | Same as `executions`, plus `max_pages: 10` | Streams account executions across pages. |
+| `positions` | `product_code: 'FX_BTC_JPY'` | Open positions. |
+| `trading_commission` | `product_code: 'BTC_JPY'` | Trading commission rate. |
+| `send_child_order` | Required `child_order_type:`, `side:`, and `size:`, optional `product_code: 'BTC_JPY'`, `price`, `minute_to_expire`, and `time_in_force: 'GTC'` | Places a child order. |
+| `cancel_child_order` | `product_code: 'BTC_JPY'` and exactly one of `child_order_id:` or `child_order_acceptance_id:` | Requests cancellation of a child order. |
+| `send_parent_order` | Required `parameters:`, optional `order_method`, `minute_to_expire`, and `time_in_force: 'GTC'` | Places a parent order. |
+| `cancel_parent_order` | `product_code: 'BTC_JPY'` and exactly one of `parent_order_id:` or `parent_order_acceptance_id:` | Requests cancellation of a parent order. |
+| `cancel_all_child_orders` | `product_code: 'BTC_JPY'` | Requests cancellation of all child orders for the product. |
+
+For `send_child_order`, pass `child_order_type` as a string. `LIMIT` orders require `price`.
+For `send_parent_order`, pass an array of condition hashes in `parameters`. The default `SIMPLE` method
+requires one condition, `IFD` and `OCO` require two, and `IFDOCO` requires three.
+Each condition requires `product_code`, `condition_type`, `side`, and `size`.
+`LIMIT` and `STOP_LIMIT` also require `price`, `STOP` and `STOP_LIMIT` require
+`trigger_price`, and `TRAIL` requires a positive integer `offset`.
+Condition keys can be symbols or strings and must be unique after conversion
+to strings. Sizes, prices, and trigger prices must be integers or finite floats.
+Pass `minute_to_expire` as an integer. Child order placement and all cancellation
+methods raise `ArgumentError` if `product_code: nil` is passed explicitly.
+
+Both `send_child_order` and `send_parent_order` send `"GTC"` when you omit
+`time_in_force:` and send the supplied value when you pass a string. Pass
+`time_in_force: nil` to omit the field from the JSON request body.
+
+Both streaming methods fetch pages on demand and use the lowest ID on each
+page as the next exclusive `before` cursor. Omit the block to get an enumerator.
+Set `max_pages: 0` to skip all requests.
+
+See [Troubleshooting](troubleshooting.md) for HTTP errors and authentication problems.

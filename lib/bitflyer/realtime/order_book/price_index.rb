@@ -7,11 +7,13 @@ module Bitflyer
       # lockstep with that side's Hash, so the best key is always the heap root instead of
       # something found by scanning every remaining key.
       class PriceIndex
-        def initialize(descending:)
+        def initialize(descending:, keys: [])
           @descending = descending
-          @heap = []
+          @heap = keys.dup
           @positions = {}
           @ordered_levels = nil
+          @heap.each_with_index { |key, index| @positions[key] = index }
+          ((@heap.size / 2) - 1).downto(0) { |index| sift_down(index) }
         end
 
         def best

@@ -22,16 +22,19 @@ Run the same test, formatting, lint, and type-check commands used by
 
 ```sh
 COVERAGE=true bundle exec rspec
-bundle exec rubocop --only Layout lib
-bundle exec rubocop --except Layout lib
+bundle exec rubocop --only Layout
+bundle exec rubocop --except Layout
 ruby script/generate_realtime_signatures.rb --check
 bundle exec rake steep
 ```
 
-To apply formatting fixes to the library code, run:
+To check the GitHub Actions workflows locally, run `actionlint` from the
+repository root after [installing it](https://github.com/rhysd/actionlint/blob/main/docs/install.md).
+
+To apply formatting fixes to the library and console executable, run:
 
 ```sh
-bundle exec rubocop --autocorrect --only Layout lib
+bundle exec rubocop --autocorrect --only Layout
 ```
 
 ## Open a pull request
@@ -49,8 +52,9 @@ Follow the [code of conduct](CODE_OF_CONDUCT.md) when participating.
 In the repository's **Settings → Pages**, set the publishing source to
 **GitHub Actions**. To run the first deployment after merging the workflow,
 open **Actions → pages → Run workflow**, select `master`, and run it.
-Subsequent pushes to `master` that change `docs/` or the Pages workflow
-trigger a deployment automatically.
+Pull requests and pushes to `master` that change `docs/` or the Pages workflow
+build the site even when Pages is disabled. Only runs on `master` publish the
+site, and they do so automatically when the publishing source is GitHub Actions.
 
 ## Release a gem
 

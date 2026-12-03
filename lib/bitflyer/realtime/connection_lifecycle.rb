@@ -29,16 +29,21 @@ module Bitflyer
       def inactive? = @stopped || @authentication_rejected
       def reset_backoff = @reconnect_delay = RECONNECT_BASE_DELAY
 
-      def reject_authentication
-        @authentication_rejected = true
-        @monitor_wakeup.signal
+      def reject_authentication(socket:)
+        synchronize do
+          return false if inactive? || !@transport.equal?(socket)
+
+          @authentication_rejected = true
+          @monitor_wakeup.signal
+          @events.reset.call(socket, stopping: true)
+        end
       end
 
       def handle_close(error:, socket: @transport, complete_close: nil)
         @log.call(error)
         synchronize do
           connecting_socket = @connection&.transport
-          next if inactive? || !(@events.reset.call(socket) || (socket && connecting_socket.equal?(socket)))
+          return if inactive? || !(@events.reset.call(socket) || (socket && connecting_socket.equal?(socket)))
 
           # Keep retries gated until the previous session has been invalidated.
           complete_close&.call
@@ -52,6 +57,8 @@ module Bitflyer
       end
 
       def connect
+        # @type var connection: ConnectionAttempt?
+        # @type var connected: bool?
         connection = start_connection
         return unless connection
 
@@ -169,11 +176,11 @@ module Bitflyer
       end
 
       def register_transport_handlers(transport)
-        transport.on(:open) { activate_transport(transport) }
-        transport.on(:message) do |payload|
+        transport.__send__(:on_lifecycle, :open) { activate_transport(transport) }
+        transport.__send__(:on_lifecycle, :message) do |payload|
           @events.message.call(payload, transport) if @transport.equal?(transport)
         end
-        transport.on(:close) do |error, complete_close|
+        transport.__send__(:on_lifecycle, :close) do |error, complete_close|
           handle_close(error: error, socket: transport, complete_close: complete_close)
         end
       end

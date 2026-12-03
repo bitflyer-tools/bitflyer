@@ -15,7 +15,7 @@ describe 'HTTPS connection reuse' do
 
   before do
     stub_const('Bitflyer::HTTP::BASE_URL', "https://localhost:#{listener.addr[1]}")
-    allow(Net::HTTP).to receive(:start).and_wrap_original do |start, *args, **options|
+    allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_wrap_original do |start, *args, **options|
       start.call(*args, **options, cert_store: cert_store, open_timeout: 5, read_timeout: 5)
     end
   end
@@ -74,6 +74,21 @@ describe 'HTTPS connection reuse' do
     server_result
   end
 
+  it 'retries a GET after incomplete response headers and accepts a complete empty response' do
+    serve do
+      interrupted_request = with_socket { |socket| respond_incompletely(socket, 'headers') }
+      retried_request = with_socket do |socket|
+        request_line = read_request(socket)
+        socket.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        request_line
+      end
+      [interrupted_request, retried_request]
+    end
+
+    expect(client.markets).to eq('')
+    expect(server_result).to eq(['GET /v1/markets HTTP/1.1'] * 2)
+  end
+
   it 'retries a GET after the server closes during the response body' do
     serve do
       interrupted_request = with_socket { |socket| respond_incompletely(socket) }
@@ -85,8 +100,9 @@ describe 'HTTPS connection reuse' do
     expect(server_result).to eq(['GET /v1/gethealth HTTP/1.1'] * 2)
   end
 
-  %w[chunked Content-Length].each do |framing|
-    it "stops after one retry when a #{framing} response body is interrupted again" do
+  { 'chunked' => 'a chunked response body', 'Content-Length' => 'a Content-Length response body',
+    'headers' => 'the response headers' }.each do |framing, interrupted_part|
+    it "stops after one retry when the server closes during #{interrupted_part}" do
       serve do
         interrupted_requests = Array.new(2) do
           with_socket { |socket| respond_incompletely(socket, framing) }
@@ -148,6 +164,66 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with a response header limit' do
+    let(:limit) { 64 * 1024 }
+
+    {
+      'oversized status line' => ->(limit) { "HTTP/1.1 200 #{'a' * limit}" },
+      'oversized header line' => ->(limit) { "HTTP/1.1 200 OK\r\nX-Padding: #{'a' * limit}" },
+      'oversized collection of headers' => ->(limit) { "HTTP/1.1 200 OK\r\n" + ("X-Padding: value\r\n" * (limit / 18 + 1)) },
+      'unterminated header at the byte limit' => ->(limit) { "HTTP/1.1 200 OK\r\nX-Padding: ".ljust(limit, 'a') }
+    }.each do |kind, prefix|
+      it "rejects the #{kind} before the headers end and reconnects" do
+        serve do
+          disconnected = with_socket do |socket|
+            read_request(socket)
+            socket.write(prefix.call(limit))
+            socket.gets
+          end
+          with_socket { |socket| respond(socket) }
+          disconnected
+        end
+
+        expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
+        expect(client.ticker).to eq('status' => 'ok')
+        expect(server_result).to be_nil
+      end
+    end
+
+    it 'accepts exactly the byte limit including informational headers and reads the chunked body' do
+      status = "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nX-Padding: "
+      ending = "\r\n\r\n"
+      padding = 'a' * (limit - status.bytesize - ending.bytesize)
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("#{status}#{padding}")
+          socket.write("#{ending}2\r\n{}\r\n0\r\nX-Trailer: value\r\n\r\n")
+          respond(socket)
+        end
+      end
+
+      expect(client.ticker).to eq({})
+      expect(client.ticker).to eq('status' => 'ok')
+      server_result
+    end
+
+    it 'rejects a final header terminator one byte over the aggregate limit' do
+      status = "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Padding: "
+      ending = "\r\n\r\n"
+      padding = 'a' * (limit + 1 - status.bytesize - ending.bytesize)
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("#{status}#{padding}#{ending}{}")
+        end
+      end
+
+      expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
+      server_result
+    end
+  end
+
   context 'with a response body limit' do
     let(:limit) { 32 * 1024 }
 
@@ -190,8 +266,9 @@ describe 'HTTPS connection reuse' do
   context 'with a private client' do
     let(:client) { Bitflyer.http_private_client('key', 'secret') }
 
-    [nil, 'chunked', 'Content-Length'].each do |framing|
-      interruption = framing ? "during a #{framing} response body" : 'before responding'
+    { nil => 'before responding', 'headers' => 'during the response headers',
+      'chunked' => 'during a chunked response body',
+      'Content-Length' => 'during a Content-Length response body' }.each do |framing, interruption|
       it "does not replay a POST if the server closes #{interruption}" do
         serve do
           post_request = with_socket do |socket|
@@ -279,7 +356,10 @@ describe 'HTTPS connection reuse' do
 
   def respond_incompletely(socket, framing = 'chunked')
     request_line = read_request(socket)
-    payload = if framing == 'chunked'
+    payload = case framing
+              when 'headers'
+                "Content-Length: 0\r\n"
+              when 'chunked'
                 "Transfer-Encoding: chunked\r\n\r\n4\r\npart\r\n"
               else
                 "Content-Length: 100\r\n\r\npart"
