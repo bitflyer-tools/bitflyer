@@ -100,7 +100,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
 end
 
 RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked disconnect callbacks' do
-  [:reader, :pong_timeout].each do |trigger|
+  { reader: nil, pong_timeout: nil, pong_timeout_with_tls_close_error: Errno::EPIPE }.each do |trigger, close_error|
     it "reaches readiness on a replacement while the #{trigger} disconnect callback is blocked" do
       original = Bitflyer::Realtime::Transport.new
       replacement = Bitflyer::Realtime::Transport.new
@@ -112,10 +112,13 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked disconnect callback
       ready = Queue.new
       reconnected = Queue.new
       allow(socket).to receive(:readpartial) { eof.pop; raise EOFError }
-      allow(socket).to receive(:close) { eof << true }
+      allow(socket).to receive(:close) do
+        eof << true
+        raise close_error if close_error
+      end
       allow(WebSocket::Driver).to receive(:client).with(original, max_length: Bitflyer::Realtime::Transport::MAX_MESSAGE_SIZE).and_return(driver)
       allow(original).to receive(:connect_tls).and_return(socket)
-      allow(replacement).to receive_messages(connect: nil, closed?: false)
+      allow(replacement).to receive_messages(connect: nil, closed?: false, send: true)
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(original, replacement)
 
       client = described_class.new(host: 'wss://example.com', key: nil, secret: nil)
@@ -128,20 +131,24 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked disconnect callback
         disconnected << [error, original.reconnectable?, client.instance_variable_get(:@subscriptions).instance_variable_get(:@session_ready), Thread.current]
         release.pop
       end
-      client.setup_by_response(json: '{"pingInterval":1,"pingTimeout":1}')
+      client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |_| }
+      client.setup_by_response(json: '{"pingInterval":100000,"pingTimeout":1}')
+      client.acknowledge_subscription(id: 1, json: '[null]', socket: original)
       expect(ready.pop(timeout: 5)).to equal(original)
 
       if trigger == :reader
         eof << true
       else
-        client.last_ping_at = Time.now.to_i - 1
+        client.last_ping_at = Time.now.to_i - 120
       end
 
       notification = disconnected.pop(timeout: 5)
-      expect(notification).to match([nil, true, false, an_instance_of(Thread)])
+      expect(notification).to match([close_error, true, false, an_instance_of(Thread)])
       callback_thread = notification.last
       expect(reconnected.pop(timeout: 5)).to equal(replacement)
       client.setup_by_response(json: '{}', socket: replacement)
+      expect(replacement).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]').once
+      client.acknowledge_subscription(id: 1, json: '[null]', socket: replacement)
       expect(ready.pop(timeout: 5)).to equal(replacement)
       expect(callback_thread).to be_alive
       expect(original.thread.join(5)).to equal(original.thread)

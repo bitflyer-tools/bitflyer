@@ -39,7 +39,7 @@ module Bitflyer
 
       def notify_event: (Symbol event, untyped payload, ?(^() -> void)? complete_close) -> void
 
-      def close_socket: ((OpenSSL::SSL::SSLSocket | TCPSocket)?) -> void
+      def close_socket: ((OpenSSL::SSL::SSLSocket | TCPSocket)?) -> StandardError?
     end
   end
 end
