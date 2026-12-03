@@ -176,11 +176,11 @@ module Bitflyer
       end
 
       def register_transport_handlers(transport)
-        transport.on(:open) { activate_transport(transport) }
-        transport.on(:message) do |payload|
+        transport.__send__(:on_lifecycle, :open) { activate_transport(transport) }
+        transport.__send__(:on_lifecycle, :message) do |payload|
           @events.message.call(payload, transport) if @transport.equal?(transport)
         end
-        transport.on(:close) do |error, complete_close|
+        transport.__send__(:on_lifecycle, :close) do |error, complete_close|
           handle_close(error: error, socket: transport, complete_close: complete_close)
         end
       end
