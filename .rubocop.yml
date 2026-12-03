@@ -4,6 +4,7 @@ AllCops:
   NewCops: enable
   Include:
     - 'lib/**/*.rb'
+    - 'script/**/*.rb'
   TargetRubyVersion: 3.3
 Style/Documentation:
   Enabled: false

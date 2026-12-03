@@ -32,4 +32,4 @@ allocated = GC.stat(:total_allocated_objects) - before
 
 puts "Ruby #{RUBY_VERSION}, JSON #{JSON::VERSION}"
 puts "#{payload.size} executions, #{expected} JSON bytes, #{iterations} iterations"
-puts format('%.3f seconds, %d allocated objects', elapsed, allocated)
+puts format('%<elapsed>.3f seconds, %<allocated>d allocated objects', elapsed: elapsed, allocated: allocated)
