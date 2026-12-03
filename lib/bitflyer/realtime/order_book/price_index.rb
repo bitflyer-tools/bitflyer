@@ -7,19 +7,32 @@ module Bitflyer
       # lockstep with that side's Hash, so the best key is always the heap root instead of
       # something found by scanning every remaining key.
       class PriceIndex
-        def initialize(descending:)
+        def initialize(descending:, keys: [])
           @descending = descending
-          @heap = []
+          @heap = keys.dup
           @positions = {}
+          @ordered_levels = nil
+          @heap.each_with_index { |key, index| @positions[key] = index }
+          ((@heap.size / 2) - 1).downto(0) { |index| sift_down(index) }
         end
 
         def best
           @heap.first
         end
 
+        # Replacing a hash value preserves key order. Each depth view gets a fresh array.
+        def ordered_levels(side)
+          (@ordered_levels ||= sort_prices(side)).values
+        end
+
+        def update_level(key, level)
+          @ordered_levels&.store(key, level)
+        end
+
         def add(key)
           return if @positions.key?(key)
 
+          @ordered_levels = nil
           @heap << key
           i = @heap.size - 1
           @positions[key] = i
@@ -30,6 +43,7 @@ module Bitflyer
           i = @positions.delete(key)
           return unless i
 
+          @ordered_levels = nil
           moved = @heap.pop
           return unless moved
           return if i == @heap.size
@@ -41,6 +55,12 @@ module Bitflyer
         end
 
         private
+
+        def sort_prices(side)
+          entries = side.sort_by { |_key, level| level.price }
+          entries.reverse! if @descending
+          entries.to_h
+        end
 
         def before?(lhs, rhs)
           @descending ? lhs > rhs : lhs < rhs
