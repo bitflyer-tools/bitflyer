@@ -13,9 +13,9 @@ module Bitflyer
         return super if remaining.nil?
 
         line = if limit && limit < remaining
-                 super
+                 super(terminator, false, limit: limit)
                else
-                 read_header_line(terminator, ignore_eof, remaining)
+                 read_header_line(terminator, remaining)
                end
         self.header_bytes_remaining = remaining - line.bytesize
         line
@@ -23,15 +23,15 @@ module Bitflyer
 
       private
 
-      def read_header_line(terminator, ignore_eof, remaining)
-        length = bounded_line_length(terminator, ignore_eof, remaining)
+      def read_header_line(terminator, remaining)
+        length = bounded_line_length(terminator, remaining)
         raise ResponseHeadersTooLargeError if length > remaining
 
         rbuf_consume(length)
       end
 
       # Use Net::BufferedIO's buffer so read-ahead remains available to the body reader.
-      def bounded_line_length(terminator, ignore_eof, remaining)
+      def bounded_line_length(terminator, remaining)
         offset = @rbuf_offset
         loop do
           index = @rbuf.index(terminator, offset)
@@ -42,10 +42,6 @@ module Bitflyer
           offset = @rbuf.bytesize
           rbuf_fill
         end
-      rescue EOFError
-        raise unless ignore_eof
-
-        rbuf_size
       end
     end
     private_constant :BoundedHeaderReads

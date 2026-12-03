@@ -75,6 +75,21 @@ describe 'HTTPS connection reuse' do
     server_result
   end
 
+  it 'retries a GET after incomplete response headers and accepts a complete empty response' do
+    serve do
+      interrupted_request = with_socket { |socket| respond_incompletely(socket, 'headers') }
+      retried_request = with_socket do |socket|
+        request_line = read_request(socket)
+        socket.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        request_line
+      end
+      [interrupted_request, retried_request]
+    end
+
+    expect(client.markets).to eq('')
+    expect(server_result).to eq(['GET /v1/markets HTTP/1.1'] * 2)
+  end
+
   it 'retries a GET after the server closes during the response body' do
     serve do
       interrupted_request = with_socket { |socket| respond_incompletely(socket) }
@@ -86,8 +101,9 @@ describe 'HTTPS connection reuse' do
     expect(server_result).to eq(['GET /v1/gethealth HTTP/1.1'] * 2)
   end
 
-  %w[chunked Content-Length].each do |framing|
-    it "stops after one retry when a #{framing} response body is interrupted again" do
+  { 'chunked' => 'a chunked response body', 'Content-Length' => 'a Content-Length response body',
+    'headers' => 'the response headers' }.each do |framing, interrupted_part|
+    it "stops after one retry when the server closes during #{interrupted_part}" do
       serve do
         interrupted_requests = Array.new(2) do
           with_socket { |socket| respond_incompletely(socket, framing) }
@@ -306,8 +322,9 @@ describe 'HTTPS connection reuse' do
   context 'with a private client' do
     let(:client) { Bitflyer.http_private_client('key', 'secret') }
 
-    [nil, 'chunked', 'Content-Length'].each do |framing|
-      interruption = framing ? "during a #{framing} response body" : 'before responding'
+    { nil => 'before responding', 'headers' => 'during the response headers',
+      'chunked' => 'during a chunked response body',
+      'Content-Length' => 'during a Content-Length response body' }.each do |framing, interruption|
       it "does not replay a POST if the server closes #{interruption}" do
         serve do
           post_request = with_socket do |socket|
@@ -405,7 +422,10 @@ describe 'HTTPS connection reuse' do
 
   def respond_incompletely(socket, framing = 'chunked')
     request_line = read_request(socket)
-    payload = if framing == 'chunked'
+    payload = case framing
+              when 'headers'
+                "Content-Length: 0\r\n"
+              when 'chunked'
                 "Transfer-Encoding: chunked\r\n\r\n4\r\npart\r\n"
               else
                 "Content-Length: 100\r\n\r\npart"
