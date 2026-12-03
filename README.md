@@ -361,6 +361,9 @@ callback already running to finish.
 
 The realtime client's `websocket_client` reference and the WebSocket client's transport reference
 (`websocket_client`) are read-only. The realtime lifecycle manages connection replacement.
+Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
+client handles the event. Registering again for the same event replaces its observer.
+A close observer receives the error, or `nil` when the connection closes without an error.
 
 #### Examples
 
