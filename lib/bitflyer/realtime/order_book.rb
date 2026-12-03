@@ -37,7 +37,13 @@ module Bitflyer
 
           # @type var ask_price: untyped
           ask_price = ask.price
-          ask_price - bid.price
+          bid_price = bid.price
+          if (ask_price.is_a?(Integer) && bid_price.is_a?(Float)) ||
+             (ask_price.is_a?(Float) && bid_price.is_a?(Integer))
+            return (ask_price.to_r - bid_price.to_r).to_f
+          end
+
+          ask_price - bid_price
         end
       end
 

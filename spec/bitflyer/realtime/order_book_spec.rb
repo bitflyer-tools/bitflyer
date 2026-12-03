@@ -54,7 +54,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(view.asks.map(&:price)).to eq([10, 12])
     expect(view.best_bid.size).to eq(2)
     expect(view.best_ask.size).to eq(4)
-    expect(view.spread).to eq(1)
+    expect(view.spread).to eql(1)
     expect(view).to be_frozen
     expect(view.bids).to be_frozen
     expect(view.asks).to be_frozen
@@ -73,6 +73,24 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current.bids).to be_empty
     expect(book.current.asks.map(&:price)).to eq([13])
     expect(book.current.spread).to be_nil
+    expect(book.top_of_book.spread).to be_nil
+  end
+
+  [
+    [9_007_199_254_740_992.0, 9_007_199_254_740_993, 1.0],
+    [9_007_199_254_740_993, 9_007_199_254_740_992.0, -1.0],
+    [9_007_199_254_740_992.0, 9_007_199_254_740_992, 0.0],
+    [9.5, 10.0, 0.5]
+  ].each do |bid_price, ask_price, spread|
+    it "reports a spread of #{spread} for bid #{bid_price} and ask #{ask_price}" do
+      book
+      frame('0{}')
+      frame('431[null]')
+      board(snapshot, bids: [[bid_price, 1]], asks: [[ask_price, 1]])
+
+      expect(book.current.spread).to eql(spread)
+      expect(book.top_of_book.spread).to eql(spread)
+    end
   end
 
   %w[BTC_JPY snapshot_BTC_JPY].permutation.each do |registered_product, conflicting_product|
