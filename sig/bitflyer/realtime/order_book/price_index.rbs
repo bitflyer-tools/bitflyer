@@ -6,7 +6,7 @@ module Bitflyer
         @heap: Array[Rational]
         @positions: Hash[Rational, Integer]
 
-        def initialize: (descending: bool) -> void
+        def initialize: (descending: bool, ?keys: Array[Rational]) -> void
         def best: () -> Rational?
         def add: (Rational key) -> void
         def remove: (Rational key) -> void
