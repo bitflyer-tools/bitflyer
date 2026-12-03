@@ -12,7 +12,6 @@ module Bitflyer
       def initialize(&dispatch)
         @dispatch = dispatch
         @lock = Mutex.new
-        @subscription_writer = Mutex.new
         @channel_callbacks = {}
         @subscription_tokens = {}
         reset
@@ -20,6 +19,7 @@ module Bitflyer
 
       # The session lock covers registry updates and changes to the associated transport.
       def reset
+        @subscription_writer = Mutex.new
         @subscription_commands = {}
         @next_subscription_sequence = 0
         @setup_subscription_limit = 0
@@ -115,17 +115,27 @@ module Bitflyer
         @subscription_commands[Object.new] = [socket, [:unsubscribe, channel, nil]]
       end
 
-      def flush
-        return unless @subscription_writer.try_lock
+      def flush_in_background(&on_error)
+        # Capture the writer while the caller holds the session lock.
+        writer = @subscription_writer
+        Thread.new do
+          flush(writer)
+        rescue StandardError => e
+          on_error.call(e)
+        end
+      end
+
+      def flush(writer = @subscription_writer)
+        return unless writer.try_lock
 
         begin
           # Dispatch can invoke the close handler, which also takes the session mutex.
-          while (entry = take_subscription_command)
+          while (entry = take_subscription_command(writer))
             socket, command = entry
             @dispatch.call(socket, command)
           end
         ensure
-          @subscription_writer.unlock if @subscription_writer.owned?
+          writer.unlock if writer.owned?
         end
       end
 
@@ -147,14 +157,16 @@ module Bitflyer
 
       private
 
-      def take_subscription_command
+      def take_subscription_command(writer)
         @lock.synchronize do
+          return unless writer.equal?(@subscription_writer)
+
           while (queued = @subscription_commands.shift)
             entry = queued.last
             id = entry.last.last
             return entry if !id || begin_subscription_dispatch?(id)
           end
-          @subscription_writer.unlock
+          writer.unlock
           nil
         end
       end
