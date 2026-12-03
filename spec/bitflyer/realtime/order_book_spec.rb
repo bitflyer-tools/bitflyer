@@ -30,6 +30,10 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     handlers.fetch(:message).call(double(data: data))
   end
 
+  def price_indexes
+    %i[@bid_index @ask_index].map { |name| live_book.instance_variable_get(name) }
+  end
+
   def board(channel, bids: [], asks: [], handlers: events)
     sides = { bids: bids, asks: asks }.transform_values do |levels|
       levels.map { |price, size| { price: price, size: size } }
@@ -138,7 +142,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     frame('431[null]')
     board(snapshot, bids: [[8, 1]], asks: [[10, 2]])
     view = book.current
-    expect(live_book).not_to receive(:sorted_levels)
+    price_indexes.each { |index| expect(index).not_to receive(:ordered_levels) }
 
     board(delta)
     expect(book.current).to equal(view)
@@ -153,7 +157,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[8, 1], [9, 2]], asks: [[12, 3], [10, 4]])
     original = book.current
 
-    expect(live_book).to receive(:sorted_levels).exactly(2).times.and_call_original
+    price_indexes.each { |index| expect(index).to receive(:sort_prices).once.and_call_original }
     board(delta, bids: [[8, 0], [11, 5]])
     bid_update = book.current
     expect(bid_update.bids.map(&:price)).to eq([11, 9])
@@ -169,6 +173,31 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(ask_update.asks.last).to be_frozen
     expect(original.bids.map(&:price)).to eq([9, 8])
     expect(original.asks.map(&:price)).to eq([10, 12])
+  end
+
+  it 'reuses the price order across repeated size changes on both sides' do
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, bids: [[8, 1], [9, 2]], asks: [[12, 3], [10, 4]])
+    original = book.current
+
+    price_indexes.each { |index| expect(index).not_to receive(:sort_prices) }
+    [5, 6].each do |size|
+      board(delta, bids: [[8, size]], asks: [[12, size]])
+      view = book.current
+
+      expect(view.bids.map { |level| [level.price, level.size] }).to eq([[9, 2], [8, size]])
+      expect(view.asks.map { |level| [level.price, level.size] }).to eq([[10, 4], [12, size]])
+      expect(view).to be_frozen
+      expect(view.bids).to be_frozen
+      expect(view.asks).to be_frozen
+      expect(view.bids.last).to be_frozen
+      expect(view.asks.last).to be_frozen
+    end
+
+    expect(original.bids.last.size).to eq(1)
+    expect(original.asks.last.size).to eq(3)
   end
 
   it 'clears both cached sides on snapshot replacement and invalidation' do
@@ -253,7 +282,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[8, 1], [9, 2]], asks: [[12, 3], [10, 4]])
     before_delta = book.top_of_book
 
-    expect(live_book).not_to receive(:sorted_levels)
+    price_indexes.each { |index| expect(index).not_to receive(:ordered_levels) }
     board(delta, bids: [[9.0, 0]])
     top = book.top_of_book
     expect([top.best_bid.price, top.best_ask.price, top.spread]).to eq([8, 10, 2])
@@ -282,6 +311,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect([improved.best_bid.price, improved.best_ask.price]).to eq([9, 9.5])
 
     board(snapshot, asks: [[15, 2]])
+    price_indexes.each { |index| expect(index).not_to receive(:ordered_levels) }
     top = book.top_of_book
     expect(top.best_bid).to be_nil
     expect(top.best_ask.price).to eq(15)

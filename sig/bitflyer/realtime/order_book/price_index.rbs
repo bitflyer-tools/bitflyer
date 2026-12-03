@@ -5,14 +5,18 @@ module Bitflyer
         @descending: bool
         @heap: Array[Rational]
         @positions: Hash[Rational, Integer]
+        @ordered_levels: Hash[Rational, Level]?
 
         def initialize: (descending: bool, ?keys: Array[Rational]) -> void
         def best: () -> Rational?
+        def ordered_levels: (Hash[Rational, Level] side) -> Array[Level]
+        def update_level: (Rational key, Level level) -> void
         def add: (Rational key) -> void
         def remove: (Rational key) -> void
 
         private
 
+        def sort_prices: (Hash[Rational, Level] side) -> Hash[Rational, Level]
         def before?: (Rational lhs, Rational rhs) -> bool
         def swap: (Integer pos_a, Integer pos_b) -> void
         def sift_up: (Integer idx) -> void

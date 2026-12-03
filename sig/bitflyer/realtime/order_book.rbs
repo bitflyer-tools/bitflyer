@@ -91,7 +91,6 @@ module Bitflyer
       def set_level: (Hash[Rational, Level] side, PriceIndex index, Rational key, Level level) -> Level?
       def remove_level: (Hash[Rational, Level] side, PriceIndex index, Rational key) -> Level?
       def valid_level_number?: (untyped value) -> bool
-      def sorted_levels: (Hash[Rational, Level] side) -> Array[Level]
     end
   end
 end
