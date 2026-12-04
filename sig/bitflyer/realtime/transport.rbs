@@ -3,6 +3,8 @@ module Bitflyer
     class Transport
       HANDSHAKE_TIMEOUT: Integer
       MAX_MESSAGE_SIZE: Integer
+      MAX_OUTBOUND_FRAMES: Integer
+      MAX_OUTBOUND_BYTES: Integer
       READ_SIZE: Integer
       WRITE_TIMEOUT: Integer
 
