@@ -79,8 +79,10 @@ See https://lightning.bitflyer.jp/docs for details.
 
 See [public.rb](./lib/bitflyer/http/public.rb) / [private.rb](./lib/bitflyer/http/private.rb) for method definition.
 
-For a successful (2xx) HTTP response, the client returns the parsed Ruby value if the body is valid JSON.
-If the body is non-JSON text or an empty string, the client returns the original string.
+For a successful (2xx) HTTP response, the client returns the parsed Ruby value if the body is valid JSON
+within the default `JSON.parse` nesting limit of 100 levels.
+If the body is non-JSON text, an empty string, or valid JSON that exceeds this limit, the client returns
+the original string.
 If the response has no body, the client returns `nil`.
 
 If the connection closes before the response headers end or before the declared body length is

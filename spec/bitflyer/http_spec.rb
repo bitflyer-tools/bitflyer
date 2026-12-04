@@ -37,6 +37,14 @@ describe Bitflyer::HTTP::Connection do
         expect(connection.get('/v1/gethealth').body).to eq(response_body)
       end
     end
+
+    context 'when the JSON response body exceeds the nesting limit' do
+      let(:response_body) { JSON.generate(101.times.reduce(0) { |value, _| [value] }, max_nesting: false) }
+
+      it 'returns the original response body' do
+        expect(connection.get('/v1/gethealth').body).to eq(response_body)
+      end
+    end
   end
 
   describe 'encoding optional parameters' do
