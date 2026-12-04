@@ -57,3 +57,26 @@ See the [README usage examples](https://github.com/bitflyer-tools/bitflyer/blob/
 for authenticated HTTP requests and the [realtime subscription reference](realtime.md)
 for live events. See [Troubleshooting](troubleshooting.md) if a request or
 subscription fails.
+
+## Use the interactive console from a checkout
+
+The repository includes `bitflyer-console`, an IRB session with clients already
+set up. The RubyGems release 2.1.0 predates this executable. Use the Ruby and
+Bundler versions in the [development setup guide](https://github.com/bitflyer-tools/bitflyer/blob/master/CONTRIBUTING.md#set-up-the-development-environment).
+From the root of a checkout, install the dependencies and start the console:
+
+```sh
+bundle install
+bundle exec ruby exe/bitflyer-console
+```
+
+At the IRB prompt, use `public_client` to fetch the order book, then type `exit`
+to leave the session:
+
+```ruby
+public_client.board(product_code: 'BTC_JPY')
+```
+
+Set both `BITFLYER_API_KEY` and `BITFLYER_API_SECRET` in the environment before
+starting the console to also get a `private_client`.
+See the [private HTTP API reference](private-http.md) for available methods.

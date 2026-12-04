@@ -3,6 +3,8 @@ require "rspec/core/rake_task"
 require "rubygems/installer"
 require "tmpdir"
 
+PUBLIC_SIGNATURE_LIBRARIES = %w[uri net-http forwardable openssl timeout].freeze
+
 RSpec::Core::RakeTask.new(:spec)
 
 task :default => :spec
@@ -19,7 +21,8 @@ task :validate_public_signatures do
     sh 'gem', 'build', 'bitflyer.gemspec', '--output', package
     installed = Gem::Installer.at(package, install_dir: directory, ignore_dependencies: true).install
     signatures = File.join(installed.full_gem_path, 'sig')
-    sh 'rbs', '-I', signatures, '-r', 'uri', '-r', 'net-http', '-r', 'forwardable', '-r', 'openssl', 'validate'
+    libraries = PUBLIC_SIGNATURE_LIBRARIES.flat_map { |library| ['-r', library] }
+    sh 'rbs', '-I', signatures, *libraries, 'validate'
     validate_websocket_subscription_signature(signatures)
     validate_private_product_code_signatures(signatures)
     validate_websocket_channel_snapshot_signatures(signatures)
@@ -75,7 +78,7 @@ end
 
 def validate_websocket_channel_snapshot_signatures(signatures)
   loader = RBS::EnvironmentLoader.new
-  %w[uri net-http forwardable openssl].each { |library| loader.add(library: library) }
+  PUBLIC_SIGNATURE_LIBRARIES.each { |library| loader.add(library: library) }
   loader.add(path: Pathname(signatures))
   builder = RBS::DefinitionBuilder.new(env: RBS::Environment.from_loader(loader).resolve_type_names)
   client = builder.build_instance(RBS::TypeName.parse('::Bitflyer::Realtime::WebSocketClient'))
@@ -94,7 +97,7 @@ end
 
 def validate_order_book_side_signatures(signatures)
   loader = RBS::EnvironmentLoader.new
-  %w[uri net-http forwardable openssl].each { |library| loader.add(library: library) }
+  PUBLIC_SIGNATURE_LIBRARIES.each { |library| loader.add(library: library) }
   loader.add(path: Pathname(signatures))
   builder = RBS::DefinitionBuilder.new(env: RBS::Environment.from_loader(loader).resolve_type_names)
   order_book = '::Bitflyer::Realtime::OrderBook'
@@ -116,12 +119,17 @@ def validate_websocket_subscription_signature(signatures)
   loader = RBS::EnvironmentLoader.new(core_root: nil)
   loader.add(path: Pathname(signatures))
   environment = RBS::Environment.from_loader(loader)
-  client = RBS::TypeName.parse('::Bitflyer::Realtime::WebSocketClient')
-  subscriptions = environment.class_decls.fetch(client).primary_decl.members
-                             .grep(RBS::AST::Members::MethodDefinition)
-                             .select { |method| method.kind == :instance && method.name == :subscribe }
-  expected = RBS::Parser.parse_method_type('(channel_name: Symbol) { (untyped message) -> void } -> void')
-  return if subscriptions.flat_map(&:overloads).map(&:method_type) == [expected]
+  {
+    'Client' => 'String | Symbol channel_name',
+    'WebSocketClient' => 'channel_name: Symbol'
+  }.each do |client, parameter|
+    name = RBS::TypeName.parse("::Bitflyer::Realtime::#{client}")
+    subscriptions = environment.class_decls.fetch(name).primary_decl.members
+                               .grep(RBS::AST::Members::MethodDefinition)
+                               .select { |method| method.kind == :instance && method.name == :subscribe }
+    expected = RBS::Parser.parse_method_type("(#{parameter}) ?{ (untyped message) -> void } -> void")
+    next if subscriptions.flat_map(&:overloads).map(&:method_type) == [expected]
 
-  abort 'Expected WebSocketClient#subscribe to require the channel_name: Symbol keyword and a message block'
+    abort "Expected #{client}#subscribe to accept (#{parameter}) and an optional message block"
+  end
 end

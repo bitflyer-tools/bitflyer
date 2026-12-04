@@ -3,23 +3,34 @@
 module Bitflyer
   module Realtime
     class OrderBook
-      # Tracks the best (highest bid / lowest ask) key for a side with a binary heap kept in
-      # lockstep with that side's Hash, so the best key is always the heap root instead of
-      # something found by scanning every remaining key.
+      # Tracks the best key with a binary heap. Once depth is requested, also maintains a
+      # sorted array of levels for subsequent depth views.
       class PriceIndex
-        def initialize(descending:)
+        def initialize(descending:, keys: [])
           @descending = descending
-          @heap = []
+          @heap = keys.dup
           @positions = {}
+          @ordered_levels = nil
+          @heap.each_with_index { |key, index| @positions[key] = index }
+          ((@heap.size / 2) - 1).downto(0) { |index| sift_down(index) }
         end
 
         def best
           @heap.first
         end
 
-        def add(key)
+        def ordered_levels(side)
+          (@ordered_levels ||= sort_prices(side)).dup
+        end
+
+        def update_level(key, level)
+          @ordered_levels&.then { |levels| levels[ordered_position(levels, key)] = level }
+        end
+
+        def add(key, level)
           return if @positions.key?(key)
 
+          @ordered_levels&.then { |levels| levels.insert(ordered_position(levels, key), level) }
           @heap << key
           i = @heap.size - 1
           @positions[key] = i
@@ -30,6 +41,7 @@ module Bitflyer
           i = @positions.delete(key)
           return unless i
 
+          @ordered_levels&.then { |levels| levels.delete_at(ordered_position(levels, key)) }
           moved = @heap.pop
           return unless moved
           return if i == @heap.size
@@ -41,6 +53,16 @@ module Bitflyer
         end
 
         private
+
+        def sort_prices(side)
+          keys = @heap.sort
+          keys.reverse! if @descending
+          side.fetch_values(*keys)
+        end
+
+        def ordered_position(levels, key)
+          levels.bsearch_index { |level| !before?(level.price.to_r, key) } || levels.length
+        end
 
         def before?(lhs, rhs)
           @descending ? lhs > rhs : lhs < rhs
