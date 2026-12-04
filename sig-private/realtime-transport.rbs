@@ -8,7 +8,10 @@ module Bitflyer
       @driver: WebSocket::Driver?
       @driver_lock: Mutex
       @write_lock: Mutex
+      @outbound_lock: Mutex
       @outbound_frames: Array[String]
+      @outbound_bytes: Integer
+      @outbound_overflow: IOError?
       @close_lock: Mutex
       @lifecycle_handlers: Hash[Symbol, ^(untyped, ?(^() -> void)?) -> void]
       @observers: Hash[Symbol, (^(untyped) -> void)?]
@@ -18,6 +21,7 @@ module Bitflyer
 
       private
 
+      def check_outbound_limit: (Integer bytes) -> void
       def on_lifecycle: (Symbol event) { (untyped, ?(^() -> void)?) -> void } -> void
       def flush_writes: (?wait: bool) ?{ () -> bool? } -> bool?
       def next_outbound_frame: () -> String?
@@ -36,6 +40,8 @@ module Bitflyer
       def dispatch_event: (Symbol, untyped) -> void
 
       def terminate: (?untyped error, ?notify: bool) -> void
+
+      def notify_close: (untyped error, StandardError? close_error) -> void
 
       def notify_event: (Symbol event, untyped payload, ?(^() -> void)? complete_close) -> void
 

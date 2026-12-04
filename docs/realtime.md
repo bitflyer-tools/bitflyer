@@ -53,6 +53,11 @@ events. A callback already running can finish. The client restores registered
 subscriptions on reconnect. Call `shutdown` when you finish using the client
 to close the connection and stop automatic reconnection.
 
+Each connection queues up to 256 outbound WebSocket frames and 8 MiB of
+encoded frame data, including automatic pong replies. If either limit would
+be exceeded, the client discards the queued frames, closes the connection,
+and reconnects through its normal retry flow.
+
 For subscriptions added after setup, `subscription_failed` receives the channel
 as a symbol and the error if the server rejects the request or fails to
 acknowledge it within 10 seconds of the writer starting the request. Call
