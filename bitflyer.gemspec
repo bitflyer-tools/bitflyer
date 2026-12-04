@@ -1,5 +1,6 @@
-# coding: utf-8
-lib = File.expand_path('../lib', __FILE__)
+# frozen_string_literal: true
+
+lib = File.expand_path('lib', __dir__)
 $LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
 require 'bitflyer/version'
 
@@ -9,12 +10,15 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = '>= 3.3'
   spec.authors       = ['Yuji Ueki']
   spec.email         = ['unhappychoice@gmail.com']
-  spec.summary       = %q{Bitflyer API wrapper}
-  spec.description   = %q{Bitflyer API wrapper}
+  spec.summary       = 'Bitflyer API wrapper'
+  spec.description   = 'Bitflyer API wrapper'
   spec.homepage      = 'https://github.com/bitflyer-tools/bitflyer'
   spec.license       = 'MIT'
-  package_paths      = %w[lib/**/*.rb exe/bitflyer-console sig{,-private}/**/*.rbs docs/**/* *.md LICENSE.txt bitflyer.gemspec]
-  spec.files         = Dir.glob(package_paths, base: __dir__).select { |path| File.file?(File.join(__dir__, path)) }.sort
+  package_paths      = %w[
+    lib/**/*.rb exe/bitflyer-console sig{,-private}/**/*.rbs docs/**/* *.md LICENSE.txt bitflyer.gemspec
+  ]
+  package_files = Dir.glob(package_paths, base: __dir__)
+  spec.files         = package_files.select { |path| File.file?(File.join(__dir__, path)) }.sort
   spec.bindir        = 'exe'
   spec.executables   = ['bitflyer-console']
   spec.require_paths = ['lib']
