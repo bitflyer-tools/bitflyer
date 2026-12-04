@@ -681,9 +681,44 @@ describe Bitflyer::Realtime::WebSocketClient do
       end
     end
 
-    it 'retries an open socket that never sends the Socket.IO setup packet' do
+    it 'waits for a valid setup packet before starting authentication' do
+      allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
+      @client = Bitflyer.realtime_client('key', 'secret')
+      @client.child_order_events = ->(_event) {}
+      session = @client.websocket_client
+      @session_time = 9_000
+
+      [
+        '0"pingInterval"',
+        '0[]',
+        '0{"pingInterval":"invalid"}',
+        '0{"pingInterval":0.5}',
+        '0{"pingInterval":1e999}',
+        '0{"pingInterval":1000,"pingTimeout":null}',
+        '0{"pingTimeout":-1}'
+      ].each do |frame|
+        receive_message(frame)
+        expect(socket).not_to have_received(:send)
+        expect(session.ping_interval).to be_nil
+        expect(session.ping_timeout).to be_nil
+      end
+
+      receive_message('0{"pingInterval":1000,"pingTimeout":2000}')
+      expect(socket).to have_received(:send).with(start_with('420["auth",')).once
+      expect(session.ping_interval).to eq(1000)
+      expect(session.ping_timeout).to eq(2000)
+
+      receive_message('430[null]')
+      expect(socket).to have_received(:send).with('421["subscribe","child_order_events"]').once
+    end
+
+    it 'retries an open socket that sends an invalid setup packet' do
       @client = Bitflyer.realtime_client
       @client.ready = -> { notifications << :ready }
+      @session_time = 9_000
+      receive_message('0"pingInterval"')
+      expect(socket).not_to have_received(:send)
+      expect(notifications).to be_empty
       @session_time = 10_000
 
       Timeout.timeout(5) { @reconnected.pop }
