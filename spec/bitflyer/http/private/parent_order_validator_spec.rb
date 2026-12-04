@@ -3,7 +3,12 @@
 require 'spec_helper'
 require 'bigdecimal'
 
-describe Bitflyer::HTTP::Private::ParentOrderValidator do
+describe Bitflyer::HTTP::Private.const_get(:ParentOrderValidator, false) do
+  it 'is private to the HTTP implementation' do
+    expect { Bitflyer::HTTP::Private::ParentOrderValidator }
+      .to raise_error(NameError, /private constant .*ParentOrderValidator/)
+  end
+
   describe '.validate_parent_order_condition_count' do
     { 'SIMPLE' => 1, 'IFD' => 2, 'OCO' => 2, 'IFDOCO' => 3 }.each do |order_method, count|
       it "accepts exactly #{count} conditions for #{order_method}" do
