@@ -153,14 +153,14 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current).to equal(view)
   end
 
-  it 'sorts only the changed side after bid-only and ask-only deltas' do
+  it 'materializes only the changed side after bid-only and ask-only deltas' do
     book
     frame('0{}')
     frame('431[null]')
     board(snapshot, bids: [[8, 1], [9, 2]], asks: [[12, 3], [10, 4]])
     original = book.current
 
-    price_indexes.each { |index| expect(index).to receive(:sort_prices).once.and_call_original }
+    price_indexes.each { |index| expect(index).to receive(:ordered_levels).once.and_call_original }
     board(delta, bids: [[8, 0], [11, 5]])
     bid_update = book.current
     expect(bid_update.bids.map(&:price)).to eq([11, 9])
@@ -176,6 +176,37 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(ask_update.asks.last).to be_frozen
     expect(original.bids.map(&:price)).to eq([9, 8])
     expect(original.asks.map(&:price)).to eq([10, 12])
+  end
+
+  it 'keeps both sides ordered across repeated price replacements at fixed depth' do
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, bids: [[9, 1], [7, 2], [8, 3]], asks: [[12, 4], [10, 5], [11, 6]])
+    original = book.current
+    price_indexes.each { |index| expect(index).not_to receive(:sort_prices) }
+
+    views = Array.new(2) do
+      board(delta, bids: [[8, 0], [10, 7]], asks: [[11, 0], [9, 8]])
+      improved = book.current
+      expect(book.top_of_book.best_bid).to equal(improved.best_bid)
+      expect(book.top_of_book.best_ask).to equal(improved.best_ask)
+
+      board(delta, bids: [[10, 0], [8, 9]], asks: [[9, 0], [11, 10]])
+      [improved, book.current]
+    end
+
+    views.each do |improved, restored|
+      expect(improved.bids.map { |level| [level.price, level.size] }).to eq([[10, 7], [9, 1], [7, 2]])
+      expect(improved.asks.map { |level| [level.price, level.size] }).to eq([[9, 8], [10, 5], [12, 4]])
+      expect(restored.bids.map { |level| [level.price, level.size] }).to eq([[9, 1], [8, 9], [7, 2]])
+      expect(restored.asks.map { |level| [level.price, level.size] }).to eq([[10, 5], [11, 10], [12, 4]])
+      expect(improved).to be_frozen
+      expect(improved.bids).to be_frozen
+      expect(improved.asks).to be_frozen
+    end
+    expect(original.bids.map { |level| [level.price, level.size] }).to eq([[9, 1], [8, 3], [7, 2]])
+    expect(original.asks.map { |level| [level.price, level.size] }).to eq([[10, 5], [11, 6], [12, 4]])
   end
 
   it 'reuses the price order across repeated size changes on both sides' do

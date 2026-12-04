@@ -3,9 +3,8 @@
 module Bitflyer
   module Realtime
     class OrderBook
-      # Tracks the best (highest bid / lowest ask) key for a side with a binary heap kept in
-      # lockstep with that side's Hash, so the best key is always the heap root instead of
-      # something found by scanning every remaining key.
+      # Tracks the best key with a binary heap. Once depth is requested, also maintains a
+      # sorted array of levels for subsequent depth views.
       class PriceIndex
         def initialize(descending:, keys: [])
           @descending = descending
@@ -20,19 +19,18 @@ module Bitflyer
           @heap.first
         end
 
-        # Replacing a hash value preserves key order. Each depth view gets a fresh array.
         def ordered_levels(side)
-          (@ordered_levels ||= sort_prices(side)).values
+          (@ordered_levels ||= sort_prices(side)).dup
         end
 
         def update_level(key, level)
-          @ordered_levels&.store(key, level)
+          @ordered_levels&.then { |levels| levels[ordered_position(levels, key)] = level }
         end
 
-        def add(key)
+        def add(key, level)
           return if @positions.key?(key)
 
-          @ordered_levels = nil
+          @ordered_levels&.then { |levels| levels.insert(ordered_position(levels, key), level) }
           @heap << key
           i = @heap.size - 1
           @positions[key] = i
@@ -43,7 +41,7 @@ module Bitflyer
           i = @positions.delete(key)
           return unless i
 
-          @ordered_levels = nil
+          @ordered_levels&.then { |levels| levels.delete_at(ordered_position(levels, key)) }
           moved = @heap.pop
           return unless moved
           return if i == @heap.size
@@ -57,9 +55,13 @@ module Bitflyer
         private
 
         def sort_prices(side)
-          entries = side.sort_by { |_key, level| level.price }
-          entries.reverse! if @descending
-          entries.to_h
+          keys = @heap.sort
+          keys.reverse! if @descending
+          side.fetch_values(*keys)
+        end
+
+        def ordered_position(levels, key)
+          levels.bsearch_index { |level| !before?(level.price.to_r, key) } || levels.length
         end
 
         def before?(lhs, rhs)

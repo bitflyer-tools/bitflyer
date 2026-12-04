@@ -225,7 +225,7 @@ module Bitflyer
         existing = side[key]
         return if existing && existing.price.eql?(level.price) && existing.size.eql?(level.size)
 
-        existing ? index.update_level(key, level) : index.add(key)
+        existing ? index.update_level(key, level) : index.add(key, level)
         side[key] = level
       end
 
