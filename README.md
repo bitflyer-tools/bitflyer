@@ -418,10 +418,12 @@ Call `subscribe` again to retry a failed channel on the same connection.
 An acknowledged or pending subscription is reused when its callback changes.
 
 The WebSocket client's `channel_names` and `channel_callbacks` return frozen snapshots
-of the registered channels and their user callbacks, respectively. `channel_names`
-also includes channels managed by `order_book`. Use `subscribe` and `unsubscribe`
-to change user subscriptions. When calling these methods directly on
-`WebSocketClient`, pass the channel as a `Symbol` with the `channel_name:` keyword.
+of the registered channels and their user callbacks, respectively. Both clients
+accept `subscribe` without a block, which stores `nil` for the channel in
+`channel_callbacks`. `channel_names` also includes channels managed by
+`order_book`. Use `subscribe` and `unsubscribe` to change user subscriptions.
+When calling these methods directly on `WebSocketClient`, pass the channel as a
+`Symbol` with the `channel_name:` keyword.
 
 ```ruby
 client = Bitflyer.realtime_client
