@@ -149,6 +149,25 @@ describe Bitflyer::HTTP::Connection do
     end
   end
 
+  it 'surfaces an open timeout without retrying a GET on a reused transport' do
+    client = Bitflyer.http_public_client
+    response = instance_double(Net::HTTPOK, code: '200', body: '{"status":"ok"}')
+    transport = instance_double(Net::HTTP)
+    replacement = instance_double(Net::HTTP, request: response)
+    allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(transport, replacement)
+    expect(transport).to receive(:request).with(have_attributes(path: '/v1/gethealth')).ordered.and_return(response)
+    expect(transport).to receive(:request).with(have_attributes(path: '/v1/markets')).ordered
+      .and_raise(Net::OpenTimeout, 'connection timed out')
+    expect(transport).to receive(:finish).ordered
+
+    expect(client.health).to eq('status' => 'ok')
+    expect { client.markets }.to raise_error(Net::OpenTimeout, 'connection timed out')
+    expect(replacement).not_to have_received(:request)
+
+    expect(client.health).to eq('status' => 'ok')
+    expect(replacement).to have_received(:request).with(have_attributes(path: '/v1/gethealth')).once
+  end
+
   describe '#post' do
     let(:connection) { described_class.new('test_key', 'test_secret') }
     let(:response_body) { '{"child_order_acceptance_id":"123"}' }
