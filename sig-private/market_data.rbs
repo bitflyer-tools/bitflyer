@@ -1,0 +1,19 @@
+module Bitflyer
+  module MarketData
+    class Bucket
+      type order = [Time, Integer]
+
+      @first: order
+      @last: order
+      @open: price
+      @high: price
+      @low: price
+      @close: price
+      @volume: Rational
+
+      def initialize: (order, price, Rational) -> void
+      def add: (order, price, Rational) -> void
+      def candle: (Time) -> candle
+    end
+  end
+end
