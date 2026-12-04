@@ -49,6 +49,10 @@ See the [getting started guide](docs/getting-started.md) for a script that lists
 - Iterate through execution and balance history one page at a time.
 - Subscribe to live market data and authenticated order events, and track a live order book.
 
+The public HTTP client can list market product codes without API credentials.
+
+![Terminal output from listing bitFlyer market product codes, including BTC_JPY and ETH_JPY](.github/images/public-markets.png)
+
 ## Configuration
 
 Pass your API key and secret as positional arguments when creating an authenticated client.
