@@ -455,6 +455,19 @@ client.subscription_failed = ->(channel, error) { p [channel, error] }
 The gem ships [RBS](https://github.com/ruby/rbs) signatures in `sig/`, so [Steep](https://github.com/soutaro/steep) and other RBS-based tools
 can check code that uses it. API responses are typed as `untyped`.
 
+In your project's `Steepfile`, add these standard-library signatures to the target that uses bitflyer:
+
+```ruby
+library 'uri', 'net-http', 'forwardable', 'openssl', 'timeout'
+```
+
+To validate the public signatures from a bitflyer checkout, run this from the repository root with
+RBS installed. For an installed gem, replace `sig` with the path to the gem's `sig` directory.
+
+```sh
+rbs -I sig -r uri -r net-http -r forwardable -r openssl -r timeout validate
+```
+
 To type check the gem itself:
 
 ```sh
