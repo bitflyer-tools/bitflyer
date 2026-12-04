@@ -106,6 +106,11 @@ When an HTTPS connection uses an HTTP proxy, the proxy's CONNECT response status
 headers have a separate 64 KiB limit. Exceeding it raises the same error and closes the
 proxy socket before the TLS handshake with the origin.
 
+Chunked responses have a separate 64 KiB (65,536 byte) limit shared by the chunk-size lines,
+extensions, and trailer section, including their line endings. Exceeding this limit raises
+`Bitflyer::HTTP::ResponseChunkMetadataTooLargeError` and closes the connection. The next
+request opens a new connection.
+
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
 Exceeding this limit raises `Bitflyer::HTTP::ResponseTooLargeError` for any HTTP status and closes
 the connection. The next request opens a new connection.
@@ -225,9 +230,11 @@ private_client.each_execution(child_order_acceptance_id: 'YOUR_ORDER_ACCEPTANCE_
 end
 ```
 
-`max_pages` defaults to 10 requests per traversal. Set it to 0 to skip fetching. Iteration also
-stops when a page is empty, when the cursor stops moving backward, or when the caller stops
-consuming the enumerator. Request errors propagate to the caller.
+`max_pages` caps page fetches per traversal and defaults to 10. Each page fetch can make a
+second HTTP attempt if the GET is retried, so `max_pages: 1` allows one page fetch and up to
+two HTTP attempts. Set `max_pages: 0` to skip fetching. Iteration also stops when a page is
+empty, when the cursor stops moving backward, or when the caller stops consuming the
+enumerator. Request errors propagate to the caller.
 
 #### Stream account balance history
 
@@ -328,6 +335,10 @@ The `ready` callback is called when the `realtime_client` is ready to receive ev
 During an outage, retry delays increase exponentially, with jitter and a 30-second cap. When the session becomes ready, the retry delay resets.
 If setup finishes before registration, assigning `ready` delivers the pending notification synchronously, once per connection.
 If any setup subscription acknowledgment is missing when the 10-second deadline is reached, the client closes the connection and retries the registered subscriptions on a new connection. Acknowledgments at or after the deadline cannot make the connection ready.
+Canceling a channel subscription before the deadline can let setup finish if no other setup
+acknowledgments are pending. At or after the deadline, canceling a channel subscription while setup
+acknowledgments are still pending closes the connection, even if the timeout monitor has yet to run.
+This also applies when releasing an order book cancels its feed subscriptions.
 
 Inbound WebSocket messages are limited to 1 MiB (1,048,576 bytes) across all fragments.
 The WebSocket driver rejects oversized messages before Socket.IO parsing or JSON decoding.
@@ -339,6 +350,7 @@ On a write timeout, the client closes the TCP connection immediately and discard
 Each realtime connection attempt has a 10-second deadline for TCP and TLS establishment. If that deadline expires, the client closes the connection and retries automatically.
 
 The client closes and retries a connection if the Socket.IO setup packet or the authentication response takes 10 seconds to arrive. Each step has its own deadline, independent of heartbeat activity.
+The client ignores invalid Socket.IO setup packets and keeps waiting for a valid packet until the setup deadline.
 
 A `StandardError` raised by `disconnected` is reported to standard error. Automatic reconnection continues when enabled.
 Each client runs one asynchronous `disconnected` callback at a time and retains at most one pending
@@ -361,6 +373,9 @@ Dequeuing or discarding an entry frees its capacity. The limits exclude the runn
 Pending entries run in the order they were queued, including `ready` notifications.
 If an event callback raises a `StandardError`, the worker writes a fixed diagnostic to standard output
 and continues delivering queued callbacks.
+The frame reader discards malformed JSON and skips failed order-book updates without writing
+error diagnostics. A failed update invalidates the book until a valid snapshot arrives, and any
+registered raw callback still receives the original message.
 Disconnecting or shutting down discards pending callbacks from that connection and allows any
 callback already running to finish.
 
@@ -409,10 +424,12 @@ Call `subscribe` again to retry a failed channel on the same connection.
 An acknowledged or pending subscription is reused when its callback changes.
 
 The WebSocket client's `channel_names` and `channel_callbacks` return frozen snapshots
-of the registered channels and their user callbacks, respectively. `channel_names`
-also includes channels managed by `order_book`. Use `subscribe` and `unsubscribe`
-to change user subscriptions. When calling these methods directly on
-`WebSocketClient`, pass the channel as a `Symbol` with the `channel_name:` keyword.
+of the registered channels and their user callbacks, respectively. Both clients
+accept `subscribe` without a block, which stores `nil` for the channel in
+`channel_callbacks`. `channel_names` also includes channels managed by
+`order_book`. Use `subscribe` and `unsubscribe` to change user subscriptions.
+When calling these methods directly on `WebSocketClient`, pass the channel as a
+`Symbol` with the `channel_name:` keyword.
 
 ```ruby
 client = Bitflyer.realtime_client
@@ -445,6 +462,19 @@ client.subscription_failed = ->(channel, error) { p [channel, error] }
 
 The gem ships [RBS](https://github.com/ruby/rbs) signatures in `sig/`, so [Steep](https://github.com/soutaro/steep) and other RBS-based tools
 can check code that uses it. API responses are typed as `untyped`.
+
+In your project's `Steepfile`, add these standard-library signatures to the target that uses bitflyer:
+
+```ruby
+library 'uri', 'net-http', 'forwardable', 'openssl', 'timeout'
+```
+
+To validate the public signatures from a bitflyer checkout, run this from the repository root with
+RBS installed. For an installed gem, replace `sig` with the path to the gem's `sig` directory.
+
+```sh
+rbs -I sig -r uri -r net-http -r forwardable -r openssl -r timeout validate
+```
 
 To type check the gem itself:
 

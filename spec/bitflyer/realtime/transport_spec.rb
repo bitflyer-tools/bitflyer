@@ -18,7 +18,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
     server.on(:connect) { server.start }
     allow(socket).to receive(:write) do |request|
       server.parse(request)
-      response << drain_output
+      reply = drain_output
+      response << reply unless reply.empty?
     end
     transport.on(:open) { events << :open }
     transport.on(:message) { |message| events << message.data }
@@ -75,8 +76,30 @@ RSpec.describe Bitflyer::Realtime::Transport do
     expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
   end
 
-  it 'closes an incomplete upgrade at the original handshake deadline' do
+  it 'writes a pong for a WebSocket ping during normal reads' do
+    pongs = Queue.new
+    receive_chunks do |upgrade|
+      server.ping('probe') { pongs << :pong }
+      [upgrade, drain_output]
+    end
+
+    expect(pongs.pop(true)).to eq(:pong)
+    expect(socket).to have_received(:write).twice
+  end
+
+  it 'notifies the close observer when closing after EOF fails' do
+    error = Errno::EPIPE.new
+    allow(socket).to receive(:close).and_raise(error)
+
+    receive_chunks { |upgrade| [upgrade] }
+
+    expect(events).to eq([:open, [:close, error]])
+    expect(transport).to be_reconnectable
+  end
+
+  it 'preserves the handshake timeout when closing the socket also fails' do
     clock = 0
+    allow(socket).to receive(:close).and_raise(Errno::EPIPE)
     allow(Process).to receive(:clock_gettime).and_call_original
     allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock }
 
@@ -128,6 +151,61 @@ RSpec.describe Bitflyer::Realtime::Transport do
       (0...bytes.bytesize).step(described_class::READ_SIZE) do |offset|
         incoming << bytes.byteslice(offset, described_class::READ_SIZE)
       end
+    end
+
+    def expect_subscription_ready
+      snapshot = { 'mid_price' => 10_000, 'bids' => [], 'asks' => [] }
+      enqueue_frame(0x81, "42#{JSON.generate([channel, snapshot])}")
+      expect(snapshots.pop(timeout: 5)).to eq(snapshot)
+    end
+
+    it 'bounds queued pongs and reconnects while an application write is blocked' do
+      expect_subscription_ready
+      writer_started = Queue.new
+      release_writer = Queue.new
+      parsed = Queue.new
+      allow(socket).to receive(:write) do |request|
+        if Thread.current[:hold_write]
+          writer_started << true
+          release_writer.pop
+        end
+        request.bytesize
+      end
+      allow(transport).to receive(:parse).and_wrap_original do |parse, data|
+        parse.call(data)
+        parsed << true if data.start_with?("\x89".b)
+      end
+      writer = Thread.new do
+        Thread.current[:hold_write] = true
+        transport.send('application write')
+      end
+      expect(writer_started.pop(timeout: 5)).to be(true)
+
+      frame_limit = described_class::MAX_OUTBOUND_FRAMES
+      frame_limit.times { enqueue_frame(0x89, 'ping') }
+      Timeout.timeout(5) { frame_limit.times { parsed.pop } }
+      expect(transport.instance_variable_get(:@outbound_frames).size).to eq(frame_limit)
+      expect(transport).to be_open
+
+      enqueue_frame(0x89, 'overflow')
+      expect(disconnects.pop(timeout: 5)).to be_a(IOError)
+        .and have_attributes(message: 'WebSocket outbound queue limit exceeded')
+      expect(transport.instance_variable_get(:@outbound_frames)).to be_empty
+      expect(socket).to have_received(:close).once
+      expect(reconnects.pop(timeout: 5)).to eq('wss://example.test/socket.io/?transport=websocket')
+    ensure
+      release_writer&.push(true)
+      writer&.join(5)
+    end
+
+    it 'rejects an application frame larger than the outbound byte limit' do
+      expect_subscription_ready
+      payload = 'x' * described_class::MAX_OUTBOUND_BYTES
+
+      expect(transport.send(payload)).to be(false)
+      expect(disconnects.pop(timeout: 5)).to be_a(IOError)
+        .and have_attributes(message: 'WebSocket outbound queue limit exceeded')
+      expect(transport.instance_variable_get(:@outbound_frames)).to be_empty
     end
 
     { single: false, fragmented: true }.each do |kind, fragmented|

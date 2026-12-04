@@ -16,18 +16,18 @@ module Bitflyer
       end
 
       interface _ChannelCallbacks
-        def each: () -> Enumerator[[Symbol, message_callback], self]
-                | () { ([Symbol, message_callback]) -> void } -> self
-        def each_pair: () -> Enumerator[[Symbol, message_callback], self]
-                     | () { ([Symbol, message_callback]) -> void } -> self
-        def map: [T] () { ([Symbol, message_callback]) -> T } -> Array[T]
-               | () -> Enumerator[[Symbol, message_callback], Array[untyped]]
+        def each: () -> Enumerator[[Symbol, message_callback?], self]
+                | () { ([Symbol, message_callback?]) -> void } -> self
+        def each_pair: () -> Enumerator[[Symbol, message_callback?], self]
+                     | () { ([Symbol, message_callback?]) -> void } -> self
+        def map: [T] () { ([Symbol, message_callback?]) -> T } -> Array[T]
+               | () -> Enumerator[[Symbol, message_callback?], Array[untyped]]
         def []: (Symbol channel_name) -> message_callback?
-        def fetch: (Symbol channel_name) -> message_callback
-                 | [T] (Symbol channel_name, T default) -> (message_callback | T)
+        def fetch: (Symbol channel_name) -> message_callback?
+                 | [T] (Symbol channel_name, T default) -> (message_callback | nil | T)
         def key?: (Symbol channel_name) -> bool
         def keys: () -> Array[Symbol]
-        def values: () -> Array[message_callback]
+        def values: () -> Array[message_callback?]
         def empty?: () -> bool
         def length: () -> Integer
         def size: () -> Integer
@@ -50,7 +50,7 @@ module Bitflyer
 
       def inspect: () -> String
 
-      def subscribe: (channel_name: Symbol) { (untyped message) -> void } -> void
+      def subscribe: (channel_name: Symbol) ?{ (untyped message) -> void } -> void
 
       def order_book: (product_code: String) -> OrderBook::Handle
       def release_order_book: (product_code: String) -> void
