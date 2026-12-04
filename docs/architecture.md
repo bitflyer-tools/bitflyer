@@ -5,6 +5,9 @@ title: Architecture
 
 # Architecture
 
+This guide describes `master`. For the published gem (2.1.0), see the
+[v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md).
+
 Start with [`lib/bitflyer.rb`](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer.rb). It exposes the three client
 factories and shows how callers enter the HTTP and realtime APIs.
 

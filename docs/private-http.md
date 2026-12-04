@@ -5,6 +5,9 @@ title: Private HTTP API
 
 # Private HTTP API
 
+This guide describes `master`. For the published gem (2.1.0), see the
+[v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md).
+
 Create a client with `Bitflyer.http_private_client(key, secret)`. The API key
 must have permission for the endpoint you call. Use `permissions` to inspect
 the permissions granted to the key. Call `client.close` to release the HTTPS
