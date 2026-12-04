@@ -1631,6 +1631,40 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(subscription_failed).to have_received(:call).once
     end
 
+    [10_000, 10_001].each do |elapsed|
+      it "reports one timeout when an acknowledgment arrives after #{elapsed} ms before polling" do
+        client.ticker_btc_jpy = ->(_message) {}
+        @now += elapsed
+        receive_frame('432[null]')
+
+        expect(failure_notifications.pop(timeout: 5))
+          .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
+        poll_after(0)
+        receive_frame('432["late rejection"]')
+        receive_frame('42["lightning_executions_BTC_JPY",1]')
+        expect(events.pop(timeout: 5)).to eq(1)
+
+        client.ticker_btc_jpy = ->(_message) {}
+        expect(transport).to have_received(:send).with('423["subscribe","lightning_ticker_BTC_JPY"]').once
+        receive_frame('433[null]')
+        expect(registry).to be_acknowledged(:lightning_ticker_BTC_JPY)
+        expect(subscription_failed).to have_received(:call).once
+        expect(ready).to have_received(:call).once
+      end
+    end
+
+    it 'accepts a runtime acknowledgment just before its deadline' do
+      client.ticker_btc_jpy = ->(_message) {}
+      @now += 9_999
+      receive_frame('432[null]')
+
+      expect(registry).to be_acknowledged(:lightning_ticker_BTC_JPY)
+      poll_after(1)
+      receive_frame('42["lightning_executions_BTC_JPY",1]')
+      expect(events.pop(timeout: 5)).to eq(1)
+      expect(subscription_failed).not_to have_received(:call)
+    end
+
     it 'skips a canceled queued request even when the same channel is registered again' do
       writer.synchronize do
         client.ticker_btc_jpy = ->(_message) {}

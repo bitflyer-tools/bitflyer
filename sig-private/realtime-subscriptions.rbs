@@ -4,6 +4,7 @@ module Bitflyer
 
     class SubscriptionRegistry
       ACK_TIMEOUT_MS: Integer
+      RUNTIME_TIMEOUT_ERROR: String
 
       @dispatch: ^(Transport?, subscription_command) -> void
       @subscription_writer: Mutex
