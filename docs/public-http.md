@@ -34,3 +34,33 @@ Call `client.close` to release the client's HTTPS connection. A later
 request on the same client opens a new connection. See
 [Troubleshooting](troubleshooting.md) for HTTP response errors and
 pagination issues.
+
+## Build OHLCV candles from executions
+
+`Bitflyer::MarketData.ohlcv` accepts a finite enumerable of public execution
+hashes for one product, including saved records loaded from JSON. Each record
+uses the string keys `id`, `exec_date`, `price`, and `size`.
+
+```ruby
+client = Bitflyer.http_public_client
+begin
+  executions = client.each_execution(product_code: 'BTC_JPY', max_pages: 3)
+  candles = Bitflyer::MarketData.ohlcv(executions, interval: 60)
+  candles.each { |candle| p candle }
+ensure
+  client.close
+end
+```
+
+Use a positive integer interval in seconds. The helper returns hashes with
+`:start` (a UTC `Time`), `:open`, `:high`, `:low`, `:close`, and `:volume`
+(the total execution size as a Float). Buckets start at multiples of the
+interval from the Unix epoch. A trade at the end of one bucket belongs to
+the next. Timestamps without an offset are interpreted as UTC. Open and
+close follow execution timestamps, with lower execution IDs first when
+timestamps tie.
+
+Candles are returned from oldest to newest. Intervals with no supplied
+trades are omitted. Each candle summarizes only the records you supply.
+The first and last candles may be partial if the sample is limited by a
+page budget or starts or ends within a bucket.

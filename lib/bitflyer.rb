@@ -2,6 +2,7 @@
 
 require 'bitflyer/version'
 require 'bitflyer/http'
+require 'bitflyer/market_data'
 require 'bitflyer/realtime'
 
 module Bitflyer
