@@ -2,8 +2,11 @@
 
 require 'spec_helper'
 require 'timeout'
+require_relative '../../support/blocked_stdout'
 
 RSpec.describe Bitflyer::Realtime::OrderBook do
+  include BlockedStdout
+
   let(:transport) { instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, closed?: false, reconnectable?: false, close_for_shutdown: nil) }
   let(:events) { {} }
   let(:client) { Bitflyer.realtime_client }
@@ -328,18 +331,21 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[100, 1]], asks: [[110, 1]])
     expect(book).to be_ready
 
-    malformed = { bids: [{ price: 105, size: 1 }], asks: [{}] }
-    expect { frame("42#{[delta, malformed].to_json}") }.to output(/key not found: "price"/).to_stdout
-    expect(book).not_to be_ready
-    expect(book.current).to be_nil
+    malformed = { bids: [{ price: 105, size: -1 }], asks: [] }
+    with_blocked_stdout do
+      frame("42#{[delta, malformed].to_json}")
+      expect(book).not_to be_ready
+      expect(book.current).to be_nil
 
-    board(delta, bids: [[106, 1]])
+      board(delta, bids: [[106, 1]])
+    end
     expect(book).not_to be_ready
     expect(book.current).to be_nil
     expect(raw.pop(timeout: 5)).to eq(JSON.parse(malformed.to_json))
     expect(raw.pop(timeout: 5)).to eq('bids' => [{ 'price' => 106, 'size' => 1 }], 'asks' => [])
 
-    expect { frame("42#{[snapshot, malformed].to_json}") }.to output(/key not found: "price"/).to_stdout
+    board_message = { bids: [{ price: 105, size: 1 }], asks: [{}] }
+    frame("42#{[snapshot, board_message].to_json}")
     expect(book.current).to be_nil
 
     board(snapshot, bids: [[101, 1]], asks: [[111, 1]])
@@ -365,8 +371,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
         malformed = { bids: [{ price: 105, size: 1 }], asks: [{ price: 115, size: 1 }] }
         malformed[side] = {}
 
-        expect { frame("42#{[channel, malformed].to_json}") }
-          .to output(/Order book sides must be arrays/).to_stdout
+        frame("42#{[channel, malformed].to_json}")
         expect(book).not_to be_ready
         expect(book.current).to be_nil
         expect(book.top_of_book).to be_nil
@@ -406,8 +411,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
         expect(book.top_of_book.best_bid.price).to eq(99)
         invalid_board = %({"bids":[{"price":101,"size":2}],"asks":[#{invalid_level}]})
 
-        expect { frame(%(42["#{channel}",#{invalid_board}])) }
-          .to output(/price and size must be finite non-negative numbers/).to_stdout
+        frame(%(42["#{channel}",#{invalid_board}]))
         expect(book).not_to be_ready
         expect(book.current).to be_nil
         expect(book.top_of_book).to be_nil
@@ -718,8 +722,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[8, 1], [9, 2]])
     expect(book).to be_ready
 
-    expect { board(delta, bids: [[10, 1], [8, 0], [8, 3], [7, 0]]) }
-      .to output(/Order book side exceeds 2 levels/).to_stdout
+    board(delta, bids: [[10, 1], [8, 0], [8, 3], [7, 0]])
     expect(book).not_to be_ready
     expect(book.current).to be_nil
 
@@ -737,8 +740,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     frame('0{}')
     frame('431[null]')
 
-    expect { board(snapshot, bids: [[8, 1], [9, 1], [10, 1]]) }
-      .to output(/Order book side exceeds 2 levels/).to_stdout
+    board(snapshot, bids: [[8, 1], [9, 1], [10, 1]])
     expect(book).not_to be_ready
     expect(book.current).to be_nil
 

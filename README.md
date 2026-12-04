@@ -361,6 +361,9 @@ Dequeuing or discarding an entry frees its capacity. The limits exclude the runn
 Pending entries run in the order they were queued, including `ready` notifications.
 If an event callback raises a `StandardError`, the worker writes a fixed diagnostic to standard output
 and continues delivering queued callbacks.
+The frame reader discards malformed JSON and skips failed order-book updates without writing
+error diagnostics. A failed update invalidates the book until a valid snapshot arrives, and any
+registered raw callback still receives the original message.
 Disconnecting or shutting down discards pending callbacks from that connection and allows any
 callback already running to finish.
 

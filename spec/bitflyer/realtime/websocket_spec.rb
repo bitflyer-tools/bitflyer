@@ -2,6 +2,7 @@
 
 require 'spec_helper'
 require 'timeout'
+require_relative '../../support/blocked_stdout'
 
 RSpec.describe Bitflyer::Realtime::WebSocketClient, 'transport observers' do
   let(:transport) { Bitflyer::Realtime::Transport.new }
@@ -2073,7 +2074,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(transport).not_to have_received(:send).with('421["subscribe","child_order_events"]')
 
       receive_frame('430[ null ]')
-      expect { receive_frame('431[') }.to output("Invalid JSON in realtime frame\n").to_stdout
+      expect { receive_frame('431[') }.not_to output.to_stdout
       receive_frame('4301[null]')
       receive_frame('431{}')
       receive_frame('42["child_order_events","before acknowledgment"]')
@@ -2169,13 +2170,13 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(ready_notifications.pop(timeout: 5)).to be(true)
   end
 
-  it 'reports malformed acknowledgment JSON and accepts a corrected acknowledgment' do
+  it 'ignores malformed acknowledgment JSON and accepts a corrected acknowledgment' do
     client.ready = nil
     client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |_message| }
     receive_frame('0{}')
     expect(socket).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]')
 
-    expect { receive_frame('431[') }.to output("Invalid JSON in realtime frame\n").to_stdout
+    expect { receive_frame('431[') }.not_to output.to_stdout
     client.ready = ready
     expect(ready_notifications).to be_empty
     expect(socket).not_to have_received(:close)
@@ -2347,6 +2348,8 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
   end
 
   context 'with API credentials' do
+    include BlockedStdout
+
     let(:key) { 'key' }
     let(:secret) { 'secret' }
 
@@ -2400,17 +2403,17 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
       ])
     end
 
-    it 'logs a fixed diagnostic for a malformed private event and delivers the next event' do
+    it 'delivers the next private event after malformed JSON with stdout blocked' do
       events = Queue.new
       client.subscribe(channel_name: :child_order_events) { |message| events << message }
       receive_frame('0{}')
       receive_frame('430[null]')
       receive_frame('431[null]')
 
-      expect do
+      with_blocked_stdout do
         receive_frame('42["child_order_events",{"order_id":INVALID"demo-private-order"}]')
-      end.to output("Invalid JSON in realtime frame\n").to_stdout
-      receive_frame('42["child_order_events",{"order_id":"valid-order"}]')
+        receive_frame('42["child_order_events",{"order_id":"valid-order"}]')
+      end
       expect(events.pop(timeout: 5)).to eq({ 'order_id' => 'valid-order' })
     end
 
