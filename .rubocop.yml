@@ -3,6 +3,7 @@ inherit_from: .rubocop_todo.yml
 AllCops:
   NewCops: enable
   Include:
+    - 'bitflyer.gemspec'
     - 'lib/**/*.rb'
     - 'exe/bitflyer-console'
     - 'script/**/*.rb'
@@ -11,3 +12,11 @@ Style/Documentation:
   Enabled: false
 Layout/LineLength:
   Max: 120
+
+# Keep dependency declarations and publishing requirements as defined by the project.
+Gemspec/DevelopmentDependencies:
+  Exclude:
+    - 'bitflyer.gemspec'
+Gemspec/RequireMFA:
+  Exclude:
+    - 'bitflyer.gemspec'
