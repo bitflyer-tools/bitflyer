@@ -100,7 +100,12 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
 end
 
 RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked disconnect callbacks' do
-  { reader: nil, pong_timeout: nil, pong_timeout_with_tls_close_error: Errno::EPIPE }.each do |trigger, close_error|
+  {
+    reader: nil,
+    pong_timeout: nil,
+    pong_timeout_with_tls_close_error: Errno::EPIPE,
+    pong_timeout_with_raising_close_observer: nil
+  }.each do |trigger, close_error|
     it "reaches readiness on a replacement while the #{trigger} disconnect callback is blocked" do
       original = Bitflyer::Realtime::Transport.new
       replacement = Bitflyer::Realtime::Transport.new
@@ -122,6 +127,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked disconnect callback
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(original, replacement)
 
       client = described_class.new(host: 'wss://example.com', key: nil, secret: nil)
+      original.on(:close) { raise 'observer failed' } if trigger == :pong_timeout_with_raising_close_observer
       allow(client.instance_variable_get(:@connection)).to receive(:reconnect).and_wrap_original do |reconnect|
         reconnect.call
         reconnected << client.websocket_client

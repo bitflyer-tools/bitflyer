@@ -223,7 +223,12 @@ module Bitflyer
 
       def notify_event(event, payload, complete_close = nil)
         @lifecycle_handlers[event]&.call(payload, complete_close)
-        @observers[event]&.call(payload)
+
+        begin
+          @observers[event]&.call(payload)
+        rescue StandardError
+          raise unless event == :close
+        end
       end
 
       def close_socket(socket)
