@@ -67,6 +67,10 @@ def validate_private_constants_are_hidden(signatures)
   %w[
     ::Bitflyer::HTTP::REQUEST_TIMEOUT
     ::Bitflyer::HTTP::IdPagination
+    ::Bitflyer::HTTP::Private::ParentOrderValidator
+    ::Bitflyer::HTTP::Private::ParentOrderValidator::PARENT_ORDER_CONDITION_COUNTS
+    ::Bitflyer::HTTP::Private::ParentOrderValidator::PARENT_ORDER_REQUIRED_FIELDS
+    ::Bitflyer::HTTP::Private::ParentOrderValidator::PARENT_ORDER_CONDITION_FIELDS
     ::Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE
   ].each do |constant|
     name = RBS::TypeName.parse(constant)
