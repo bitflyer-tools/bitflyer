@@ -324,6 +324,10 @@ The `ready` callback is called when the `realtime_client` is ready to receive ev
 During an outage, retry delays increase exponentially, with jitter and a 30-second cap. When the session becomes ready, the retry delay resets.
 If setup finishes before registration, assigning `ready` delivers the pending notification synchronously, once per connection.
 If any setup subscription acknowledgment is missing when the 10-second deadline is reached, the client closes the connection and retries the registered subscriptions on a new connection. Acknowledgments at or after the deadline cannot make the connection ready.
+Canceling a channel subscription before the deadline can let setup finish if no other setup
+acknowledgments are pending. At or after the deadline, canceling a channel subscription while setup
+acknowledgments are still pending closes the connection, even if the timeout monitor has yet to run.
+This also applies when releasing an order book cancels its feed subscriptions.
 
 Inbound WebSocket messages are limited to 1 MiB (1,048,576 bytes) across all fragments.
 The WebSocket driver rejects oversized messages before Socket.IO parsing or JSON decoding.

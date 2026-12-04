@@ -596,6 +596,24 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(client.websocket_client.channel_names).to be_empty
   end
 
+  it 'closes when a book with pending setup subscriptions is released at the deadline' do
+    now = 100_000
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
+    ready = spy('ready callback')
+    client.ready = ready
+    book
+    frame('0{}')
+    expect(transport).to receive(:close)
+
+    now += 10_000
+    client.release_order_book(product_code: 'BTC_JPY')
+
+    expect(client.websocket_client.channel_names).to be_empty
+    expect(transport).not_to have_received(:send).with(/"unsubscribe"/)
+    expect(ready).not_to have_received(:call)
+  end
+
   it 'keeps applying board updates while the callback queue is full' do
     stub_const('Bitflyer::Realtime::WebSocketClient::CALLBACK_QUEUE_LIMIT', 1)
     started = Queue.new

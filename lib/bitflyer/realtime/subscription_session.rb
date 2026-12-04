@@ -178,16 +178,19 @@ module Bitflyer
       end
 
       def cancel_subscriptions
-        socket = @connection.synchronize do
+        socket, expired = @connection.synchronize do
           @registry.lock.synchronize do
             channels = yield
             return if channels.empty?
 
             transport = @connection.transport
-            channels.each { |channel| @registry.cancel_subscription(channel, transport, @session_ready) }
-            transport
+            expired = @registry.expire_setup_subscriptions
+            channels.each { |channel| @registry.cancel_subscription(channel, transport, @session_ready) } unless expired
+            [transport, expired]
           end
         end
+        return close_subscription_timeout(socket) if expired
+
         @registry.flush
         notify_ready(socket)
       end
