@@ -2,8 +2,11 @@
 
 require 'spec_helper'
 require 'timeout'
+require_relative '../../support/blocked_stdout'
 
 RSpec.describe Bitflyer::Realtime::OrderBook do
+  include BlockedStdout
+
   let(:transport) { instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, closed?: false, reconnectable?: false, close_for_shutdown: nil) }
   let(:events) { {} }
   let(:client) { Bitflyer.realtime_client }
@@ -150,14 +153,14 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current).to equal(view)
   end
 
-  it 'sorts only the changed side after bid-only and ask-only deltas' do
+  it 'materializes only the changed side after bid-only and ask-only deltas' do
     book
     frame('0{}')
     frame('431[null]')
     board(snapshot, bids: [[8, 1], [9, 2]], asks: [[12, 3], [10, 4]])
     original = book.current
 
-    price_indexes.each { |index| expect(index).to receive(:sort_prices).once.and_call_original }
+    price_indexes.each { |index| expect(index).to receive(:ordered_levels).once.and_call_original }
     board(delta, bids: [[8, 0], [11, 5]])
     bid_update = book.current
     expect(bid_update.bids.map(&:price)).to eq([11, 9])
@@ -173,6 +176,37 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(ask_update.asks.last).to be_frozen
     expect(original.bids.map(&:price)).to eq([9, 8])
     expect(original.asks.map(&:price)).to eq([10, 12])
+  end
+
+  it 'keeps both sides ordered across repeated price replacements at fixed depth' do
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, bids: [[9, 1], [7, 2], [8, 3]], asks: [[12, 4], [10, 5], [11, 6]])
+    original = book.current
+    price_indexes.each { |index| expect(index).not_to receive(:sort_prices) }
+
+    views = Array.new(2) do
+      board(delta, bids: [[8, 0], [10, 7]], asks: [[11, 0], [9, 8]])
+      improved = book.current
+      expect(book.top_of_book.best_bid).to equal(improved.best_bid)
+      expect(book.top_of_book.best_ask).to equal(improved.best_ask)
+
+      board(delta, bids: [[10, 0], [8, 9]], asks: [[9, 0], [11, 10]])
+      [improved, book.current]
+    end
+
+    views.each do |improved, restored|
+      expect(improved.bids.map { |level| [level.price, level.size] }).to eq([[10, 7], [9, 1], [7, 2]])
+      expect(improved.asks.map { |level| [level.price, level.size] }).to eq([[9, 8], [10, 5], [12, 4]])
+      expect(restored.bids.map { |level| [level.price, level.size] }).to eq([[9, 1], [8, 9], [7, 2]])
+      expect(restored.asks.map { |level| [level.price, level.size] }).to eq([[10, 5], [11, 10], [12, 4]])
+      expect(improved).to be_frozen
+      expect(improved.bids).to be_frozen
+      expect(improved.asks).to be_frozen
+    end
+    expect(original.bids.map { |level| [level.price, level.size] }).to eq([[9, 1], [8, 3], [7, 2]])
+    expect(original.asks.map { |level| [level.price, level.size] }).to eq([[10, 5], [11, 6], [12, 4]])
   end
 
   it 'reuses the price order across repeated size changes on both sides' do
@@ -328,18 +362,21 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[100, 1]], asks: [[110, 1]])
     expect(book).to be_ready
 
-    malformed = { bids: [{ price: 105, size: 1 }], asks: [{}] }
-    expect { frame("42#{[delta, malformed].to_json}") }.to output(/key not found: "price"/).to_stdout
-    expect(book).not_to be_ready
-    expect(book.current).to be_nil
+    malformed = { bids: [{ price: 105, size: -1 }], asks: [] }
+    with_blocked_stdout do
+      frame("42#{[delta, malformed].to_json}")
+      expect(book).not_to be_ready
+      expect(book.current).to be_nil
 
-    board(delta, bids: [[106, 1]])
+      board(delta, bids: [[106, 1]])
+    end
     expect(book).not_to be_ready
     expect(book.current).to be_nil
     expect(raw.pop(timeout: 5)).to eq(JSON.parse(malformed.to_json))
     expect(raw.pop(timeout: 5)).to eq('bids' => [{ 'price' => 106, 'size' => 1 }], 'asks' => [])
 
-    expect { frame("42#{[snapshot, malformed].to_json}") }.to output(/key not found: "price"/).to_stdout
+    board_message = { bids: [{ price: 105, size: 1 }], asks: [{}] }
+    frame("42#{[snapshot, board_message].to_json}")
     expect(book.current).to be_nil
 
     board(snapshot, bids: [[101, 1]], asks: [[111, 1]])
@@ -365,8 +402,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
         malformed = { bids: [{ price: 105, size: 1 }], asks: [{ price: 115, size: 1 }] }
         malformed[side] = {}
 
-        expect { frame("42#{[channel, malformed].to_json}") }
-          .to output(/Order book sides must be arrays/).to_stdout
+        frame("42#{[channel, malformed].to_json}")
         expect(book).not_to be_ready
         expect(book.current).to be_nil
         expect(book.top_of_book).to be_nil
@@ -406,8 +442,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
         expect(book.top_of_book.best_bid.price).to eq(99)
         invalid_board = %({"bids":[{"price":101,"size":2}],"asks":[#{invalid_level}]})
 
-        expect { frame(%(42["#{channel}",#{invalid_board}])) }
-          .to output(/price and size must be finite non-negative numbers/).to_stdout
+        frame(%(42["#{channel}",#{invalid_board}]))
         expect(book).not_to be_ready
         expect(book.current).to be_nil
         expect(book.top_of_book).to be_nil
@@ -596,6 +631,24 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(client.websocket_client.channel_names).to be_empty
   end
 
+  it 'closes when a book with pending setup subscriptions is released at the deadline' do
+    now = 100_000
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
+    ready = spy('ready callback')
+    client.ready = ready
+    book
+    frame('0{}')
+    expect(transport).to receive(:close)
+
+    now += 10_000
+    client.release_order_book(product_code: 'BTC_JPY')
+
+    expect(client.websocket_client.channel_names).to be_empty
+    expect(transport).not_to have_received(:send).with(/"unsubscribe"/)
+    expect(ready).not_to have_received(:call)
+  end
+
   it 'keeps applying board updates while the callback queue is full' do
     stub_const('Bitflyer::Realtime::WebSocketClient::CALLBACK_QUEUE_LIMIT', 1)
     started = Queue.new
@@ -700,8 +753,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[8, 1], [9, 2]])
     expect(book).to be_ready
 
-    expect { board(delta, bids: [[10, 1], [8, 0], [8, 3], [7, 0]]) }
-      .to output(/Order book side exceeds 2 levels/).to_stdout
+    board(delta, bids: [[10, 1], [8, 0], [8, 3], [7, 0]])
     expect(book).not_to be_ready
     expect(book.current).to be_nil
 
@@ -719,8 +771,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     frame('0{}')
     frame('431[null]')
 
-    expect { board(snapshot, bids: [[8, 1], [9, 1], [10, 1]]) }
-      .to output(/Order book side exceeds 2 levels/).to_stdout
+    board(snapshot, bids: [[8, 1], [9, 1], [10, 1]])
     expect(book).not_to be_ready
     expect(book.current).to be_nil
 

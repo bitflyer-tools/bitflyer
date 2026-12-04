@@ -64,6 +64,7 @@ module Bitflyer
           value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)
         end
       end
+      private_constant :ParentOrderValidator
     end
   end
 end

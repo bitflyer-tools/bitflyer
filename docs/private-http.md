@@ -44,7 +44,7 @@ two-factor authentication is required. Passing `currency_code: nil` raises
 
 | Method | Keyword arguments | Result |
 | --- | --- | --- |
-| `child_orders` | `product_code: 'BTC_JPY'`, pagination, `child_order_state`, `parent_order_id`, `child_order_id`, `child_order_acceptance_id` | One page of child orders. |
+| `child_orders` | `product_code: 'BTC_JPY'`, pagination, `child_order_state`, `parent_order_id`, `child_order_id`, `child_order_acceptance_id` | One page of child orders. Either `before` or `after` excludes active orders, even with `child_order_state: 'ACTIVE'`. |
 | `parent_orders` | `product_code: 'BTC_JPY'`, pagination, `parent_order_state` | One page of parent orders. |
 | `parent_order` | Exactly one of `parent_order_id:` or `parent_order_acceptance_id:` | Details for one parent order. |
 | `executions` | `product_code: 'BTC_JPY'`, pagination, `child_order_id`, `child_order_acceptance_id` | One page of account executions. |
@@ -56,6 +56,13 @@ two-factor authentication is required. Passing `currency_code: nil` raises
 | `send_parent_order` | Required `parameters:`, optional `order_method`, `minute_to_expire`, and `time_in_force: 'GTC'` | Places a parent order. |
 | `cancel_parent_order` | `product_code: 'BTC_JPY'` and exactly one of `parent_order_id:` or `parent_order_acceptance_id:` | Requests cancellation of a parent order. |
 | `cancel_all_child_orders` | `product_code: 'BTC_JPY'` | Requests cancellation of all child orders for the product. |
+
+To fetch open child orders, omit both cursors and request the `ACTIVE` state.
+See the [bitFlyer List Orders API](https://lightning.bitflyer.com/docs?lang=en#list-orders).
+
+```ruby
+open_orders = client.child_orders(product_code: 'BTC_JPY', child_order_state: 'ACTIVE')
+```
 
 For `send_child_order`, pass `child_order_type` as a string. `LIMIT` orders require `price`.
 For `send_parent_order`, pass an array of condition hashes in `parameters`. The default `SIMPLE` method

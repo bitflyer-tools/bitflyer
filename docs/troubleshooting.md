@@ -17,10 +17,12 @@ requests work without credentials.
 
 ## Execution history stops sooner than expected
 
-`each_execution` makes up to 10 requests by default. Pass a larger
-`max_pages` to increase that limit. Use a non-negative integer, since
-`max_pages: 0` skips all requests. If the enumerator reaches an empty page
-or the cursor stops moving backward, raising the page limit has no effect.
+`each_execution` fetches up to 10 pages per traversal by default. Pass a larger
+`max_pages` to increase the page fetch limit. Each page fetch can make a second
+HTTP attempt if the GET is retried, so `max_pages: 1` allows one page fetch and
+up to two HTTP attempts. Use a non-negative integer. Set `max_pages: 0` to skip
+fetching. If the enumerator reaches an empty page or the cursor stops moving
+backward, raising the page limit has no effect.
 See [Stream execution history](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#stream-execution-history) for
 cursor examples and the public endpoint's history limit.
 

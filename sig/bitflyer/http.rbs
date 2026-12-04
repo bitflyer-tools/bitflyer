@@ -3,6 +3,7 @@ module Bitflyer
     BASE_URL: String
     MAX_RESPONSE_BODY_BYTES: Integer
     MAX_RESPONSE_HEADER_BYTES: Integer
+    MAX_RESPONSE_CHUNK_METADATA_BYTES: Integer
 
     class Response < Struct[untyped]
       attr_accessor body: untyped
@@ -22,6 +23,10 @@ module Bitflyer
     end
 
     class ResponseHeadersTooLargeError < StandardError
+      def initialize: () -> void
+    end
+
+    class ResponseChunkMetadataTooLargeError < StandardError
       def initialize: () -> void
     end
 

@@ -38,7 +38,7 @@ module Bitflyer
 
       def subscription_failed=: (subscription_failed_callback? callback) -> subscription_failed_callback?
 
-      def subscribe: (String | Symbol channel_name) { (untyped message) -> void } -> void
+      def subscribe: (String | Symbol channel_name) ?{ (untyped message) -> void } -> void
 
       def order_book: (product_code: String) -> OrderBook::Handle
       def release_order_book: (product_code: String) -> void
