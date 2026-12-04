@@ -19,6 +19,10 @@ Requires Ruby 3.3 or later.
 gem install bitflyer
 ```
 
+This command installs the published gem (currently 2.1.0). Use the
+[v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md)
+for the matching API documentation.
+
 ## Quick start
 
 After installing the gem, run this command to print the public BTC/JPY order book snapshot. The public client works without API credentials.
@@ -44,10 +48,10 @@ See the [getting started guide](docs/getting-started.md) for a script that lists
 
 ## Features
 
-- Fetch markets, order book snapshots, tickers, executions, funding rates, and board state over public HTTP.
+- Fetch markets, order book snapshots, tickers, and executions over public HTTP.
 - Read balances and positions and place or cancel orders over authenticated HTTP.
-- Iterate through execution and balance history one page at a time.
-- Subscribe to live market data and authenticated order events, and track a live order book.
+- Subscribe to live market data and authenticated order events.
+- On `master`, fetch funding rates and board state, iterate through execution and balance history one page at a time, and track a live order book.
 
 The public HTTP client can list market product codes without API credentials.
 
@@ -75,7 +79,27 @@ private_client = Bitflyer.http_private_client(key, secret)
 
 See [Troubleshooting](docs/troubleshooting.md) for authentication and connection errors.
 
+## Run examples from source
+
+The examples marked **Requires master** use APIs added after v2.1.0. To run
+them, clone the repository and install its dependencies. Use the Ruby version
+in [.ruby-version](.ruby-version) and the Bundler version under `BUNDLED WITH`
+in [Gemfile.lock](Gemfile.lock).
+
+```sh
+git clone --branch master https://github.com/bitflyer-tools/bitflyer.git
+cd bitflyer
+bundle install
+```
+
+Save the example as `example.rb` in the checkout and run it from that directory
+with `bundle exec ruby -r bitflyer example.rb`. Bundler loads bitflyer from the
+checkout through its Gemfile.
+
 ## Usage
+
+This reference describes `master`. Examples marked **Requires master** follow
+the [source checkout instructions](#run-examples-from-source).
 
 See https://lightning.bitflyer.jp/docs for details.
 
@@ -169,6 +193,8 @@ String cutoffs are passed through as supplied. The default cutoff is five days b
 
 #### Crypto CFD funding rates
 
+**Requires master** for `funding_rate` and `funding_rate_history`.
+
 Use the public HTTP client to fetch the upcoming funding rate and its UTC settlement time,
 or to retrieve past rates in descending order by calculation time.
 Both methods raise `ArgumentError` before sending a request if `product_code` is `nil`.
@@ -196,6 +222,8 @@ returns them newest first.
 
 #### Crypto CFD margin change history
 
+**Requires master** for `collateral_history`.
+
 Use the private HTTP client to fetch one page of margin changes. The optional `count`
 sets the page size, and `before` and `after` set exclusive bounds on record IDs.
 
@@ -215,6 +243,8 @@ See the [margin change history API documentation](https://lightning.bitflyer.com
 
 #### Stream execution history
 
+**Requires master** for `each_execution`.
+
 `each_execution` on either HTTP client fetches pages on demand and yields one execution at a time
 in API response order. It uses the lowest execution ID on each page as the next exclusive `before`
 cursor. Pass a saved execution ID as `before` to resume from older records, and use `after` to set
@@ -231,6 +261,7 @@ saved_execution_id = Integer(ENV.fetch('BITFLYER_SAVED_EXECUTION_ID'), 10)
 history = public_client.each_execution(product_code: 'BTC_JPY', before: saved_execution_id, count: 50, max_pages: 5)
 history.lazy.take(75).each { |execution| p execution }
 
+private_client = Bitflyer.http_private_client('YOUR_API_KEY', 'YOUR_API_SECRET')
 private_client.each_execution(child_order_acceptance_id: 'YOUR_ORDER_ACCEPTANCE_ID') do |fill|
   p fill
 end
@@ -243,6 +274,8 @@ empty, when the cursor stops moving backward, or when the caller stops consuming
 enumerator. Request errors propagate to the caller.
 
 #### Stream account balance history
+
+**Requires master** for `each_balance_history`.
 
 Use `each_balance_history` on the private HTTP client to fetch pages on demand and yield one
 balance entry at a time in API response order. Each page's lowest ID becomes the next
@@ -273,6 +306,8 @@ You can set lambda to get realtime events.
 `{event_name}` and `{product_code}` are defined in [channels.rb](./lib/bitflyer/realtime/channels.rb).
 
 #### Live order book
+
+**Requires master** for `order_book`, `release_order_book`, and `shutdown`.
 
 Use `order_book` to track a product's snapshot and delta channels on the realtime client.
 Repeated calls for a tracked product return the same read-only handle. The subscriptions
@@ -413,6 +448,10 @@ client.executions_btc_jpy = ->(json){ p json }
 # ...
 ```
 
+#### Update a watchlist
+
+**Requires master** for `subscribe` and `unsubscribe`.
+
 To update a watchlist on the same connection, pass the full Socket.IO channel name
 as a positional argument to the realtime client's `subscribe` and `unsubscribe` methods.
 A second callback for the same channel replaces the
@@ -456,7 +495,10 @@ update_watchlist.call(%w[BTC_JPY ETH_JPY])
 update_watchlist.call(%w[ETH_JPY XRP_JPY])
 ```
 
-Connection monitoring:
+#### Monitor connection status
+
+**Requires master** for `subscription_failed`.
+
 ```ruby
 client = Bitflyer.realtime_client
 client.ready = -> { p "Client is ready to receive events" }

@@ -5,6 +5,9 @@ title: Troubleshooting
 
 # Troubleshooting
 
+This guide describes `master`. For the published gem (2.1.0), see the
+[v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md).
+
 ## An HTTP request raises `Bitflyer::HTTP::ResponseError`
 
 Read `error.status` for the HTTP status code and `error.body` for the raw

@@ -5,6 +5,20 @@ title: Realtime subscriptions
 
 # Realtime subscriptions
 
+**Requires master** for the subscription example and live order book. These
+sections use `subscribe`, `unsubscribe`, `subscription_failed`, `shutdown`,
+and `order_book`, which were added after 2.1.0. For callback examples that
+work with the published gem, see the
+[v2.1.0 realtime documentation](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md#realtime-api).
+
+Use the [source checkout instructions](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#run-examples-from-source),
+save the subscription example as `realtime_subscription.rb` in that checkout,
+and run it from the repository root:
+
+```sh
+bundle exec ruby realtime_subscription.rb
+```
+
 Use `Bitflyer.realtime_client` for public market data. For private order
 events, pass your API key and secret as positional arguments to
 `Bitflyer.realtime_client(key, secret)`. Private callbacks receive events

@@ -16,6 +16,8 @@ With Ruby 3.3 or later, install the gem from RubyGems:
 gem install bitflyer
 ```
 
+For the published gem (2.1.0), see the [v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md).
+
 If you already manage your application's dependencies with Bundler, run
 `bundle add bitflyer` instead. Run the script below with
 `bundle exec ruby market_snapshot.rb` in that application.
@@ -52,11 +54,9 @@ orders) and asks (sell orders). To fetch another market, pass one of the
 ruby market_snapshot.rb ETH_JPY
 ```
 
-See the [public HTTP API reference](public-http.md) for other public requests.
-See the [README usage examples](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#usage)
-for authenticated HTTP requests and the [realtime subscription reference](realtime.md)
-for live events. See [Troubleshooting](troubleshooting.md) if a request or
-subscription fails.
+The hosted guides for [public HTTP](public-http.md), [authenticated HTTP](private-http.md),
+[realtime subscriptions](realtime.md), and [troubleshooting](troubleshooting.md)
+describe the API on `master`.
 
 ## Use the interactive console from a checkout
 

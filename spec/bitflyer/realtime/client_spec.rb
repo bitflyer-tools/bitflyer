@@ -51,6 +51,20 @@ describe Bitflyer::Realtime::Client do
     eval(example, binding, readme)
   end
 
+  it 'subscribes, unsubscribes, and shuts down in the realtime guide example' do
+    guide = File.expand_path('../../../docs/realtime.md', __dir__)
+    example = File.read(guide)[/^```ruby\n(.*?)^```$/m, 1]
+    expect(example).not_to be_nil
+
+    allow($stdin).to receive(:gets).and_return("\n")
+    expect(websocket_client).to receive(:subscription_failed=).with(an_instance_of(Proc)).ordered
+    expect(websocket_client).to receive(:subscribe).with(channel_name: :lightning_ticker_BTC_JPY).ordered
+    expect(websocket_client).to receive(:unsubscribe).with(channel_name: :lightning_ticker_BTC_JPY).ordered
+    expect(websocket_client).to receive(:shutdown).ordered
+
+    expect { eval(example, binding, guide) }.to output(/Press Enter/).to_stdout
+  end
+
   describe 'channel mapping' do
     {
       board_snapshot_btc_jpy: :lightning_board_snapshot_BTC_JPY,

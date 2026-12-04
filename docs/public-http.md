@@ -5,6 +5,9 @@ title: Public HTTP API
 
 # Public HTTP API
 
+This guide describes `master`. For the published gem (2.1.0), see the
+[v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md).
+
 Create a client with `Bitflyer.http_public_client` to make requests without
 API credentials. For a runnable example, see [Getting started](getting-started.md).
 
