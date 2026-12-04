@@ -46,8 +46,34 @@ module Bitflyer
     end
     private_constant :BoundedResponseLineReads
 
+    module ProxyConnectHeaderReads
+      def read_new(socket)
+        if Thread.current[:bitflyer_proxy_connect]
+          Thread.current[:bitflyer_proxy_connect] = nil
+          socket.extend(BoundedResponseLineReads)
+          socket.line_limit_error = ResponseHeadersTooLargeError
+          socket.line_bytes_remaining = MAX_RESPONSE_HEADER_BYTES
+        end
+
+        super
+      end
+    end
+    private_constant :ProxyConnectHeaderReads
+    Net::HTTPResponse.singleton_class.prepend(ProxyConnectHeaderReads)
+
     class Transport < Net::HTTP
       private
+
+      def connect
+        # The first response parser call during a proxied TLS connection reads CONNECT.
+        previous = true if Thread.current[:bitflyer_proxy_connect]
+        begin
+          Thread.current[:bitflyer_proxy_connect] = (use_ssl? && proxy?) || nil
+          super
+        ensure
+          Thread.current[:bitflyer_proxy_connect] = previous
+        end
+      end
 
       def begin_transport(request)
         super

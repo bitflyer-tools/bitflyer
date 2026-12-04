@@ -8,13 +8,14 @@ require 'zlib'
 
 describe 'HTTPS connection reuse' do
   let(:client) { Bitflyer.http_public_client }
+  let(:hostname) { 'localhost' }
   let(:listener) { TCPServer.new('127.0.0.1', 0) }
   let(:context) { ssl_context }
   let(:server) { OpenSSL::SSL::SSLServer.new(listener, context) }
   let(:cert_store) { OpenSSL::X509::Store.new.tap { |store| store.add_cert(context.cert) } }
 
   before do
-    stub_const('Bitflyer::HTTP::BASE_URL', "https://localhost:#{listener.addr[1]}")
+    stub_const('Bitflyer::HTTP::BASE_URL', "https://#{hostname}:#{listener.addr[1]}")
     allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_wrap_original do |start, *args, **options|
       start.call(*args, **options, cert_store: cert_store, open_timeout: 5, read_timeout: 5)
     end
@@ -162,6 +163,61 @@ describe 'HTTPS connection reuse' do
 
       expect { client.health }.to raise_error(Bitflyer::HTTP::RequestTimeoutError)
       expect(server_result).to eq(['GET /v1/gethealth HTTP/1.1'] * 2)
+    end
+  end
+
+  context 'with an HTTP proxy from the environment' do
+    let(:hostname) { 'origin.invalid' }
+    let(:limit) { 64 * 1024 }
+    let(:connect_status) { "HTTP/1.1 200 Connection Established\r\n" }
+
+    around do |example|
+      proxy_env = { 'http_proxy' => "http://127.0.0.1:#{listener.addr[1]}", 'no_proxy' => '', 'NO_PROXY' => '',
+                    'REQUEST_METHOD' => nil }
+      previous = ENV.to_h.slice(*proxy_env.keys)
+      ENV.update(proxy_env)
+      example.run
+    ensure
+      proxy_env.each_key { |key| ENV[key] = previous[key] }
+    end
+
+    {
+      'status line' => ->(limit, _) { 'HTTP/1.1 200 '.ljust(limit + 1, 'a') },
+      'aggregate headers' => ->(limit, status) { status + "X-Padding: value\r\n" * (limit / 18 + 1) }
+    }.each do |kind, response_prefix|
+      it "closes the proxy socket before receiving the rest of the oversized CONNECT #{kind} or starting TLS" do
+        serve do
+          with_socket(listener) do |socket|
+            request = read_request(socket)
+            socket.write(response_prefix.call(limit, connect_status))
+            [request, read_after_connect_response(socket)]
+          end
+        end
+
+        expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
+        expect(server_result).to eq(["CONNECT #{hostname}:#{listener.addr[1]} HTTP/1.1", nil])
+      end
+    end
+
+    it 'establishes a tunnel at the CONNECT limit and applies an independent origin header limit' do
+      serve do
+        with_socket(listener) do |socket|
+          read_request(socket)
+          socket.write(padded_headers(connect_status, limit))
+          tls = OpenSSL::SSL::SSLSocket.new(socket, context)
+          tls.accept
+          read_request(tls)
+          tls.write("#{padded_headers("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n", limit)}{}")
+          read_request(tls)
+          tls.write(padded_headers("HTTP/1.1 200 OK\r\n", limit + 1))
+        ensure
+          tls&.close
+        end
+      end
+
+      expect(client.ticker).to eq({})
+      expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
+      server_result
     end
   end
 
@@ -342,7 +398,7 @@ describe 'HTTPS connection reuse' do
     cert = OpenSSL::X509::Certificate.new
     cert.version = 2
     cert.serial = 1
-    cert.subject = cert.issuer = OpenSSL::X509::Name.parse('/CN=localhost')
+    cert.subject = cert.issuer = OpenSSL::X509::Name.parse("/CN=#{hostname}")
     cert.public_key = key.public_key
     cert.not_before = Time.now - 60
     cert.not_after = Time.now + 3600
@@ -378,8 +434,18 @@ describe 'HTTPS connection reuse' do
     Timeout.timeout(5) { @server_thread.value }
   end
 
-  def with_socket
-    socket = server.accept
+  def padded_headers(status, size)
+    "#{(status + 'X-Padding: ').ljust(size - 4, 'a')}\r\n\r\n"
+  end
+
+  def read_after_connect_response(socket)
+    socket.read(1)
+  rescue Errno::ECONNRESET
+    nil
+  end
+
+  def with_socket(acceptor = server)
+    socket = acceptor.accept
     yield socket
   ensure
     socket&.close

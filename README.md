@@ -108,6 +108,10 @@ informational responses and line endings. Exceeding this limit raises
 `Bitflyer::HTTP::ResponseHeadersTooLargeError` and closes the connection. The next request
 opens a new connection.
 
+When an HTTPS connection uses an HTTP proxy, the proxy's CONNECT response status line and
+headers have a separate 64 KiB limit. Exceeding it raises the same error and closes the
+proxy socket before the TLS handshake with the origin.
+
 Chunked responses have a separate 64 KiB (65,536 byte) limit shared by the chunk-size lines,
 extensions, and trailer section, including their line endings. Exceeding this limit raises
 `Bitflyer::HTTP::ResponseChunkMetadataTooLargeError` and closes the connection. The next
