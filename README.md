@@ -9,7 +9,7 @@
 ![](http://ruby-gem-downloads-badge.herokuapp.com/bitflyer?type=total)
 ![GitHub](https://img.shields.io/github/license/bitflyer-tools/bitflyer.svg)
 
-bitflyer is a wrapper interface of [Bitflyer lightning API](https://lightning.bitflyer.jp/docs)  
+bitflyer is a gem for Ruby developers who want to fetch market data and manage orders through the [bitFlyer Lightning API](https://lightning.bitflyer.jp/docs).
 
 ## Installation
 
