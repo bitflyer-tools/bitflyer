@@ -9,6 +9,14 @@ describe 'Pages workflow' do
   let(:steps) { build.fetch('steps') }
   let(:probe) { steps.find { |step| step['id'] == 'pages' } }
 
+  it 'pins every action to a full-length commit SHA' do
+    action_refs = workflow.fetch('jobs').values.flat_map { |job| job.fetch('steps') }
+                          .filter_map { |step| step['uses'] }
+
+    expect(action_refs).not_to be_empty
+    expect(action_refs).to all(match(/@[0-9a-f]{40}\z/))
+  end
+
   it 'builds documentation for pull requests before checking publishing settings on master' do
     expect(workflow.fetch('on').fetch('pull_request').fetch('paths')).to include('docs/**')
     jekyll = steps.find { |step| step['uses']&.start_with?('actions/jekyll-build-pages@') }
