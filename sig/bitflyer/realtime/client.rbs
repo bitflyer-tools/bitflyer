@@ -17,6 +17,9 @@ module Bitflyer
 
     type subscription_failed_callback = ^(Symbol channel, untyped error) -> void
 
+    class SubscriptionCapacityError < RuntimeError
+    end
+
     class Client
       extend Forwardable
 

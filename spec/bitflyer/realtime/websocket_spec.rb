@@ -1681,6 +1681,83 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(subscription_failed).not_to have_received(:call)
     end
 
+    it 'rejects excess runtime subscriptions while dispatch is stalled and sends admitted commands in order' do
+      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 3)
+      error = Bitflyer::Realtime::SubscriptionCapacityError
+      started = Queue.new
+      resume = Queue.new
+      frames = []
+      allow(transport).to receive(:send) do |frame|
+        frames << frame
+        if frames.one?
+          started << frame
+          resume.pop
+        end
+        true
+      end
+
+      dispatch = Thread.new { client.subscribe(:first) {} }
+      expect(started.pop(timeout: 5)).to eq('422["subscribe","first"]')
+      client.subscribe(:canceled) {}
+      expect { client.order_book(product_code: 'BTC_JPY') }.to raise_error(error)
+      client.subscribe(:second) {}
+
+      10.times do |index|
+        expect { client.subscribe("excess_#{index}") {} }.to raise_error(error)
+      end
+
+      expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
+      expect(registry.instance_variable_get(:@pending_subscriptions).size).to eq(3)
+      expect(registry.instance_variable_get(:@pending_subscription_ids).keys).to eq(%i[first canceled second])
+      expect(websocket.channel_names).to eq(%i[lightning_executions_BTC_JPY first canceled second])
+
+      client.unsubscribe(:lightning_executions_BTC_JPY)
+      expect { client.unsubscribe(:first) }.to raise_error(error)
+      expect(websocket.channel_names).to include(:first)
+      client.unsubscribe(:canceled)
+      client.subscribe(:last) {}
+
+      resume.close
+      expect(dispatch.join(5)).to eq(dispatch)
+      expect(frames).to eq([
+        '422["subscribe","first"]',
+        '424["subscribe","second"]',
+        '42["unsubscribe","lightning_executions_BTC_JPY"]',
+        '425["subscribe","last"]'
+      ])
+      expect { client.subscribe(:after_dispatch) {} }.to raise_error(error)
+      receive_frame('432[null]')
+      client.subscribe(:after_dispatch) {}
+      expect(frames.last).to eq('426["subscribe","after_dispatch"]')
+    ensure
+      resume&.close
+      dispatch&.join(5)
+    end
+
+    it 'reuses a canceled order book subscription slot for an unsubscribe when the queue is full' do
+      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+      delta = :lightning_board_BTC_JPY
+      snapshot = :lightning_board_snapshot_BTC_JPY
+      client.subscribe(delta) {}
+      receive_frame('432[null]')
+
+      writer.synchronize do
+        client.order_book(product_code: 'BTC_JPY')
+        client.unsubscribe(delta)
+        client.subscribe(:other) {}
+        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
+
+        client.release_order_book(product_code: 'BTC_JPY')
+        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
+        expect(websocket.channel_names).not_to include(delta, snapshot)
+      end
+
+      registry.flush
+      expect(transport).not_to have_received(:send).with('423["subscribe","lightning_board_snapshot_BTC_JPY"]')
+      expect(transport).to have_received(:send).with('424["subscribe","other"]').ordered
+      expect(transport).to have_received(:send).with('42["unsubscribe","lightning_board_BTC_JPY"]').once.ordered
+    end
+
     it 'leaves no queued commands after repeated subscribe and unsubscribe pairs while dispatch is stalled' do
       writer.synchronize do
         100.times do

@@ -468,6 +468,12 @@ while `ready` still follows acknowledgment of the public setup subscriptions.
 Call `subscribe` again to retry a failed channel on the same connection.
 An acknowledged or pending subscription is reused when its callback changes.
 
+On an active session, a subscription change that would grow the command queue or the pending
+subscription acknowledgments beyond 1,024 entries raises
+`Bitflyer::Realtime::SubscriptionCapacityError`. The client leaves the registration unchanged,
+so the caller can retry when space becomes available. Connection setup replays registrations
+already accepted by the client, including those made before connecting.
+
 The WebSocket client's `channel_names` and `channel_callbacks` return frozen snapshots
 of the registered channels and their user callbacks, respectively. Both clients
 accept `subscribe` without a block, which stores `nil` for the channel in

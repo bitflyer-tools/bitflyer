@@ -67,6 +67,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
   end
 
   it 'replays on the replacement while the old session writer is still blocked' do
+    stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
     replacement = instance_double(Bitflyer::Realtime::Transport)
     started = Queue.new
     resume = Queue.new
@@ -80,13 +81,16 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       end
     end
     old_writer = registry.lock.synchronize do
-      registry.setup(%i[first second], transport)
+      registry.queue_subscriptions(%i[first second], transport)
       registry.flush_in_background { |error| errors << error }
     end
     expect(started.pop(timeout: 5)).to eq([:subscribe, :first, 0])
 
     registry.lock.synchronize do
+      expect { registry.queue_subscription(:excess, transport) }
+        .to raise_error(Bitflyer::Realtime::SubscriptionCapacityError)
       registry.reset
+      expect(registry.instance_variable_get(:@pending_subscription_ids)).to be_empty
       registry.setup(%i[first second], replacement)
     end
     registry.flush
