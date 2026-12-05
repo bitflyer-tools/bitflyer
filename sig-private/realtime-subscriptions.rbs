@@ -3,6 +3,7 @@ module Bitflyer
     type subscription_command = [:subscribe, Symbol, Integer] | [:unsubscribe, Symbol, nil]
 
     class SubscriptionRegistry
+      COMMAND_LIMIT: Integer
       ACK_TIMEOUT_MS: Integer
       RUNTIME_TIMEOUT_ERROR: String
 
@@ -36,6 +37,8 @@ module Bitflyer
       def acknowledge: (Integer) { () -> [untyped]? } -> ([Symbol, untyped] | :expired)?
       def expire_runtime_subscriptions: () -> Array[Symbol]
       def queue_subscription: (Symbol, Transport?) -> void
+      def queue_subscriptions: (Array[Symbol], Transport?) -> void
+      def check_cancellation_capacity: (Array[Symbol]) -> void
       def cancel_subscription: (Symbol, Transport?, bool) -> void
       def flush_in_background: () { (StandardError) -> void } -> Thread
       def flush: (?Mutex) -> void
@@ -44,6 +47,10 @@ module Bitflyer
 
       private
 
+      def check_capacity: (Integer, Integer) -> void
+      def subscribed_or_pending?: (Symbol) -> bool
+      def enqueue_subscription: (Symbol, Transport?) -> void
+      def setup_deadline_reached?: () -> bool
       def take_subscription_command: (Mutex) -> [Transport?, subscription_command]?
       def begin_subscription_dispatch?: (Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
@@ -128,13 +135,15 @@ module Bitflyer
       def channels: () -> Array[Symbol]
       def include?: (Symbol) -> bool
       def invalidate: () -> void
-      def register: (String) -> [OrderBook::Handle, Symbol, Symbol]
+      def register: (String) { (Symbol, Symbol) -> void } -> OrderBook::Handle
+      def channels_for: (String) -> [Symbol, Symbol]?
       def release: (String) -> [Symbol, Symbol]?
       def route: (Symbol, Array[untyped]) { (Symbol) -> bool } -> void
 
       private
 
       def product_channels: (String) -> [Symbol, Symbol]
+      def validate_channels: (Symbol, Symbol) -> void
       def register_order_book: (Symbol, Symbol) -> OrderBook
     end
 

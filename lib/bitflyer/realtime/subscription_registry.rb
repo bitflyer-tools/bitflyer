@@ -2,10 +2,13 @@
 
 module Bitflyer
   module Realtime
+    class SubscriptionCapacityError < RuntimeError; end
+
     class SubscriptionRegistry # rubocop:disable Metrics/ClassLength
+      COMMAND_LIMIT = 1_024
       ACK_TIMEOUT_MS = 10_000
       RUNTIME_TIMEOUT_ERROR = 'Timed out waiting for subscription acknowledgment'
-      private_constant :ACK_TIMEOUT_MS
+      private_constant :COMMAND_LIMIT, :ACK_TIMEOUT_MS
 
       attr_reader :lock
 
@@ -59,7 +62,8 @@ module Bitflyer
       end
 
       def setup(channels, socket)
-        channels.each { |channel| queue_subscription(channel, socket) }
+        # Replay existing registrations even if their count exceeds the runtime limit.
+        channels.each { |channel| enqueue_subscription(channel, socket) unless subscribed_or_pending?(channel) }
         @setup_subscription_limit = @next_subscription_sequence
         @pending_setup_subscription_count = @pending_subscriptions.size
         @subscription_ack_deadline = monotonic_milliseconds + ACK_TIMEOUT_MS if setup_subscriptions_pending?
@@ -95,14 +99,24 @@ module Bitflyer
       end
 
       def queue_subscription(channel, socket)
-        return if @acknowledged_subscriptions.key?(channel)
-        return if @pending_subscription_ids.key?(channel)
+        queue_subscriptions([channel], socket)
+      end
 
-        id = @next_subscription_sequence
-        @next_subscription_sequence += 1
-        @pending_subscriptions[id] = [channel, :queued]
-        @pending_subscription_ids[channel] = id
-        @subscription_commands[id] = [socket, [:subscribe, channel, id]]
+      def queue_subscriptions(channels, socket)
+        additions = channels.uniq.reject { |channel| subscribed_or_pending?(channel) }
+        check_capacity(@subscription_commands.size, additions.size)
+        check_capacity(@pending_subscriptions.size, additions.size)
+        additions.each { |channel| enqueue_subscription(channel, socket) }
+      end
+
+      def check_cancellation_capacity(channels)
+        return if setup_deadline_reached?
+
+        additions = channels.count do |channel|
+          id = @pending_subscription_ids[channel]
+          !id || !@subscription_commands.key?(id)
+        end
+        check_capacity(@subscription_commands.size, additions)
       end
 
       def cancel_subscription(channel, socket, session_ready)
@@ -140,8 +154,7 @@ module Bitflyer
       end
 
       def expire_setup_subscriptions
-        deadline = @subscription_ack_deadline
-        return unless deadline && monotonic_milliseconds >= deadline && setup_subscriptions_pending?
+        return unless setup_deadline_reached?
 
         @subscription_ack_deadline = nil
         @subscription_rejected = true
@@ -156,6 +169,29 @@ module Bitflyer
       end
 
       private
+
+      def check_capacity(size, additions)
+        return if additions.zero? || size + additions <= COMMAND_LIMIT
+
+        raise SubscriptionCapacityError, "Pending subscription command limit reached (#{COMMAND_LIMIT})"
+      end
+
+      def subscribed_or_pending?(channel)
+        @acknowledged_subscriptions.key?(channel) || @pending_subscription_ids.key?(channel)
+      end
+
+      def enqueue_subscription(channel, socket)
+        id = @next_subscription_sequence
+        @next_subscription_sequence += 1
+        @pending_subscriptions[id] = [channel, :queued]
+        @pending_subscription_ids[channel] = id
+        @subscription_commands[id] = [socket, [:subscribe, channel, id]]
+      end
+
+      def setup_deadline_reached?
+        deadline = @subscription_ack_deadline
+        !!(deadline && monotonic_milliseconds >= deadline && setup_subscriptions_pending?)
+      end
 
       def take_subscription_command(writer)
         @lock.synchronize do

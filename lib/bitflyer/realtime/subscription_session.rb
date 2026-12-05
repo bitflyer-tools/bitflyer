@@ -35,8 +35,9 @@ module Bitflyer
       def subscribe(channel_name:, &block)
         @log.call("Subscribe #{channel_name}")
         rejected_socket = @registry.lock.synchronize do
+          rejected = queue_or_reject_subscription(channel_name) if @session_ready
           @registry.register(channel_name, block)
-          queue_or_reject_subscription(channel_name) if @session_ready
+          rejected
         end
         @registry.flush
         @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED) if rejected_socket
@@ -44,12 +45,9 @@ module Bitflyer
 
       def order_book(product_code:)
         handle = @registry.lock.synchronize do
-          handle, delta, snapshot = @feeds.register(product_code)
-          if @session_ready
-            @registry.queue_subscription(delta, @connection.transport)
-            @registry.queue_subscription(snapshot, @connection.transport)
+          @feeds.register(product_code) do |delta, snapshot|
+            @registry.queue_subscriptions([delta, snapshot], @connection.transport) if @session_ready
           end
-          handle
         end
         @registry.flush
         handle
@@ -57,21 +55,25 @@ module Bitflyer
 
       def unsubscribe(channel_name:)
         cancel_subscriptions do
-          return unless @registry.unregister?(channel_name)
+          return unless @registry.registered?(channel_name)
 
+          channels = [channel_name].reject { |channel| @feeds.include?(channel) || !subscription_allowed?(channel) }
+          @registry.check_cancellation_capacity(channels) if @session_ready
+          @registry.unregister?(channel_name)
           @dispatcher.discard_channel_callbacks(channel_name)
-          return if @feeds.include?(channel_name) || !subscription_allowed?(channel_name)
-
-          [channel_name]
+          channels
         end
       end
 
       def release_order_book(product_code:)
         cancel_subscriptions do
-          channels = @feeds.release(product_code)
+          channels = @feeds.channels_for(product_code)
           return unless channels
 
-          channels.reject { |channel| @registry.registered?(channel) }
+          canceled = channels.reject { |channel| @registry.registered?(channel) }
+          @registry.check_cancellation_capacity(canceled) if @session_ready
+          @feeds.release(product_code)
+          canceled
         end
       end
 
