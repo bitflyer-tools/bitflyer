@@ -15,6 +15,8 @@ module Bitflyer
       def include?(channel) = @feeds.key?(channel)
       def invalidate = @books.each_value(&:invalidate)
 
+      def invalidate_feed(channel) = @feeds[channel]&.last&.invalidate
+
       def register(product_code)
         delta, snapshot = product_channels(product_code)
         book = @books[product_code] ||= register_order_book(delta, snapshot)
@@ -58,8 +60,8 @@ module Bitflyer
         raise ArgumentError, "Order book channel already registered: #{conflict}" if conflict
 
         book = OrderBook.new
-        @feeds[delta_channel] = [book.method(:update), delta_channel]
-        @feeds[snapshot_channel] = [book.method(:replace), delta_channel]
+        @feeds[delta_channel] = [book.method(:update), delta_channel, book]
+        @feeds[snapshot_channel] = [book.method(:replace), delta_channel, book]
         book
       end
     end
