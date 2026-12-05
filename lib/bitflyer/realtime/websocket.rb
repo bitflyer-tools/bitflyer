@@ -58,6 +58,8 @@ module Bitflyer
 
       def debug_log(message)
         p message if @debug
+      rescue IOError, SystemCallError
+        nil
       end
 
       private

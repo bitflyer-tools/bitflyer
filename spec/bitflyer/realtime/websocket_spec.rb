@@ -353,7 +353,6 @@ describe Bitflyer::Realtime::WebSocketClient do
     allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
     allow(socket).to receive(:connect) { connect_socket }
-    allow($stdout).to receive(:puts)
   end
 
   after { @client&.shutdown }
@@ -556,18 +555,28 @@ describe Bitflyer::Realtime::WebSocketClient do
     expect(socket).to have_received(:connect).exactly(4).times
   end
 
-  it 'reaches session readiness after the network is down at startup' do
-    @attempts = [Errno::ENETDOWN.new, nil]
-    @reconnected = Queue.new
-    ready = Queue.new
+  [false, true].each do |debug|
+    it "reaches readiness after startup fails with a broken stdout pipe and debug=#{debug}" do
+      @attempts = [Errno::ENETDOWN.new, Errno::ECONNREFUSED.new, nil]
+      @reconnected = Queue.new
+      ready = Queue.new
+      original_stdout = $stdout
 
-    @client = Bitflyer.realtime_client
-    @client.ready = -> { ready << true }
+      IO.pipe do |reader, writer|
+        reader.close
+        writer.sync = true
+        $stdout = writer
+        @client = described_class.new(host: 'wss://example.test', key: nil, secret: nil, debug: debug)
+        @client.ready = -> { ready << true }
 
-    Timeout.timeout(5) { @reconnected.pop }
-    receive_message('0{}')
-    expect(ready.pop(timeout: 5)).to be(true)
-    expect(socket).to have_received(:connect).twice
+        expect(@reconnected.pop(timeout: 5)).to be(true)
+        receive_message('0{}')
+        expect(ready.pop(timeout: 5)).to be(true)
+        expect(socket).to have_received(:connect).exactly(3).times
+      ensure
+        $stdout = original_stdout
+      end
+    end
   end
 
   it 'keeps the monitor alive after a refused retry' do
