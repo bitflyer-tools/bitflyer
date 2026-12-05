@@ -29,7 +29,16 @@ describe 'Gem package' do
     Gem::Package.new(output)
   end
 
-  it 'packages the same library, signatures, and console from a source export' do
+  def expect_readme_screenshot(package, destination)
+    package.extract_files(destination)
+    readme = File.join(destination, 'README.md')
+    image_path = '.github/images/public-markets.png'
+
+    expect(File.read(readme)).to match(/!\[[^\]]*\]\(#{Regexp.escape(image_path)}\)/)
+    expect(File).to be_file(File.expand_path(image_path, File.dirname(readme)))
+  end
+
+  it 'packages the same files and README screenshot from a checkout and a source export' do
     Dir.mktmpdir('bitflyer-package') do |directory|
       source = File.join(directory, 'source')
       export_source(source)
@@ -41,6 +50,8 @@ describe 'Gem package' do
       expect(archive.spec.executables).to eq(['bitflyer-console'])
       expect(archive.contents.grep(%r{\A(?:test|spec|features)/})).to be_empty
       expect(archive.contents.sort).to eq(checkout.contents.sort)
+      expect_readme_screenshot(checkout, File.join(directory, 'checkout'))
+      expect_readme_screenshot(archive, File.join(directory, 'archive'))
     end
   end
 end
