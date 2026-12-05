@@ -85,7 +85,7 @@ module Bitflyer
       def refresh_best_levels: () -> void
       def merge_side: (Hash[Rational, Level] side, Array[untyped] levels, PriceIndex index) -> bool
       def best_level: (Hash[Rational, Level] side, PriceIndex index) -> Level?
-      def check_final_depth: (Hash[Rational, Level] side, Array[Rational] upserts, Array[Rational] removals) -> void
+      def prepare_side_update: (Hash[Rational, Level] side, PriceIndex index, Array[Rational] upserts, Array[Rational] removals) -> void
       def check_depth: (Integer depth) -> void
       def level_updates: (Array[untyped] levels) -> Hash[Rational, Level]
       def set_level: (Hash[Rational, Level] side, PriceIndex index, Rational key, Level level) -> Level?

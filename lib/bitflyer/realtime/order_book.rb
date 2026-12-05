@@ -9,7 +9,8 @@ module Bitflyer
       # oversized snapshot, cannot grow client memory without bound.
       MAX_LEVELS_PER_SIDE = 5_000
       MAX_LEVEL_INTEGER_BITS = 64
-      private_constant :MAX_LEVELS_PER_SIDE, :MAX_LEVEL_INTEGER_BITS
+      BULK_PRICE_CHANGE_THRESHOLD = 64
+      private_constant :MAX_LEVELS_PER_SIDE, :MAX_LEVEL_INTEGER_BITS, :BULK_PRICE_CHANGE_THRESHOLD
 
       class Level
         attr_reader :price, :size
@@ -182,7 +183,7 @@ module Bitflyer
       def merge_side(side, levels, index)
         updates = level_updates(levels)
         upserts, removals = updates.keys.partition { |key| updates.fetch(key).size.positive? }
-        check_final_depth(side, upserts, removals)
+        prepare_side_update(side, index, upserts, removals)
 
         removed = removals.reduce(false) { |changed, key| !remove_level(side, index, key).nil? || changed }
         upserts.reduce(removed) { |changed, key| !set_level(side, index, key, updates.fetch(key)).nil? || changed }
@@ -193,10 +194,11 @@ module Bitflyer
         key && side[key]
       end
 
-      def check_final_depth(side, upserts, removals)
+      def prepare_side_update(side, index, upserts, removals)
         added = upserts.count { |key| !side.key?(key) }
         removed = removals.count { |key| side.key?(key) }
         check_depth(side.size + added - removed)
+        index.invalidate_ordering if added + removed >= BULK_PRICE_CHANGE_THRESHOLD
       end
 
       def check_depth(depth)
