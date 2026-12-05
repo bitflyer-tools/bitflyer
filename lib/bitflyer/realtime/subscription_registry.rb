@@ -112,11 +112,12 @@ module Bitflyer
       def check_cancellation_capacity(channels)
         return if setup_deadline_reached?
 
-        additions = channels.count do |channel|
+        removals = channels.count do |channel|
           id = @pending_subscription_ids[channel]
-          !id || !@subscription_commands.key?(id)
+          id && @subscription_commands.key?(id)
         end
-        check_capacity(@subscription_commands.size, additions)
+        additions = channels.size - removals
+        check_capacity(@subscription_commands.size, additions - removals)
       end
 
       def cancel_subscription(channel, socket, session_ready)
@@ -170,8 +171,8 @@ module Bitflyer
 
       private
 
-      def check_capacity(size, additions)
-        return if additions.zero? || size + additions <= COMMAND_LIMIT
+      def check_capacity(size, growth)
+        return if growth <= 0 || size + growth <= COMMAND_LIMIT
 
         raise SubscriptionCapacityError, "Pending subscription command limit reached (#{COMMAND_LIMIT})"
       end

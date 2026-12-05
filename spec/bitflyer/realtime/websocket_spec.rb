@@ -1734,6 +1734,30 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       dispatch&.join(5)
     end
 
+    it 'reuses a canceled order book subscription slot for an unsubscribe when the queue is full' do
+      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+      delta = :lightning_board_BTC_JPY
+      snapshot = :lightning_board_snapshot_BTC_JPY
+      client.subscribe(delta) {}
+      receive_frame('432[null]')
+
+      writer.synchronize do
+        client.order_book(product_code: 'BTC_JPY')
+        client.unsubscribe(delta)
+        client.subscribe(:other) {}
+        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
+
+        client.release_order_book(product_code: 'BTC_JPY')
+        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
+        expect(websocket.channel_names).not_to include(delta, snapshot)
+      end
+
+      registry.flush
+      expect(transport).not_to have_received(:send).with('423["subscribe","lightning_board_snapshot_BTC_JPY"]')
+      expect(transport).to have_received(:send).with('424["subscribe","other"]').ordered
+      expect(transport).to have_received(:send).with('42["unsubscribe","lightning_board_BTC_JPY"]').once.ordered
+    end
+
     it 'leaves no queued commands after repeated subscribe and unsubscribe pairs while dispatch is stalled' do
       writer.synchronize do
         100.times do
