@@ -2290,6 +2290,18 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(events.pop(timeout: 5)).to eq('public')
   end
 
+  it 'delivers the next ticker event after receiving an event without a channel' do
+    events = Queue.new
+    client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| events << message }
+    receive_frame('0{}')
+    receive_frame('431[null]')
+
+    receive_frame('42[null,{"ltp":100}]')
+    receive_frame('42["lightning_ticker_BTC_JPY",{"ltp":101}]')
+
+    expect(events.pop(timeout: 5)).to eq('ltp' => 101)
+  end
+
   it 'sets heartbeat intervals and signals readiness on handshake' do
     receive_frame('0{"pingInterval":10000,"pingTimeout":5000}')
 
