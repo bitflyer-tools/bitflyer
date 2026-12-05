@@ -10,13 +10,14 @@ the bitFlyer Lightning public HTTP API. These requests require no API key.
 
 ## Install the gem
 
-With Ruby 3.3 or later, install the gem from RubyGems:
+The published gem (2.1.0) requires Ruby 3.1 or later. Install it from RubyGems:
 
 ```sh
 gem install bitflyer
 ```
 
-For the published gem (2.1.0), see the [v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md).
+See the [v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md)
+for the matching API documentation.
 
 If you already manage your application's dependencies with Bundler, run
 `bundle add bitflyer` instead. Run the script below with
@@ -61,7 +62,8 @@ describe the API on `master`.
 ## Use the interactive console from a checkout
 
 The repository includes `bitflyer-console`, an IRB session with clients already
-set up. The RubyGems release 2.1.0 predates this executable. Use the Ruby and
+set up. The RubyGems release 2.1.0 predates this executable. A checkout of
+`master` requires Ruby 3.3 or later. Use the Ruby and
 Bundler versions in the [development setup guide](https://github.com/bitflyer-tools/bitflyer/blob/master/CONTRIBUTING.md#set-up-the-development-environment).
 From the root of a checkout, install the dependencies and start the console:
 

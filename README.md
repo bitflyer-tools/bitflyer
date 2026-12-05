@@ -13,14 +13,13 @@ bitflyer is a wrapper interface of [Bitflyer lightning API](https://lightning.bi
 
 ## Installation
 
-Requires Ruby 3.3 or later.
+The published gem (2.1.0) requires Ruby 3.1 or later.
 
 ```sh
 gem install bitflyer
 ```
 
-This command installs the published gem (currently 2.1.0). Use the
-[v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md)
+Use the [v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md)
 for the matching API documentation.
 
 ## Quick start
@@ -81,8 +80,9 @@ See [Troubleshooting](docs/troubleshooting.md) for authentication and connection
 
 ## Run examples from source
 
-The examples marked **Requires master** use APIs added after v2.1.0. To run
-them, clone the repository and install its dependencies. Use the Ruby version
+The examples marked **Requires master** use APIs added after v2.1.0.
+A checkout of `master` requires Ruby 3.3 or later. To run these examples,
+clone the repository and install its dependencies. Use the Ruby version
 in [.ruby-version](.ruby-version) and the Bundler version under `BUNDLED WITH`
 in [Gemfile.lock](Gemfile.lock).
 
