@@ -350,9 +350,11 @@ both exist, and `nil` otherwise.
 `book.current` returns an immutable full-depth view with frozen `bids` (highest price first)
 and `asks` (lowest price first), along with the same best-level and spread accessors.
 Both methods return `nil` before the first snapshot, after shutdown, and while waiting
-for a fresh snapshot after a disconnect or a delta that fails to apply. The book ignores
-deltas while waiting for a fresh snapshot. Raw board callbacks still receive decoded messages
-in arrival order when a book update fails. Views already read stay unchanged as new messages arrive.
+for a fresh snapshot after a disconnect, a rejected or timed-out feed subscription,
+or a delta that fails to apply. Call `order_book` again to retry a failed feed subscription
+on the same handle. The book ignores deltas while waiting for a fresh snapshot. Raw board
+callbacks still receive decoded messages in arrival order when a book update fails. Views
+already read stay unchanged as new messages arrive.
 
 Integer prices and sizes may use up to 64 bits (maximum `2**64 - 1`). A snapshot or delta
 with a larger integer or a non-finite or negative price or size invalidates the book until
