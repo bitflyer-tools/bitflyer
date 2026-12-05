@@ -15,6 +15,7 @@ Gem::Specification.new do |spec|
   spec.homepage      = 'https://github.com/bitflyer-tools/bitflyer'
   spec.license       = 'MIT'
   package_paths      = %w[
+    .github/images/public-markets.png
     lib/**/*.rb exe/bitflyer-console sig{,-private}/**/*.rbs docs/**/* *.md LICENSE.txt bitflyer.gemspec
   ]
   package_files = Dir.glob(package_paths, base: __dir__)
