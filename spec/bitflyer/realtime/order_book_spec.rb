@@ -209,6 +209,41 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(original.asks.map { |level| [level.price, level.size] }).to eq([[10, 5], [11, 6], [12, 4]])
   end
 
+  it 'defers sorting the affected side after a bulk price replacement' do
+    book
+    frame('0{}')
+    frame('431[null]')
+    original_prices = (1..100).map { |n| 100 + (2 * n) }
+    board(snapshot, bids: [[99, 1], [100, 2]], asks: original_prices.reverse.map { |price| [price, 1] })
+    original = book.current
+    bid_index, ask_index = price_indexes
+    expect(bid_index).not_to receive(:sort_prices)
+    expect(ask_index).not_to receive(:ordered_position)
+    allow(ask_index).to receive(:sort_prices).and_call_original
+
+    removed, retained = original_prices.partition { |price| price <= 200 }
+    added = removed.map { |price| price - 1 }
+    board(delta, asks: removed.map { |price| [price, 0] } + added.reverse.map { |price| [price, 2] })
+
+    top = book.top_of_book
+    expect(top.best_bid.price).to eq(100)
+    expect(top.best_ask.price).to eq(101)
+    expect(top.best_ask.size).to eq(2)
+    expect(ask_index).not_to have_received(:sort_prices)
+
+    updated = book.current
+    expect(updated.best_bid).to equal(top.best_bid)
+    expect(updated.best_ask).to equal(top.best_ask)
+    expect(updated.bids).to equal(original.bids)
+    expect(updated.asks.map(&:price)).to eq(added + retained)
+    expect(updated.asks).to be_frozen
+    expect(book.current).to equal(updated)
+    expect(ask_index).to have_received(:sort_prices).once
+    expect(original.asks.map { |level| [level.price, level.size] }).to eq(original_prices.map { |price| [price, 1] })
+    expect(original.best_ask.price).to eq(102)
+    expect(original.asks).to be_frozen
+  end
+
   it 'reuses the price order across repeated size changes on both sides' do
     book
     frame('0{}')

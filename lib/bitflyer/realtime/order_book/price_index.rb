@@ -23,6 +23,10 @@ module Bitflyer
           (@ordered_levels ||= sort_prices(side)).dup
         end
 
+        def invalidate_ordering
+          @ordered_levels = nil
+        end
+
         def update_level(key, level)
           @ordered_levels&.then { |levels| levels[ordered_position(levels, key)] = level }
         end

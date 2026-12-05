@@ -3,6 +3,7 @@ module Bitflyer
     class OrderBook
       MAX_LEVELS_PER_SIDE: Integer
       MAX_LEVEL_INTEGER_BITS: Integer
+      BULK_PRICE_CHANGE_THRESHOLD: Integer
     end
   end
 end

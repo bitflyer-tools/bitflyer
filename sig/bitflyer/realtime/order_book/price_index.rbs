@@ -10,6 +10,7 @@ module Bitflyer
         def initialize: (descending: bool, ?keys: Array[Rational]) -> void
         def best: () -> Rational?
         def ordered_levels: (Hash[Rational, Level] side) -> Array[Level]
+        def invalidate_ordering: () -> void
         def update_level: (Rational key, Level level) -> void
         def add: (Rational key, Level level) -> void
         def remove: (Rational key) -> void
