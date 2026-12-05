@@ -1,13 +1,27 @@
-require "bundler/gem_tasks"
-require "rspec/core/rake_task"
-require "rubygems/installer"
-require "tmpdir"
+# frozen_string_literal: true
+
+require 'bundler/gem_tasks'
+require 'rspec/core/rake_task'
+require 'rubygems/installer'
+require 'tmpdir'
 
 PUBLIC_SIGNATURE_LIBRARIES = %w[uri net-http forwardable openssl timeout].freeze
+PRIVATE_PRODUCT_CODE_TYPES = {
+  child_orders: ['String?'],
+  parent_orders: ['String?'],
+  executions: ['String?'],
+  each_execution: ['String?', 'String?'],
+  positions: ['String?'],
+  trading_commission: ['String?'],
+  send_child_order: ['String'],
+  cancel_child_order: %w[String String],
+  cancel_parent_order: %w[String String],
+  cancel_all_child_orders: ['String']
+}.freeze
 
 RSpec::Core::RakeTask.new(:spec)
 
-task :default => :spec
+task default: :spec
 
 desc 'Type check lib/ against the RBS signatures in sig/'
 task steep: :validate_public_signatures do
@@ -40,18 +54,7 @@ def validate_private_product_code_signatures(signatures)
                        .grep(RBS::AST::Members::MethodDefinition)
                        .to_h { |method| [method.name, method.overloads] }
 
-  {
-    child_orders: ['String?'],
-    parent_orders: ['String?'],
-    executions: ['String?'],
-    each_execution: ['String?', 'String?'],
-    positions: ['String?'],
-    trading_commission: ['String?'],
-    send_child_order: ['String'],
-    cancel_child_order: %w[String String],
-    cancel_parent_order: %w[String String],
-    cancel_all_child_orders: ['String']
-  }.each do |method, expected|
+  PRIVATE_PRODUCT_CODE_TYPES.each do |method, expected|
     types = methods.fetch(method).map do |overload|
       overload.method_type.type.optional_keywords.fetch(:product_code).type.to_s
     end
@@ -95,7 +98,9 @@ def validate_websocket_channel_snapshot_signatures(signatures)
     abort "Expected WebSocketClient##{reader} to return a read-only interface" unless type.is_a?(RBS::Types::Interface)
 
     methods = builder.build_interface(type.name).methods.keys
-    abort "Unexpected methods on WebSocketClient##{reader}: #{methods.sort.inspect}" unless methods.sort == expected.sort
+    unless methods.sort == expected.sort
+      abort "Unexpected methods on WebSocketClient##{reader}: #{methods.sort.inspect}"
+    end
   end
 end
 
@@ -113,7 +118,9 @@ def validate_order_book_side_signatures(signatures)
 
     methods = builder.build_interface(type.name).methods.keys
     expected = %i[each map [] fetch first last empty? length size]
-    abort "Unexpected methods on OrderBook::View##{reader}: #{methods.sort.inspect}" unless methods.sort == expected.sort
+    unless methods.sort == expected.sort
+      abort "Unexpected methods on OrderBook::View##{reader}: #{methods.sort.inspect}"
+    end
   end
 end
 
