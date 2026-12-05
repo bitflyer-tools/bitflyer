@@ -16,6 +16,7 @@ Gem::Specification.new do |spec|
   spec.license       = 'MIT'
   package_paths      = %w[
     lib/**/*.rb exe/bitflyer-console sig{,-private}/**/*.rbs docs/**/* *.md LICENSE.txt bitflyer.gemspec
+    .github/images/public-markets.png
   ]
   package_files = Dir.glob(package_paths, base: __dir__)
   spec.files         = package_files.select { |path| File.file?(File.join(__dir__, path)) }.sort
