@@ -50,6 +50,8 @@ module Bitflyer
 
       def acknowledged?(channel) = @acknowledged_subscriptions.key?(channel)
 
+      def pending?(channel) = @pending_subscription_ids.key?(channel)
+
       def token(channel)
         @subscription_tokens[channel] if @channel_callbacks[channel]
       end

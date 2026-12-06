@@ -853,6 +853,14 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
         client.subscribe(failed_channel) { |message| raw << message }
         callbacks = websocket.channel_callbacks
         frame("43#{acknowledged_id}[null]")
+        if feed == :snapshot
+          board(snapshot, bids: [[7, 1]])
+          expect(book).to be_ready
+          expect(book.current.best_bid.price).to eq(7)
+          expect(book.top_of_book.best_bid.price).to eq(7)
+          expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 7, 'size' => 1 }])
+        end
+
         if failure == :rejected
           frame("43#{failed_id}#{['subscription rejected'].to_json}")
         else
@@ -861,6 +869,15 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
           allow(Process).to receive(:clock_gettime).and_call_original
           allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(deadline)
           websocket.instance_variable_get(:@subscriptions).expire(transport)
+        end
+
+        expect(book).not_to be_ready
+        expect(book.current).to be_nil
+        expect(book.top_of_book).to be_nil
+        if feed == :snapshot
+          board(snapshot, bids: [[6, 1]])
+          expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 6, 'size' => 1 }])
+          expect(book).not_to be_ready
         end
 
         expect(client.order_book(product_code: 'BTC_JPY')).to equal(book)
@@ -872,6 +889,8 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
         expect(transport).to have_received(:send).with(/\A42\d+\["subscribe",/).exactly(3).times
 
         expect(book).not_to be_ready
+        expect(book.current).to be_nil
+        expect(book.top_of_book).to be_nil
         board(snapshot, bids: [[8, 1]])
         expect(book).to be_ready
         board(delta, bids: [[8, 2]])
