@@ -1,5 +1,10 @@
 module Bitflyer
   module MarketData
+    SIZE_PATTERN: Regexp
+
+    private def self.execution_size: (untyped) -> Rational
+    private def self.valid_size_decimal?: (String) -> bool
+
     class Bucket
       type order = [Time, Integer]
 

@@ -15,7 +15,7 @@ module Bitflyer
         time = Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
         start = time.to_i.div(interval) * interval
         price = execution.fetch('price')
-        size = Rational(execution.fetch('size').to_s)
+        size = execution_size(execution.fetch('size'))
         order = [time, execution.fetch('id')]
 
         bucket = buckets[start]
@@ -23,6 +23,37 @@ module Bitflyer
       end
       buckets.keys.sort.map { |start| buckets.fetch(start).candle(Time.at(start).utc) }
     end
+
+    SIZE_PATTERN = /\A[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?\z/i
+    private_constant :SIZE_PATTERN
+
+    def self.execution_size(value)
+      error = 'execution size must be a finite decimal within the supported precision and exponent limits'
+      case value
+      when Integer
+        raise ArgumentError, error if value.bit_length > Float::MAX_EXP
+      when String, Float
+        # Their decimal representations are bounded below.
+      else
+        raise ArgumentError, error
+      end
+
+      decimal = value.to_s
+      raise ArgumentError, error unless valid_size_decimal?(decimal)
+
+      Rational(decimal, exception: false) || raise(ArgumentError, error)
+    end
+    private_class_method :execution_size
+
+    def self.valid_size_decimal?(decimal)
+      return false unless decimal.bytesize <= 320 && decimal.ascii_only?
+
+      parts = SIZE_PATTERN.match(decimal)
+      return false unless parts && parts[1].to_s.count('0-9') <= 309 && parts[2].to_i.abs <= 324
+
+      Float(decimal, exception: false)&.finite? == true
+    end
+    private_class_method :valid_size_decimal?
 
     class Bucket
       def initialize(order, price, size)
@@ -46,7 +77,10 @@ module Bitflyer
       end
 
       def candle(start)
-        { start: start, open: @open, high: @high, low: @low, close: @close, volume: @volume.to_f }
+        volume = @volume.to_f
+        raise ArgumentError, 'candle volume must be finite' unless volume.finite?
+
+        { start: start, open: @open, high: @high, low: @low, close: @close, volume: volume }
       end
     end
     private_constant :Bucket

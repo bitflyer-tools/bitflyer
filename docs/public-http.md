@@ -60,6 +60,13 @@ the next. Timestamps without an offset are interpreted as UTC. Open and
 close follow execution timestamps, with lower execution IDs first when
 timestamps tie.
 
+Execution sizes accept integers, finite floats, and decimal strings with an
+optional sign and scientific exponent. Decimal representations may use up to
+320 bytes, 309 mantissa digits, and an exponent from -324 to 324. The helper
+adds sizes exactly in decimal arithmetic and converts each total to a Float.
+Out-of-range sizes and totals that convert to a nonfinite Float raise
+`ArgumentError`.
+
 Candles are returned from oldest to newest. Intervals with no supplied
 trades are omitted. Each candle summarizes only the records you supply.
 The first and last candles may be partial if the sample is limited by a
