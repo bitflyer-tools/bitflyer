@@ -12,6 +12,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
   let(:server) { WebSocket::Driver.server(output) }
   let(:events) { [] }
   let(:response) { Queue.new }
+  let(:open_observer) { ->(_event) { events << :open } }
+  let(:message_observer) { ->(message) { events << message.data } }
 
   before do
     allow(transport).to receive(:connect_tls).and_return(socket)
@@ -21,8 +23,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
       reply = drain_output
       response << reply unless reply.empty?
     end
-    transport.on(:open) { events << :open }
-    transport.on(:message) { |message| events << message.data }
+    transport.on(:open, &open_observer)
+    transport.on(:message, &message_observer)
     transport.on(:close) { |error| events << [:close, error] }
   end
 
@@ -130,13 +132,15 @@ RSpec.describe Bitflyer::Realtime::Transport do
       allow(socket).to receive(:readpartial).with(described_class::READ_SIZE) { incoming.pop || raise(EOFError) }
       allow(socket).to receive(:close) { incoming << nil }
       allow(JSON).to receive(:parse).and_call_original
+      server.on(:message) do |message|
+        enqueue_frame(0x81, '431[null]') if message.data.start_with?('421["subscribe",')
+      end
 
       @client = Bitflyer::Realtime::WebSocketClient.new(host: 'wss://example.test', key: nil, secret: nil)
       @client.disconnected = ->(error) { disconnects << error }
       @client.subscribe(channel_name: channel) { |snapshot| snapshots << snapshot }
       incoming << response.pop(timeout: 5)
       enqueue_frame(0x81, '0{}')
-      enqueue_frame(0x81, '431[null]')
     end
 
     after do
@@ -157,6 +161,40 @@ RSpec.describe Bitflyer::Realtime::Transport do
       snapshot = { 'mid_price' => 10_000, 'bids' => [], 'asks' => [] }
       enqueue_frame(0x81, "42#{JSON.generate([channel, snapshot])}")
       expect(snapshots.pop(timeout: 5)).to eq(snapshot)
+    end
+
+    context 'with a raising open observer' do
+      let(:open_observer) { ->(_event) { raise 'open observer failed' } }
+
+      it 'processes the setup frame and becomes ready' do
+        ready = Queue.new
+        @client.ready = -> { ready << true }
+
+        expect(ready.pop(timeout: 5)).to be true
+        expect_subscription_ready
+        expect(transport).to be_open
+      end
+    end
+
+    context 'with a raising message observer' do
+      let(:observed) { Queue.new }
+      let(:message_observer) do
+        lambda do |message|
+          next unless message.data.start_with?('42')
+
+          observed << message.data
+          raise 'message observer failed'
+        end
+      end
+
+      it 'delivers subsequent subscription messages on the same connection' do
+        2.times do
+          expect_subscription_ready
+          expect(observed.pop(timeout: 5)).to start_with('42')
+        end
+        expect(transport).to be_open
+        expect(disconnects).to be_empty
+      end
     end
 
     it 'bounds queued pongs and reconnects while an application write is blocked' do
