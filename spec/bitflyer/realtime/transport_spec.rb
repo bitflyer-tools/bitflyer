@@ -76,15 +76,75 @@ RSpec.describe Bitflyer::Realtime::Transport do
     expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
   end
 
-  it 'writes a pong for a WebSocket ping during normal reads' do
-    pongs = Queue.new
-    receive_chunks do |upgrade|
-      server.ping('probe') { pongs << :pong }
-      [upgrade, drain_output]
+  context 'with a live reader' do
+    let(:incoming) { Queue.new }
+    let(:messages) { Queue.new }
+    let(:disconnects) { Queue.new }
+
+    before do
+      allow(socket).to receive(:readpartial) { incoming.pop || raise(EOFError) }
+      allow(socket).to receive(:close) { incoming << nil }
+      transport.on(:message) { |message| messages << message.data }
+      transport.on(:close) { |error| disconnects << [error] }
+      transport.connect('wss://example.test')
+      incoming << response.pop(true)
     end
 
-    expect(pongs.pop(true)).to eq(:pong)
-    expect(socket).to have_received(:write).twice
+    after do
+      transport.close_for_shutdown
+      transport.thread.join(5)
+    end
+
+    it 'dispatches messages from the same and later reads while a pong write is blocked' do
+      pongs = Queue.new
+      write_started = Queue.new
+      release_write = Queue.new
+      allow(socket).to receive(:write) do |request|
+        write_started << Thread.current
+        release_write.pop
+        server.parse(request)
+      end
+      ticker = '42["lightning_ticker_BTC_JPY",{"ltp":10000}]'
+      server.ping('probe') { pongs << :pong }
+      incoming << drain_output + frame(ticker)
+
+      writer = write_started.pop(timeout: 2)
+      expect(writer).to be_a(Thread)
+      expect(messages.pop(timeout: 2)).to eq(ticker)
+      incoming << frame('later chunk')
+      expect(messages.pop(timeout: 2)).to eq('later chunk')
+      expect(writer).not_to equal(transport.thread)
+      release_write << true
+
+      expect(pongs.pop(timeout: 2)).to eq(:pong)
+      expect(socket).to have_received(:write).twice
+    ensure
+      release_write << true
+    end
+
+    it 'closes the connection when the automatic pong exceeds the configured write timeout' do
+      stub_const('Bitflyer::Realtime::Transport::WRITE_TIMEOUT', 0.05)
+      stalled = Queue.new
+      allow(socket).to receive(:write) { stalled.pop }
+      server.ping('probe')
+      incoming << drain_output
+
+      expect(disconnects.pop(timeout: 2)).to match([an_instance_of(Timeout::Error)])
+      expect(transport).to be_closed
+      expect(socket).to have_received(:close).once
+    ensure
+      stalled << true
+    end
+
+    it 'writes a queued pong before replying to a peer close' do
+      opcodes = Queue.new
+      allow(socket).to receive(:write) { |request| opcodes << (request.getbyte(0) & 0x0f) }
+      server.ping('probe')
+      incoming << drain_output + "\x88\x00".b
+
+      expect(disconnects.pop(timeout: 2)).to eq([nil])
+      expect([opcodes.pop(true), opcodes.pop(true)]).to eq([0x0a, 0x08])
+    end
   end
 
   it 'notifies the close observer when closing after EOF fails' do
