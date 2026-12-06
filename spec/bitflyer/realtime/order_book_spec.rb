@@ -244,29 +244,46 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(original.asks).to be_frozen
   end
 
-  it 'reuses the price order across repeated size changes on both sides' do
+  it 'reuses cached price keys without searching or sorting after bulk size changes' do
     book
     frame('0{}')
     frame('431[null]')
-    board(snapshot, bids: [[8, 1], [9, 2]], asks: [[12, 3], [10, 4]])
+    bid_prices = 100.downto(1).to_a
+    ask_prices = (101..200).to_a
+    board(snapshot, bids: bid_prices.reverse.map { |price| [price, 1] },
+                    asks: ask_prices.reverse.map { |price| [price, 1] })
     original = book.current
+    original_top = book.top_of_book
 
-    price_indexes.each { |index| expect(index).not_to receive(:sort_prices) }
-    [5, 6].each do |size|
-      board(delta, bids: [[8, size]], asks: [[12, size]])
+    price_indexes.each do |index|
+      expect(index).not_to receive(:ordered_position)
+      expect(index).not_to receive(:sort_prices)
+    end
+
+    [2, 3].each do |size|
+      bids = bid_prices.map { |price| [price, size] }
+      asks = ask_prices.map { |price| [price, size] }
+      board(delta, bids: bids.reverse, asks: asks.reverse)
+      top = book.top_of_book
+      expect(top.best_bid).to have_attributes(price: 100, size: size)
+      expect(top.best_ask).to have_attributes(price: 101, size: size)
+
       view = book.current
-
-      expect(view.bids.map { |level| [level.price, level.size] }).to eq([[9, 2], [8, size]])
-      expect(view.asks.map { |level| [level.price, level.size] }).to eq([[10, 4], [12, size]])
+      expect(view.bids.map { |level| [level.price, level.size] }).to eq(bids)
+      expect(view.asks.map { |level| [level.price, level.size] }).to eq(asks)
+      expect(view.best_bid).to equal(top.best_bid)
+      expect(view.best_ask).to equal(top.best_ask)
       expect(view).to be_frozen
       expect(view.bids).to be_frozen
       expect(view.asks).to be_frozen
-      expect(view.bids.last).to be_frozen
-      expect(view.asks.last).to be_frozen
+      expect(view.best_bid).to be_frozen
+      expect(view.best_ask).to be_frozen
     end
 
-    expect(original.bids.last.size).to eq(1)
-    expect(original.asks.last.size).to eq(3)
+    expect(original.bids.map { |level| [level.price, level.size] }).to eq(bid_prices.map { |price| [price, 1] })
+    expect(original.asks.map { |level| [level.price, level.size] }).to eq(ask_prices.map { |price| [price, 1] })
+    expect(original_top.best_bid.size).to eq(1)
+    expect(original_top.best_ask.size).to eq(1)
   end
 
   it 'clears both cached sides on snapshot replacement and invalidation' do

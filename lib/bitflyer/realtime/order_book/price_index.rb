@@ -4,13 +4,13 @@ module Bitflyer
   module Realtime
     class OrderBook
       # Tracks the best key with a binary heap. Once depth is requested, also maintains a
-      # sorted array of levels for subsequent depth views.
+      # sorted array of price keys for subsequent depth views.
       class PriceIndex
         def initialize(descending:, keys: [])
           @descending = descending
           @heap = keys.dup
           @positions = {}
-          @ordered_levels = nil
+          @ordered_keys = nil
           @heap.each_with_index { |key, index| @positions[key] = index }
           ((@heap.size / 2) - 1).downto(0) { |index| sift_down(index) }
         end
@@ -20,21 +20,18 @@ module Bitflyer
         end
 
         def ordered_levels(side)
-          (@ordered_levels ||= sort_prices(side)).dup
+          keys = (@ordered_keys ||= sort_prices)
+          side.fetch_values(*keys)
         end
 
         def invalidate_ordering
-          @ordered_levels = nil
+          @ordered_keys = nil
         end
 
-        def update_level(key, level)
-          @ordered_levels&.then { |levels| levels[ordered_position(levels, key)] = level }
-        end
-
-        def add(key, level)
+        def add(key)
           return if @positions.key?(key)
 
-          @ordered_levels&.then { |levels| levels.insert(ordered_position(levels, key), level) }
+          @ordered_keys&.then { |keys| keys.insert(ordered_position(keys, key), key) }
           @heap << key
           i = @heap.size - 1
           @positions[key] = i
@@ -45,7 +42,7 @@ module Bitflyer
           i = @positions.delete(key)
           return unless i
 
-          @ordered_levels&.then { |levels| levels.delete_at(ordered_position(levels, key)) }
+          @ordered_keys&.then { |keys| keys.delete_at(ordered_position(keys, key)) }
           moved = @heap.pop
           return unless moved
           return if i == @heap.size
@@ -58,14 +55,14 @@ module Bitflyer
 
         private
 
-        def sort_prices(side)
+        def sort_prices
           keys = @heap.sort
           keys.reverse! if @descending
-          side.fetch_values(*keys)
+          keys
         end
 
-        def ordered_position(levels, key)
-          levels.bsearch_index { |level| !before?(level.price.to_r, key) } || levels.length
+        def ordered_position(keys, key)
+          keys.bsearch_index { |price| !before?(price, key) } || keys.length
         end
 
         def before?(lhs, rhs)
