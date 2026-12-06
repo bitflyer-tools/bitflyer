@@ -1435,6 +1435,36 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     writer&.join(5)
   end
 
+  it 'closes the connection after a background setup write fails and replays the subscription on reconnect' do
+    disconnected = Queue.new
+    client = realtime_client
+    client.disconnected = ->(_error) { disconnected << true }
+    client.ticker_btc_jpy = ->(_message) {}
+    frame = '421["subscribe","lightning_ticker_BTC_JPY"]'
+    allow(transport).to receive(:thread).and_return(Thread.current)
+    allow(transport).to receive(:send).with(frame).and_raise(IOError, 'setup write failed')
+    allow(transport).to receive(:close) { handlers.fetch(:close).call(nil) }
+
+    receive_frame('0{}')
+
+    expect(disconnected.pop(timeout: 5)).to be(true)
+    expect(transport).to have_received(:close).once
+    expect(ready).not_to have_received(:call)
+
+    replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false)
+    replacement_handlers = {}
+    stub_transport(replacement, replacement_handlers)
+    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    allow(transport).to receive(:reconnectable?).and_return(true)
+    client.websocket_client.reconnect
+    receive_frame('0{}', replacement_handlers)
+
+    expect(replacement).to have_received(:send).with(frame).once
+    expect(ready).not_to have_received(:call)
+    receive_frame('431[null]', replacement_handlers)
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+  end
+
   it 'reports a private runtime subscription failure without sending a wire command' do
     client = realtime_client
     receive_frame('0{}')
