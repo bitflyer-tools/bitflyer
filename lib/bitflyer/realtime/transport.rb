@@ -31,6 +31,7 @@ module Bitflyer
         @driver_lock = Mutex.new
         @write_lock = Mutex.new
         @outbound_lock = Mutex.new
+        @outbound_ready = ConditionVariable.new
         @outbound_frames = []
         @outbound_bytes = 0
         @close_lock = Mutex.new
@@ -52,7 +53,10 @@ module Bitflyer
         setup_driver.start
         flush_writes
         # Publish the reader thread before it can parse a setup frame.
-        @driver_lock.synchronize { @thread = Thread.new { read_messages } }
+        @driver_lock.synchronize do
+          Thread.new { write_replies }
+          @thread = Thread.new { read_messages }
+        end
       ensure
         terminate(notify: false) unless @thread
       end
@@ -135,9 +139,24 @@ module Bitflyer
             @outbound_bytes -= queued.bytesize if queued
             queued
           end
-          # A parser that queues another frame must be able to start draining it.
-          @write_lock.unlock unless frame
           frame
+        end
+      end
+
+      def write_replies
+        while wait_for_outbound_frames
+          close_event = @outbound_lock.synchronize { @reply_close }
+          flush_writes
+          return dispatch_event(*close_event) if close_event
+        end
+      rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
+        terminate(e)
+      end
+
+      def wait_for_outbound_frames
+        @outbound_lock.synchronize do
+          @outbound_ready.wait(@outbound_lock) while @outbound_frames.empty? && !@reply_close && !closed?
+          !closed?
         end
       end
 
@@ -157,7 +176,8 @@ module Bitflyer
 
       def setup_driver
         @events = []
-        driver = WebSocket::Driver.client(self, max_length: MAX_MESSAGE_SIZE)
+        # The driver's buffer check counts the full read and up to 128 consumed bytes.
+        driver = WebSocket::Driver.client(self, max_length: MAX_MESSAGE_SIZE + READ_SIZE + 128)
         %i[open message error close].each do |event|
           driver.on(event) { |event_data| @events << [event, event_data] }
         end
@@ -186,18 +206,18 @@ module Bitflyer
         return unless socket
 
         read_handshake(socket)
-        parse(socket.readpartial(READ_SIZE)) until closed?
+        parse(socket.readpartial(READ_SIZE)) until closed? || @reply_close
       rescue EOFError
         nil
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
         failure = e
       ensure
-        terminate(failure)
+        terminate(failure) unless @reply_close
       end
 
       def read_handshake(socket)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HANDSHAKE_TIMEOUT
-        until closed? || open?
+        until closed? || open? || @reply_close
           remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
           raise Timeout::Error, 'WebSocket upgrade timed out' unless remaining.positive?
 
@@ -206,22 +226,34 @@ module Bitflyer
       end
 
       def parse(data)
-        pending_write = false
         events = @driver_lock.synchronize do
           @driver&.parse(data)
-          pending_write = @outbound_lock.synchronize { !@outbound_frames.empty? }
+          @outbound_lock.synchronize { @outbound_ready.signal unless @outbound_frames.empty? }
           @events.shift(@events.size)
         end
-        flush_writes(wait: false) if pending_write
         # Callbacks can send messages or shut down the client.
         events.each do |event, payload|
           break if closed?
+
+          return queue_reply_close(event, payload) if %i[error close].include?(event)
 
           dispatch_event(event, payload)
         end
       end
 
+      def queue_reply_close(event, payload)
+        # Let the writer send the driver's close frame before closing the socket.
+        @outbound_lock.synchronize do
+          @reply_close = [event, payload]
+          @outbound_ready.signal
+        end
+      end
+
       def dispatch_event(event, payload)
+        if event == :message && payload.data.bytesize > MAX_MESSAGE_SIZE
+          return terminate(WebSocket::Driver::ProtocolError.new('WebSocket message length too large'))
+        end
+
         case event
         when :error then terminate(payload)
         when :close then terminate
@@ -240,6 +272,7 @@ module Bitflyer
             @close_state = :closing
             @outbound_frames.clear
             @outbound_bytes = 0
+            @outbound_ready.signal
           end
           [@socket, close_socket(@socket)]
         end
@@ -259,7 +292,7 @@ module Bitflyer
         begin
           @observers[event]&.call(payload)
         rescue StandardError
-          raise unless event == :close
+          nil
         end
       end
 

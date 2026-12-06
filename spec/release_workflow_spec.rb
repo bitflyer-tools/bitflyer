@@ -3,6 +3,8 @@
 require 'yaml'
 require 'open3'
 require 'rbconfig'
+require 'tempfile'
+require 'tmpdir'
 require 'bitflyer/version'
 
 describe 'RubyGems release workflow' do
@@ -10,21 +12,25 @@ describe 'RubyGems release workflow' do
   let(:workflow) { YAML.safe_load_file(File.join(root, '.github/workflows/release.yaml')) }
   let(:job) { workflow.fetch('jobs').fetch('push') }
   let(:tag_check) { job.fetch('steps').find { |step| step['name'] == 'Check release tag' } }
+  let(:release_job) { workflow.fetch('jobs').fetch('github-release') }
 
   it 'runs only for version tag pushes' do
     expect(workflow.fetch('on')).to eq('push' => { 'tags' => ['v*'] })
   end
 
-  it 'accepts the tag for the gem version' do
-    _, status = check_tag("v#{Bitflyer::VERSION}")
+  it 'exports the validated tag for the gem version' do
+    tag = "v#{Bitflyer::VERSION}"
+    _, status, outputs = check_tag(tag)
     expect(status).to be_success
+    expect(outputs).to eq("tag=#{tag}\n")
   end
 
   it 'rejects a tag for a different gem version' do
     major, minor, patch = Bitflyer::VERSION.split('.').map(&:to_i)
-    output, status = check_tag("v#{major}.#{minor}.#{patch + 1}")
+    output, status, outputs = check_tag("v#{major}.#{minor}.#{patch + 1}")
     expect(status).not_to be_success
     expect(output).to include('must match the gem')
+    expect(outputs).to be_empty
   end
 
   it 'pins every action in the publishing job to a full commit SHA' do
@@ -40,7 +46,57 @@ describe 'RubyGems release workflow' do
     expect(checkout.fetch('with').fetch('persist-credentials')).to be(false)
   end
 
+  it 'gates release creation on successful gem publication and passes the validated tag' do
+    expect(release_job.fetch('needs')).to eq('push')
+    expect(release_job.keys).not_to include('if')
+    expect(job.fetch('steps').last.fetch('uses')).to start_with('rubygems/release-gem@')
+    expect(job.fetch('outputs').fetch('tag')).to eq("${{ steps.#{tag_check.fetch('id')}.outputs.tag }}")
+    expect(release_job.fetch('steps').first.fetch('env')).to eq(
+      'GH_REPO' => '${{ github.repository }}',
+      'GH_TOKEN' => '${{ github.token }}',
+      'RELEASE_TAG' => '${{ needs.push.outputs.tag }}'
+    )
+  end
+
+  it 'scopes permissions to each job' do
+    expect(job.fetch('permissions')).to eq('id-token' => 'write', 'contents' => 'read')
+    expect(release_job.fetch('permissions')).to eq('contents' => 'write')
+  end
+
+  it 'retries the release command for the published tag with no gem publication step' do
+    steps = release_job.fetch('steps')
+    expect(steps.size).to eq(1)
+    expect(steps.first.keys).to contain_exactly('name', 'env', 'run')
+
+    _, _, outputs = check_tag("v#{Bitflyer::VERSION}")
+    tag = outputs.delete_prefix('tag=').chomp
+    Dir.mktmpdir do |directory|
+      stub_gh(directory)
+      [1, 0].each do |exit_status|
+        env = { 'PATH' => "#{directory}:#{ENV.fetch('PATH')}", 'RELEASE_TAG' => tag,
+                'GH_EXIT_STATUS' => exit_status.to_s }
+        output, status = Open3.capture2e(env, 'bash', '-e', '-c', steps.first.fetch('run'))
+        expect(status.exitstatus).to eq(exit_status)
+        expect(output.lines(chomp: true)).to eq(['release', 'create', tag, '--verify-tag', '--generate-notes'])
+      end
+    end
+  end
+
+  def stub_gh(directory)
+    gh = File.join(directory, 'gh')
+    File.write(gh, <<~'SH')
+      #!/bin/sh
+      printf '%s\n' "$@"
+      exit "$GH_EXIT_STATUS"
+    SH
+    File.chmod(0o755, gh)
+  end
+
   def check_tag(tag)
-    Open3.capture2e({ 'RELEASE_TAG' => tag }, RbConfig.ruby, '-e', tag_check.fetch('run'), chdir: root)
+    Tempfile.create do |file|
+      env = { 'RELEASE_TAG' => tag, 'GITHUB_OUTPUT' => file.path }
+      output, status = Open3.capture2e(env, RbConfig.ruby, '-e', tag_check.fetch('run'), chdir: root)
+      [output, status, File.read(file.path)]
+    end
   end
 end

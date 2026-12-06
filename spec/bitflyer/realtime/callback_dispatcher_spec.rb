@@ -57,6 +57,34 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     end
   end
 
+  it 'delivers a pending disconnect when writing the callback diagnostic fails' do
+    finish_disconnect = Queue.new
+    failing_callback = lambda do |_error|
+      Thread.current.report_on_exception = false
+      started << true
+      finish_disconnect.pop
+      raise 'Sensitive callback details'
+    end
+    pending_error = RuntimeError.new('pending disconnect')
+    original_stderr = $stderr
+
+    IO.pipe do |reader, writer|
+      reader.close
+      writer.sync = true
+      $stderr = writer
+      lock.synchronize { dispatcher.dispatch_disconnected(nil, failing_callback) }
+      expect(started.pop(timeout: 5)).to be(true)
+      lock.synchronize { dispatcher.dispatch_disconnected(pending_error, ->(error) { received << error }) }
+      finish_disconnect << true
+
+      expect(received.pop(timeout: 5)).to equal(pending_error)
+    ensure
+      $stderr = original_stderr
+    end
+  ensure
+    finish_disconnect.close
+  end
+
   it 'accounts for market data and failures independently and shares their delivery order with ready' do
     stub_const("#{described_class}::CALLBACK_QUEUE_LIMIT", 1)
     stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 1)

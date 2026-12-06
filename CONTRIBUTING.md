@@ -31,7 +31,8 @@ bundle exec rake steep
 To check the GitHub Actions workflows locally, run `actionlint` from the
 repository root after [installing it](https://github.com/rhysd/actionlint/blob/main/docs/install.md).
 
-To apply formatting fixes to the gemspec, library, console executable, and development scripts, run:
+To apply formatting fixes to the gemspec, library, console executable,
+development scripts, and Ruby tooling files, run:
 
 ```sh
 bundle exec rubocop --autocorrect --only Layout
@@ -63,3 +64,6 @@ Update `Bitflyer::VERSION` in `lib/bitflyer/version.rb` and refresh
 passes, push an annotated `vMAJOR.MINOR.PATCH` tag on that commit. The release
 workflow checks that the tag matches the gem version, publishes to RubyGems.org,
 and creates a GitHub release with generated notes.
+
+If gem publication succeeds and the GitHub release job fails, select
+**Re-run failed jobs** in the workflow run to retry GitHub release creation.

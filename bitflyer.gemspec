@@ -16,6 +16,7 @@ Gem::Specification.new do |spec|
   spec.license       = 'MIT'
   package_paths      = %w[
     lib/**/*.rb exe/bitflyer-console sig{,-private}/**/*.rbs docs/**/* *.md LICENSE.txt bitflyer.gemspec
+    .github/images/public-markets.png
   ]
   package_files = Dir.glob(package_paths, base: __dir__)
   spec.files         = package_files.select { |path| File.file?(File.join(__dir__, path)) }.sort
@@ -26,7 +27,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency 'irb'
   # BoundedResponseLineReads uses Net::BufferedIO's buffer offset and size helper.
   spec.add_dependency 'net-protocol', '>= 0.2.0'
-  spec.add_dependency 'websocket-driver', '~> 0.9'
+  spec.add_dependency 'websocket-driver', '~> 0.9', '>= 0.9.2'
   spec.add_development_dependency 'bundler', '~> 4.0'
   spec.add_development_dependency 'pry'
   spec.add_development_dependency 'rake'

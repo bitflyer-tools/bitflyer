@@ -66,7 +66,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
     warnings = Queue.new
     later_disconnects = Queue.new
     [original, replacement].each do |transport|
-      allow(WebSocket::Driver).to receive(:client).with(transport, max_length: Bitflyer::Realtime::Transport::MAX_MESSAGE_SIZE).and_return(driver)
+      allow(WebSocket::Driver).to receive(:client).with(transport, max_length: kind_of(Integer)).and_return(driver)
       allow(transport).to receive(:read_messages)
     end
     allow(original).to receive(:connect_tls).and_return(socket)
@@ -122,7 +122,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked disconnect callback
         eof << true
         raise close_error if close_error
       end
-      allow(WebSocket::Driver).to receive(:client).with(original, max_length: Bitflyer::Realtime::Transport::MAX_MESSAGE_SIZE).and_return(driver)
+      allow(WebSocket::Driver).to receive(:client).with(original, max_length: kind_of(Integer)).and_return(driver)
       allow(original).to receive(:connect_tls).and_return(socket)
       allow(replacement).to receive_messages(connect: nil, closed?: false, send: true)
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(original, replacement)
@@ -353,7 +353,6 @@ describe Bitflyer::Realtime::WebSocketClient do
     allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
     allow(socket).to receive(:connect) { connect_socket }
-    allow($stdout).to receive(:puts)
   end
 
   after { @client&.shutdown }
@@ -556,18 +555,28 @@ describe Bitflyer::Realtime::WebSocketClient do
     expect(socket).to have_received(:connect).exactly(4).times
   end
 
-  it 'reaches session readiness after the network is down at startup' do
-    @attempts = [Errno::ENETDOWN.new, nil]
-    @reconnected = Queue.new
-    ready = Queue.new
+  [false, true].each do |debug|
+    it "reaches readiness after startup fails with a broken stdout pipe and debug=#{debug}" do
+      @attempts = [Errno::ENETDOWN.new, Errno::ECONNREFUSED.new, nil]
+      @reconnected = Queue.new
+      ready = Queue.new
+      original_stdout = $stdout
 
-    @client = Bitflyer.realtime_client
-    @client.ready = -> { ready << true }
+      IO.pipe do |reader, writer|
+        reader.close
+        writer.sync = true
+        $stdout = writer
+        @client = described_class.new(host: 'wss://example.test', key: nil, secret: nil, debug: debug)
+        @client.ready = -> { ready << true }
 
-    Timeout.timeout(5) { @reconnected.pop }
-    receive_message('0{}')
-    expect(ready.pop(timeout: 5)).to be(true)
-    expect(socket).to have_received(:connect).twice
+        expect(@reconnected.pop(timeout: 5)).to be(true)
+        receive_message('0{}')
+        expect(ready.pop(timeout: 5)).to be(true)
+        expect(socket).to have_received(:connect).exactly(3).times
+      ensure
+        $stdout = original_stdout
+      end
+    end
   end
 
   it 'keeps the monitor alive after a refused retry' do
@@ -1063,6 +1072,20 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(client.last_ping_at).to eq(1_000)
   end
 
+  { 'at' => 750, 'after' => 751 }.each do |timing, elapsed|
+    it "closes the connection when a pong arrives #{timing} the deadline before the next poll" do
+      @heartbeat_time += 1_500
+      client.__send__(:poll_transport)
+      @heartbeat_time += elapsed
+      @wall_time += 1
+      client.handle_message(payload: Struct.new(:data).new('3'), socket: socket)
+
+      client.__send__(:poll_transport)
+      expect(socket).to have_received(:close).once
+      expect(client.last_pong_at).to eq(1_000)
+    end
+  end
+
   it 'accepts a pong dispatched before the ping write returns' do
     allow(socket).to receive(:send).with('2') do
       client.receive_pong
@@ -1433,6 +1456,36 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   ensure
     resume&.close
     writer&.join(5)
+  end
+
+  it 'closes the connection after a background setup write fails and replays the subscription on reconnect' do
+    disconnected = Queue.new
+    client = realtime_client
+    client.disconnected = ->(_error) { disconnected << true }
+    client.ticker_btc_jpy = ->(_message) {}
+    frame = '421["subscribe","lightning_ticker_BTC_JPY"]'
+    allow(transport).to receive(:thread).and_return(Thread.current)
+    allow(transport).to receive(:send).with(frame).and_raise(IOError, 'setup write failed')
+    allow(transport).to receive(:close) { handlers.fetch(:close).call(nil) }
+
+    receive_frame('0{}')
+
+    expect(disconnected.pop(timeout: 5)).to be(true)
+    expect(transport).to have_received(:close).once
+    expect(ready).not_to have_received(:call)
+
+    replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false)
+    replacement_handlers = {}
+    stub_transport(replacement, replacement_handlers)
+    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    allow(transport).to receive(:reconnectable?).and_return(true)
+    client.websocket_client.reconnect
+    receive_frame('0{}', replacement_handlers)
+
+    expect(replacement).to have_received(:send).with(frame).once
+    expect(ready).not_to have_received(:call)
+    receive_frame('431[null]', replacement_handlers)
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
   end
 
   it 'reports a private runtime subscription failure without sending a wire command' do
@@ -2365,6 +2418,18 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     receive_frame('42["lightning_ticker_BTC_JPY","public"]')
 
     expect(events.pop(timeout: 5)).to eq('public')
+  end
+
+  it 'delivers the next ticker event after receiving an event without a channel' do
+    events = Queue.new
+    client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| events << message }
+    receive_frame('0{}')
+    receive_frame('431[null]')
+
+    receive_frame('42[null,{"ltp":100}]')
+    receive_frame('42["lightning_ticker_BTC_JPY",{"ltp":101}]')
+
+    expect(events.pop(timeout: 5)).to eq('ltp' => 101)
   end
 
   it 'sets heartbeat intervals and signals readiness on handshake' do

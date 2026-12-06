@@ -40,7 +40,7 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
   [transport](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/transport.rb) manages the TLS socket
   and uses `websocket-driver` for the WebSocket handshake and frames.
 - [Heartbeat](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/heartbeat.rb) tracks ping writes and
-  pong deadlines.
+  pong deadlines. A pong received at or after its deadline leaves the timeout pending so the monitor can close the transport.
 - [Subscription registry](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_registry.rb)
   tracks callbacks and acknowledgment deadlines. The
   [subscription session](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_session.rb)

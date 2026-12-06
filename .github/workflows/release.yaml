@@ -13,7 +13,9 @@ jobs:
       name: release
     permissions:
       id-token: write
-      contents: write
+      contents: read
+    outputs:
+      tag: ${{ steps.check-tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,6 +26,7 @@ jobs:
           bundler-cache: true
           ruby-version: .ruby-version
       - name: Check release tag
+        id: check-tag
         shell: ruby {0}
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -34,10 +37,20 @@ jobs:
           unless version.match?(/\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z/) && tag == "v#{version}"
             abort "Release tag #{tag.inspect} must match the gem's stable version (v#{version})"
           end
+          File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |output| output.puts("tag=#{tag}") }
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
+
+  github-release:
+    name: Create GitHub release
+    needs: push
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
       - name: Create GitHub release
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ needs.push.outputs.tag }}
         run: |
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes

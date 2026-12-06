@@ -12,6 +12,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
   let(:server) { WebSocket::Driver.server(output) }
   let(:events) { [] }
   let(:response) { Queue.new }
+  let(:open_observer) { ->(_event) { events << :open } }
+  let(:message_observer) { ->(message) { events << message.data } }
 
   before do
     allow(transport).to receive(:connect_tls).and_return(socket)
@@ -21,8 +23,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
       reply = drain_output
       response << reply unless reply.empty?
     end
-    transport.on(:open) { events << :open }
-    transport.on(:message) { |message| events << message.data }
+    transport.on(:open, &open_observer)
+    transport.on(:message, &message_observer)
     transport.on(:close) { |error| events << [:close, error] }
   end
 
@@ -76,15 +78,75 @@ RSpec.describe Bitflyer::Realtime::Transport do
     expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
   end
 
-  it 'writes a pong for a WebSocket ping during normal reads' do
-    pongs = Queue.new
-    receive_chunks do |upgrade|
-      server.ping('probe') { pongs << :pong }
-      [upgrade, drain_output]
+  context 'with a live reader' do
+    let(:incoming) { Queue.new }
+    let(:messages) { Queue.new }
+    let(:disconnects) { Queue.new }
+
+    before do
+      allow(socket).to receive(:readpartial) { incoming.pop || raise(EOFError) }
+      allow(socket).to receive(:close) { incoming << nil }
+      transport.on(:message) { |message| messages << message.data }
+      transport.on(:close) { |error| disconnects << [error] }
+      transport.connect('wss://example.test')
+      incoming << response.pop(true)
     end
 
-    expect(pongs.pop(true)).to eq(:pong)
-    expect(socket).to have_received(:write).twice
+    after do
+      transport.close_for_shutdown
+      transport.thread.join(5)
+    end
+
+    it 'dispatches messages from the same and later reads while a pong write is blocked' do
+      pongs = Queue.new
+      write_started = Queue.new
+      release_write = Queue.new
+      allow(socket).to receive(:write) do |request|
+        write_started << Thread.current
+        release_write.pop
+        server.parse(request)
+      end
+      ticker = '42["lightning_ticker_BTC_JPY",{"ltp":10000}]'
+      server.ping('probe') { pongs << :pong }
+      incoming << drain_output + frame(ticker)
+
+      writer = write_started.pop(timeout: 2)
+      expect(writer).to be_a(Thread)
+      expect(messages.pop(timeout: 2)).to eq(ticker)
+      incoming << frame('later chunk')
+      expect(messages.pop(timeout: 2)).to eq('later chunk')
+      expect(writer).not_to equal(transport.thread)
+      release_write << true
+
+      expect(pongs.pop(timeout: 2)).to eq(:pong)
+      expect(socket).to have_received(:write).twice
+    ensure
+      release_write << true
+    end
+
+    it 'closes the connection when the automatic pong exceeds the configured write timeout' do
+      stub_const('Bitflyer::Realtime::Transport::WRITE_TIMEOUT', 0.05)
+      stalled = Queue.new
+      allow(socket).to receive(:write) { stalled.pop }
+      server.ping('probe')
+      incoming << drain_output
+
+      expect(disconnects.pop(timeout: 2)).to match([an_instance_of(Timeout::Error)])
+      expect(transport).to be_closed
+      expect(socket).to have_received(:close).once
+    ensure
+      stalled << true
+    end
+
+    it 'writes a queued pong before replying to a peer close' do
+      opcodes = Queue.new
+      allow(socket).to receive(:write) { |request| opcodes << (request.getbyte(0) & 0x0f) }
+      server.ping('probe')
+      incoming << drain_output + "\x88\x00".b
+
+      expect(disconnects.pop(timeout: 2)).to eq([nil])
+      expect([opcodes.pop(true), opcodes.pop(true)]).to eq([0x0a, 0x08])
+    end
   end
 
   it 'notifies the close observer when closing after EOF fails' do
@@ -130,13 +192,15 @@ RSpec.describe Bitflyer::Realtime::Transport do
       allow(socket).to receive(:readpartial).with(described_class::READ_SIZE) { incoming.pop || raise(EOFError) }
       allow(socket).to receive(:close) { incoming << nil }
       allow(JSON).to receive(:parse).and_call_original
+      server.on(:message) do |message|
+        enqueue_frame(0x81, '431[null]') if message.data.start_with?('421["subscribe",')
+      end
 
       @client = Bitflyer::Realtime::WebSocketClient.new(host: 'wss://example.test', key: nil, secret: nil)
       @client.disconnected = ->(error) { disconnects << error }
       @client.subscribe(channel_name: channel) { |snapshot| snapshots << snapshot }
       incoming << response.pop(timeout: 5)
       enqueue_frame(0x81, '0{}')
-      enqueue_frame(0x81, '431[null]')
     end
 
     after do
@@ -144,10 +208,10 @@ RSpec.describe Bitflyer::Realtime::Transport do
       transport.thread&.join(5)
     end
 
-    def enqueue_frame(first_byte, payload)
+    def enqueue_frame(first_byte, payload, trailing: ''.b)
       length = payload.bytesize
       header = length <= 125 ? [first_byte, length].pack('CC') : [first_byte, 127, length].pack('CCQ>')
-      bytes = header + payload.b
+      bytes = header + payload.b + trailing
       (0...bytes.bytesize).step(described_class::READ_SIZE) do |offset|
         incoming << bytes.byteslice(offset, described_class::READ_SIZE)
       end
@@ -157,6 +221,40 @@ RSpec.describe Bitflyer::Realtime::Transport do
       snapshot = { 'mid_price' => 10_000, 'bids' => [], 'asks' => [] }
       enqueue_frame(0x81, "42#{JSON.generate([channel, snapshot])}")
       expect(snapshots.pop(timeout: 5)).to eq(snapshot)
+    end
+
+    context 'with a raising open observer' do
+      let(:open_observer) { ->(_event) { raise 'open observer failed' } }
+
+      it 'processes the setup frame and becomes ready' do
+        ready = Queue.new
+        @client.ready = -> { ready << true }
+
+        expect(ready.pop(timeout: 5)).to be true
+        expect_subscription_ready
+        expect(transport).to be_open
+      end
+    end
+
+    context 'with a raising message observer' do
+      let(:observed) { Queue.new }
+      let(:message_observer) do
+        lambda do |message|
+          next unless message.data.start_with?('42')
+
+          observed << message.data
+          raise 'message observer failed'
+        end
+      end
+
+      it 'delivers subsequent subscription messages on the same connection' do
+        2.times do
+          expect_subscription_ready
+          expect(observed.pop(timeout: 5)).to start_with('42')
+        end
+        expect(transport).to be_open
+        expect(disconnects).to be_empty
+      end
     end
 
     it 'bounds queued pongs and reconnects while an application write is blocked' do
@@ -212,7 +310,13 @@ RSpec.describe Bitflyer::Realtime::Transport do
       it "delivers a snapshot at the limit and reconnects after rejecting a #{kind} oversized message" do
         snapshot = { 'mid_price' => 10_000, 'bids' => [{ 'price' => 9900, 'size' => 0.5 }], 'asks' => [] }
         packet = "42#{JSON.generate([channel, snapshot])}".ljust(limit)
-        enqueue_frame(0x81, packet)
+        ping = "\x89\x00".b
+        if fragmented
+          enqueue_frame(0x01, packet.byteslice(0, limit / 2))
+          enqueue_frame(0x80, packet.byteslice(limit / 2, limit / 2), trailing: ping)
+        else
+          enqueue_frame(0x81, packet, trailing: ping)
+        end
         expect(snapshots.pop(timeout: 5)).to eq(snapshot)
 
         oversized = packet + ' '

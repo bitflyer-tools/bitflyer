@@ -15,6 +15,8 @@ module Bitflyer
       def include?(channel) = @feeds.key?(channel)
       def invalidate = @books.each_value(&:invalidate)
 
+      def invalidate_feed(channel) = @feeds[channel]&.last&.invalidate
+
       def register(product_code)
         delta, snapshot = product_channels(product_code)
         validate_channels(delta, snapshot) unless @books.key?(product_code)
@@ -65,8 +67,8 @@ module Bitflyer
 
       def register_order_book(delta_channel, snapshot_channel)
         book = OrderBook.new
-        @feeds[delta_channel] = [book.method(:update), delta_channel]
-        @feeds[snapshot_channel] = [book.method(:replace), delta_channel]
+        @feeds[delta_channel] = [book.method(:update), delta_channel, book]
+        @feeds[snapshot_channel] = [book.method(:replace), delta_channel, book]
         book
       end
     end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'bitflyer'
+require 'json'
 
 describe Bitflyer::MarketData do
   def execution(id, timestamp, price, size)
@@ -40,6 +41,36 @@ describe Bitflyer::MarketData do
 
   it 'returns no candles for an empty enumerable' do
     expect(described_class.ohlcv([], interval: 60)).to eq([])
+  end
+
+  it 'adds integer, float, and decimal string sizes exactly before converting the volume to a float' do
+    sizes = [0, 0.1, '0.20', '3e-1']
+    executions = sizes.each_with_index.map { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(0.6)
+  end
+
+  it 'rejects out-of-range JSON sizes before converting any of them to Rational' do
+    sizes = ['0e1000000', '1e-1000000', '2e308', "0.#{'1' * 309}", '1' * 321, 10**309]
+    expect(described_class).not_to receive(:Rational)
+
+    sizes.each do |size|
+      record = JSON.parse(JSON.generate(execution(1, '2026-12-03T00:00:00Z', 100, size)))
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution size/)
+    end
+  end
+
+  it 'rejects nondecimal and nonfinite sizes' do
+    [nil, true, [], {}, '1/2', Float::NAN, Float::INFINITY].each do |size|
+      record = execution(1, '2026-12-03T00:00:00Z', 100, size)
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution size/)
+    end
+  end
+
+  it 'raises when individually finite sizes sum to a nonfinite candle volume' do
+    record = execution(1, '2026-12-03T00:00:00Z', 100, '1e308')
+    expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eq(1e308)
+    expect { described_class.ohlcv([record, record], interval: 60) }.to raise_error(ArgumentError, /candle volume/)
   end
 
   it 'rejects intervals that are not positive integers' do

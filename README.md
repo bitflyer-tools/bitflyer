@@ -9,18 +9,17 @@
 ![](http://ruby-gem-downloads-badge.herokuapp.com/bitflyer?type=total)
 ![GitHub](https://img.shields.io/github/license/bitflyer-tools/bitflyer.svg)
 
-bitflyer is a wrapper interface of [Bitflyer lightning API](https://lightning.bitflyer.jp/docs)  
+bitflyer is a gem for Ruby developers who want to fetch market data and manage orders through the [bitFlyer Lightning API](https://lightning.bitflyer.jp/docs).
 
 ## Installation
 
-Requires Ruby 3.3 or later.
+The published gem (2.1.0) requires Ruby 3.1 or later.
 
 ```sh
 gem install bitflyer
 ```
 
-This command installs the published gem (currently 2.1.0). Use the
-[v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md)
+Use the [v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md)
 for the matching API documentation.
 
 ## Quick start
@@ -81,8 +80,9 @@ See [Troubleshooting](docs/troubleshooting.md) for authentication and connection
 
 ## Run examples from source
 
-The examples marked **Requires master** use APIs added after v2.1.0. To run
-them, clone the repository and install its dependencies. Use the Ruby version
+The examples marked **Requires master** use APIs added after v2.1.0.
+A checkout of `master` requires Ruby 3.3 or later. To run these examples,
+clone the repository and install its dependencies. Use the Ruby version
 in [.ruby-version](.ruby-version) and the Bundler version under `BUNDLED WITH`
 in [Gemfile.lock](Gemfile.lock).
 
@@ -318,9 +318,19 @@ Registering a different product whose snapshot or delta channel is already manag
 by an order book raises `ArgumentError`.
 
 Call `client.release_order_book(product_code: 'BTC_JPY')` when a product leaves the watchlist.
-The released handle becomes unavailable, and the client unsubscribes from each feed that
-has no raw callback. Releasing an untracked product has no effect. Calling `order_book`
-again returns a new handle that waits for a fresh snapshot.
+The released handle becomes unavailable, and the client removes the book's snapshot and
+delta feed registrations. Each feed stays subscribed if you explicitly registered it with
+`subscribe`, with or without a block. Releasing an untracked product has no effect.
+Calling `order_book` again returns a new handle that waits for a fresh snapshot.
+
+To stop receiving both feeds, release the book and call `unsubscribe` for each feed to
+remove any explicit registrations:
+
+```ruby
+client.release_order_book(product_code: 'BTC_JPY')
+client.unsubscribe(:lightning_board_snapshot_BTC_JPY)
+client.unsubscribe(:lightning_board_BTC_JPY)
+```
 
 ```ruby
 client = Bitflyer.realtime_client
@@ -350,9 +360,11 @@ both exist, and `nil` otherwise.
 `book.current` returns an immutable full-depth view with frozen `bids` (highest price first)
 and `asks` (lowest price first), along with the same best-level and spread accessors.
 Both methods return `nil` before the first snapshot, after shutdown, and while waiting
-for a fresh snapshot after a disconnect or a delta that fails to apply. The book ignores
-deltas while waiting for a fresh snapshot. Raw board callbacks still receive decoded messages
-in arrival order when a book update fails. Views already read stay unchanged as new messages arrive.
+for a fresh snapshot after a disconnect, a rejected or timed-out feed subscription,
+or a delta that fails to apply. Call `order_book` again to retry a failed feed subscription
+on the same handle. The book ignores deltas while waiting for a fresh snapshot. Raw board
+callbacks still receive decoded messages in arrival order when a book update fails. Views
+already read stay unchanged as new messages arrive.
 
 Integer prices and sizes may use up to 64 bits (maximum `2**64 - 1`). A snapshot or delta
 with a larger integer or a non-finite or negative price or size invalidates the book until
@@ -424,6 +436,7 @@ The realtime client's `websocket_client` reference and the WebSocket client's tr
 (`websocket_client`) are read-only. The realtime lifecycle manages connection replacement.
 Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
 client handles the event. Registering again for the same event replaces its observer.
+If an observer raises a `StandardError`, the transport ignores it and continues processing frames while connected.
 A close observer receives the error, or `nil` when the connection closes without an error.
 
 #### Examples
@@ -478,7 +491,8 @@ The WebSocket client's `channel_names` and `channel_callbacks` return frozen sna
 of the registered channels and their user callbacks, respectively. Both clients
 accept `subscribe` without a block, which stores `nil` for the channel in
 `channel_callbacks`. `channel_names` also includes channels managed by
-`order_book`. Use `subscribe` and `unsubscribe` to change user subscriptions.
+`order_book`. Use `subscribe` to add an explicit registration and `unsubscribe` to
+remove it. A feed still in use by an order book stays subscribed.
 When calling these methods directly on `WebSocketClient`, pass the channel as a
 `Symbol` with the `channel_name:` keyword.
 

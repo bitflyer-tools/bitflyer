@@ -96,7 +96,9 @@ module Bitflyer
         result = @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
-          @registry.acknowledge(id, &decode)
+          outcome = @registry.acknowledge(id, &decode)
+          @feeds.invalidate_feed(outcome.first) if outcome.is_a?(Array) && !outcome.last.nil?
+          outcome
         end
         return unless result
         return close_subscription_timeout(socket) unless result.is_a?(Array)
@@ -115,7 +117,7 @@ module Bitflyer
           else
             return unless socket.open?
 
-            @registry.expire_runtime_subscriptions
+            @registry.expire_runtime_subscriptions.each { |channel| @feeds.invalidate_feed(channel) }
           end
         end
         return close_subscription_timeout(socket) if expired.is_a?(Symbol)
@@ -211,7 +213,9 @@ module Bitflyer
         @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
-          @feeds.route(channel, messages) { |delta| @registry.acknowledged?(delta) }
+          @feeds.route(channel, messages) do |delta|
+            @registry.acknowledged?(delta) && (@registry.acknowledged?(channel) || @registry.pending?(channel))
+          end
           return unless callback_channel_ready?(channel)
 
           @registry.token(channel)

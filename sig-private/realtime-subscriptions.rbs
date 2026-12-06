@@ -31,6 +31,7 @@ module Bitflyer
       def register: (Symbol, message_callback?) -> void
       def unregister?: (Symbol) -> bool
       def acknowledged?: (Symbol) -> bool
+      def pending?: (Symbol) -> bool
       def token: (Symbol) -> Object?
       def callback: (Symbol, Object?) -> message_callback?
       def setup: (Array[Symbol], Transport?) -> void
@@ -129,12 +130,13 @@ module Bitflyer
     class OrderBookFeeds
       @books: Hash[String, OrderBook]
       @handles: Hash[String, OrderBook::Handle]
-      @feeds: Hash[Symbol, [Method, Symbol]]
+      @feeds: Hash[Symbol, [Method, Symbol, OrderBook]]
 
       def initialize: () -> void
       def channels: () -> Array[Symbol]
       def include?: (Symbol) -> bool
       def invalidate: () -> void
+      def invalidate_feed: (Symbol) -> void
       def register: (String) { (Symbol, Symbol) -> void } -> OrderBook::Handle
       def channels_for: (String) -> [Symbol, Symbol]?
       def release: (String) -> [Symbol, Symbol]?
@@ -211,6 +213,7 @@ module Bitflyer
       def deliver_disconnects: ([untyped, disconnected_callback]? notification) -> void
       def next_disconnect_notification: () -> [untyped, disconnected_callback]?
       def notify_disconnected: (untyped, disconnected_callback) -> void
+      def report_disconnect_callback_failure: () -> void
     end
   end
 end

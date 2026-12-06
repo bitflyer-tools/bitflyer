@@ -15,7 +15,19 @@ module Bitflyer
 end
 
 module Net
+  class Protocol
+    private def ssl_socket_connect: (OpenSSL::SSL::SSLSocket socket, Integer | Float | nil timeout) -> void
+  end
+
+  class HTTPResponse
+    def self.read_new: (BufferedIO socket) -> HTTPResponse
+  end
+
   class BufferedIO
+    def initialize: (TCPSocket | OpenSSL::SSL::SSLSocket io, read_timeout: Integer | Float, write_timeout: Integer | Float, continue_timeout: Integer | Float | nil, debug_output: untyped) -> void
+
+    def write: (String data) -> Integer
+
     def readuntil: (String terminator, ?bool? ignore_eof, ?limit: Integer?) -> String
 
     private
@@ -28,7 +40,18 @@ module Net
   end
 
   class HTTP
+    @debug_output: untyped
+    @last_communicated: Float?
+    @proxy_use_ssl: bool?
+    @ssl_session: OpenSSL::SSL::Session?
+
     private
+
+    def conn_address: () -> String
+
+    def debug: (String message) -> void
+
+    def on_connect: () -> void
 
     def connect: () -> void
 
@@ -56,12 +79,8 @@ module Bitflyer
       def bounded_line_length: (String terminator, Integer remaining) -> Integer
     end
 
-    interface _ResponseReader
-      def read_new: (untyped socket) -> Net::HTTPResponse
-    end
-
-    module ProxyConnectHeaderReads : _ResponseReader
-      def read_new: (untyped socket) -> Net::HTTPResponse
+    class BoundedBufferedIO < Net::BufferedIO
+      include BoundedResponseLineReads
     end
 
     class Transport < Net::HTTP
@@ -70,6 +89,22 @@ module Bitflyer
       private
 
       def connect: () -> void
+
+      def connect_via_proxy: () -> void
+
+      def open_proxy_socket: () -> TCPSocket
+
+      def negotiate_proxy_tunnel: (TCPSocket tcp) -> void
+
+      def connect_request: () -> String
+
+      def open_origin_tls: (TCPSocket tcp) -> OpenSSL::SSL::SSLSocket
+
+      def proxy_origin_ssl_context: () -> OpenSSL::SSL::SSLContext
+
+      def reusable_ssl_session: () -> OpenSSL::SSL::Session?
+
+      def buffered_socket: (TCPSocket | OpenSSL::SSL::SSLSocket stream) -> BoundedBufferedIO
 
       def begin_transport: (Net::HTTPRequest request) -> void
 

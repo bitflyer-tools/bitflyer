@@ -22,6 +22,14 @@ describe 'Bitflyer entry points' do
     RUBY
   end
 
+  it 'keeps the shared HTTP response parser unchanged when loading the HTTP client' do
+    check_import('net/http', <<~'RUBY')
+      original = Net::HTTPResponse.method(:read_new)
+      require 'bitflyer/http'
+      abort 'Changed Net::HTTPResponse.read_new' unless Net::HTTPResponse.method(:read_new) == original
+    RUBY
+  end
+
   it 'loads the realtime client without the HTTP client' do
     check_import('bitflyer/realtime', <<~'RUBY')
       abort 'Missing the realtime client' unless defined?(Bitflyer::Realtime::Client)
