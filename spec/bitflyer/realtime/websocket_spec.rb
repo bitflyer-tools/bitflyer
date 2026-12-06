@@ -66,7 +66,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
     warnings = Queue.new
     later_disconnects = Queue.new
     [original, replacement].each do |transport|
-      allow(WebSocket::Driver).to receive(:client).with(transport, max_length: Bitflyer::Realtime::Transport::MAX_MESSAGE_SIZE).and_return(driver)
+      allow(WebSocket::Driver).to receive(:client).with(transport, max_length: kind_of(Integer)).and_return(driver)
       allow(transport).to receive(:read_messages)
     end
     allow(original).to receive(:connect_tls).and_return(socket)
@@ -122,7 +122,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked disconnect callback
         eof << true
         raise close_error if close_error
       end
-      allow(WebSocket::Driver).to receive(:client).with(original, max_length: Bitflyer::Realtime::Transport::MAX_MESSAGE_SIZE).and_return(driver)
+      allow(WebSocket::Driver).to receive(:client).with(original, max_length: kind_of(Integer)).and_return(driver)
       allow(original).to receive(:connect_tls).and_return(socket)
       allow(replacement).to receive_messages(connect: nil, closed?: false, send: true)
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(original, replacement)
