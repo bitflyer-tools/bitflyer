@@ -60,6 +60,9 @@ module Bitflyer
         @connection.synchronize do
           return if @connection.inactive? || !socket || !@connection.transport.equal?(socket)
 
+          deadline = @pong_deadline
+          return if deadline && monotonic_milliseconds >= deadline
+
           ping = @ping_write
           ping.acknowledged = true if ping
           @pong_deadline = nil
