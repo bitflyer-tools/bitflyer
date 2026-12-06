@@ -7,7 +7,7 @@ target :lib do
   check 'lib'
   check 'spec/typecheck'
 
-  library 'forwardable', 'json', 'net-http', 'openssl', 'securerandom', 'socket', 'timeout', 'time', 'uri'
+  library 'forwardable', 'json', 'net-http', 'openssl', 'resolv', 'securerandom', 'socket', 'timeout', 'time', 'uri'
 
   configure_code_diagnostics(D::Ruby.strict)
 end

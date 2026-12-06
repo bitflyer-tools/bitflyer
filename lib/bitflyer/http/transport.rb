@@ -46,33 +46,109 @@ module Bitflyer
     end
     private_constant :BoundedResponseLineReads
 
-    module ProxyConnectHeaderReads
-      def read_new(socket)
-        if Thread.current[:bitflyer_proxy_connect]
-          Thread.current[:bitflyer_proxy_connect] = nil
-          socket.extend(BoundedResponseLineReads)
-          socket.line_limit_error = ResponseHeadersTooLargeError
-          socket.line_bytes_remaining = MAX_RESPONSE_HEADER_BYTES
-        end
-
-        super
-      end
+    class BoundedBufferedIO < Net::BufferedIO
+      include BoundedResponseLineReads
     end
-    private_constant :ProxyConnectHeaderReads
-    Net::HTTPResponse.singleton_class.prepend(ProxyConnectHeaderReads)
+    private_constant :BoundedBufferedIO
 
     class Transport < Net::HTTP
       private
 
       def connect
-        # The first response parser call during a proxied TLS connection reads CONNECT.
-        previous = true if Thread.current[:bitflyer_proxy_connect]
-        begin
-          Thread.current[:bitflyer_proxy_connect] = (use_ssl? && proxy?) || nil
-          super
-        ensure
-          Thread.current[:bitflyer_proxy_connect] = previous
+        return super unless use_ssl? && proxy?
+
+        connect_via_proxy
+      end
+
+      # Net::HTTP builds its CONNECT buffer inside connect without a socket hook.
+      def connect_via_proxy
+        tcp = open_proxy_socket
+        tcp.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
+        negotiate_proxy_tunnel(tcp)
+        tls = open_origin_tls(tcp)
+        @socket = buffered_socket(tls)
+        @last_communicated = nil
+        on_connect
+      rescue StandardError
+        (tls || tcp)&.close
+        raise
+      end
+
+      def open_proxy_socket
+        host = proxy_address
+        port = proxy_port
+        raise ArgumentError, 'Missing proxy address or port' unless host && port
+
+        debug "opening connection to #{host}:#{port}..."
+        Timeout.timeout(open_timeout, Net::OpenTimeout) { TCPSocket.new(host, port, local_host, local_port) }
+      rescue StandardError => e
+        raise e, "Failed to open TCP connection to #{proxy_address}:#{proxy_port} (#{e.message})"
+      end
+
+      def negotiate_proxy_tunnel(tcp)
+        stream = tcp
+        if @proxy_use_ssl
+          stream = OpenSSL::SSL::SSLSocket.new(tcp)
+          ssl_socket_connect(stream, open_timeout)
         end
+        socket = buffered_socket(stream)
+        socket.line_limit_error = ResponseHeadersTooLargeError
+        socket.line_bytes_remaining = MAX_RESPONSE_HEADER_BYTES
+        socket.write(connect_request)
+        Net::HTTPResponse.read_new(socket).value
+      end
+
+      def connect_request
+        request = "CONNECT #{conn_address}:#{port} HTTP/#{HTTPVersion}\r\nHost: #{address}:#{port}\r\n"
+        if proxy_user
+          credential = ["#{proxy_user}:#{proxy_pass}"].pack('m0')
+          request << "Proxy-Authorization: Basic #{credential}\r\n"
+        end
+        request << "\r\n"
+      end
+
+      def open_origin_tls(tcp)
+        context = proxy_origin_ssl_context
+        verify_hostname = context.verify_hostname
+        ip_address = Resolv::IPv4::Regex.match?(address) || Resolv::IPv6::Regex.match?(address)
+        context.verify_hostname = false if ip_address
+        tls = OpenSSL::SSL::SSLSocket.new(tcp, context)
+        tls.sync_close = true
+        tls.hostname = address unless ip_address
+        session = reusable_ssl_session
+        tls.session = session if session
+        ssl_socket_connect(tls, open_timeout)
+        tls.post_connection_check(address) if context.verify_mode != OpenSSL::SSL::VERIFY_NONE && verify_hostname
+        tls
+      end
+
+      def proxy_origin_ssl_context
+        context = OpenSSL::SSL::SSLContext.new
+        parameters = SSL_ATTRIBUTES.to_h { |attribute| [attribute, instance_variable_get("@#{attribute}")] }
+        context.set_params(parameters.compact)
+        unless context.session_cache_mode.nil?
+          context.session_cache_mode = OpenSSL::SSL::SSLContext::SESSION_CACHE_CLIENT |
+                                       OpenSSL::SSL::SSLContext::SESSION_CACHE_NO_INTERNAL_STORE
+        end
+        if context.respond_to?(:session_new_cb)
+          # OpenSSL passes the socket and session as an array to this callback.
+          context.session_new_cb = proc { |_, session| @ssl_session = session } # steep:ignore
+        end
+        context
+      end
+
+      def reusable_ssl_session
+        session = @ssl_session
+        return unless session && Process.clock_gettime(Process::CLOCK_REALTIME) < session.time.to_f + session.timeout
+
+        session
+      end
+
+      def buffered_socket(stream)
+        BoundedBufferedIO.new(
+          stream, read_timeout: read_timeout, write_timeout: write_timeout,
+                  continue_timeout: continue_timeout, debug_output: @debug_output
+        )
       end
 
       def begin_transport(request)
