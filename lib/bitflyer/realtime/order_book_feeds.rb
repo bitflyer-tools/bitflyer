@@ -19,9 +19,14 @@ module Bitflyer
 
       def register(product_code)
         delta, snapshot = product_channels(product_code)
+        validate_channels(delta, snapshot) unless @books.key?(product_code)
+        yield delta, snapshot
         book = @books[product_code] ||= register_order_book(delta, snapshot)
-        handle = @handles[product_code] ||= OrderBook::Handle.new(book)
-        [handle, delta, snapshot]
+        @handles[product_code] ||= OrderBook::Handle.new(book)
+      end
+
+      def channels_for(product_code)
+        product_channels(product_code) if @books.key?(product_code)
       end
 
       def release(product_code)
@@ -55,10 +60,12 @@ module Bitflyer
         [:"lightning_board_#{product_code}", :"lightning_board_snapshot_#{product_code}"]
       end
 
-      def register_order_book(delta_channel, snapshot_channel)
+      def validate_channels(delta_channel, snapshot_channel)
         conflict = [delta_channel, snapshot_channel].find { |channel| include?(channel) }
         raise ArgumentError, "Order book channel already registered: #{conflict}" if conflict
+      end
 
+      def register_order_book(delta_channel, snapshot_channel)
         book = OrderBook.new
         @feeds[delta_channel] = [book.method(:update), delta_channel, book]
         @feeds[snapshot_channel] = [book.method(:replace), delta_channel, book]
