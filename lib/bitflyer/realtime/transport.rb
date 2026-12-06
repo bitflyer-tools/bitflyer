@@ -264,7 +264,7 @@ module Bitflyer
         begin
           @observers[event]&.call(payload)
         rescue StandardError
-          raise unless event == :close
+          nil
         end
       end
 
