@@ -9,6 +9,8 @@ module Bitflyer
       @driver_lock: Mutex
       @write_lock: Mutex
       @outbound_lock: Mutex
+      @outbound_ready: Thread::ConditionVariable
+      @reply_close: [Symbol, untyped]?
       @outbound_frames: Array[String]
       @outbound_bytes: Integer
       @outbound_overflow: IOError?
@@ -25,6 +27,8 @@ module Bitflyer
       def on_lifecycle: (Symbol event) { (untyped, ?(^() -> void)?) -> void } -> void
       def flush_writes: (?wait: bool) ?{ () -> bool? } -> bool?
       def next_outbound_frame: () -> String?
+      def write_replies: () -> void
+      def wait_for_outbound_frames: () -> bool
       def write_frame: (String) -> void
 
       def setup_driver: () -> WebSocket::Driver
@@ -36,6 +40,7 @@ module Bitflyer
       def read_handshake: (OpenSSL::SSL::SSLSocket | TCPSocket) -> void
 
       def parse: (String) -> void
+      def queue_reply_close: (Symbol, untyped) -> void
 
       def dispatch_event: (Symbol, untyped) -> void
 
