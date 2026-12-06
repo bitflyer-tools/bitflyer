@@ -15,6 +15,19 @@ response from bitFlyer. For a failed private request, try the
 [public market walkthrough](getting-started.md) to check whether public
 requests work without credentials.
 
+## An HTTP request raises `Bitflyer::HTTP::RequestTimeoutError`
+
+Each request has a 30-second deadline. This includes time spent waiting for
+another request on the same client, opening the connection, reading the full
+response, and any GET retry. If concurrent requests are waiting on one client,
+use a separate client per worker so each has its own connection.
+
+If the deadline expires while a request is using the connection, the next
+request opens a new connection automatically. After a timed-out order
+submission, [check your orders](private-http.md#orders-and-trading) before
+submitting it again. bitFlyer may have received the request before the client
+timed out reading the response.
+
 ## Execution history stops sooner than expected
 
 `each_execution` fetches up to 10 pages per traversal by default. Pass a larger
