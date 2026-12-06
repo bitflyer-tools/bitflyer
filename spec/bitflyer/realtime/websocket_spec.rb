@@ -1063,6 +1063,20 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(client.last_ping_at).to eq(1_000)
   end
 
+  { 'at' => 750, 'after' => 751 }.each do |timing, elapsed|
+    it "closes the connection when a pong arrives #{timing} the deadline before the next poll" do
+      @heartbeat_time += 1_500
+      client.__send__(:poll_transport)
+      @heartbeat_time += elapsed
+      @wall_time += 1
+      client.handle_message(payload: Struct.new(:data).new('3'), socket: socket)
+
+      client.__send__(:poll_transport)
+      expect(socket).to have_received(:close).once
+      expect(client.last_pong_at).to eq(1_000)
+    end
+  end
+
   it 'accepts a pong dispatched before the ping write returns' do
     allow(socket).to receive(:send).with('2') do
       client.receive_pong
