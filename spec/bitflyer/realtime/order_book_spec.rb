@@ -634,6 +634,30 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current).to be_nil
   end
 
+  it 'keeps a blockless subscription after release until explicitly unsubscribed' do
+    client.subscribe(delta)
+    book
+    frame('0{}')
+    frame('431[null]')
+    frame('432[null]')
+    board(snapshot, bids: [[8, 1]])
+    expect(book).to be_ready
+
+    client.release_order_book(product_code: 'BTC_JPY')
+    expect(book).not_to be_ready
+    expect(client.websocket_client.channel_names).to eq([delta.to_sym])
+    expect(client.websocket_client.channel_callbacks).to eq(delta.to_sym => nil)
+    expect(transport).to have_received(:send).with('42["unsubscribe","lightning_board_snapshot_BTC_JPY"]').once
+    expect(transport).not_to have_received(:send).with('42["unsubscribe","lightning_board_BTC_JPY"]')
+
+    client.unsubscribe(snapshot)
+    client.unsubscribe(delta)
+    expect(client.websocket_client.channel_names).to be_empty
+    expect(client.websocket_client.channel_callbacks).to be_empty
+    expect(transport).to have_received(:send).with('42["unsubscribe","lightning_board_snapshot_BTC_JPY"]').once
+    expect(transport).to have_received(:send).with('42["unsubscribe","lightning_board_BTC_JPY"]').once
+  end
+
   it 'restores only the active order books on reconnect after watchlist churn' do
     frame('0{}')
     20.times do |index|

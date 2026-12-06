@@ -318,9 +318,19 @@ Registering a different product whose snapshot or delta channel is already manag
 by an order book raises `ArgumentError`.
 
 Call `client.release_order_book(product_code: 'BTC_JPY')` when a product leaves the watchlist.
-The released handle becomes unavailable, and the client unsubscribes from each feed that
-has no raw callback. Releasing an untracked product has no effect. Calling `order_book`
-again returns a new handle that waits for a fresh snapshot.
+The released handle becomes unavailable, and the client removes the book's snapshot and
+delta feed registrations. Each feed stays subscribed if you explicitly registered it with
+`subscribe`, with or without a block. Releasing an untracked product has no effect.
+Calling `order_book` again returns a new handle that waits for a fresh snapshot.
+
+To stop receiving both feeds, release the book and call `unsubscribe` for each feed to
+remove any explicit registrations:
+
+```ruby
+client.release_order_book(product_code: 'BTC_JPY')
+client.unsubscribe(:lightning_board_snapshot_BTC_JPY)
+client.unsubscribe(:lightning_board_BTC_JPY)
+```
 
 ```ruby
 client = Bitflyer.realtime_client
@@ -475,7 +485,8 @@ The WebSocket client's `channel_names` and `channel_callbacks` return frozen sna
 of the registered channels and their user callbacks, respectively. Both clients
 accept `subscribe` without a block, which stores `nil` for the channel in
 `channel_callbacks`. `channel_names` also includes channels managed by
-`order_book`. Use `subscribe` and `unsubscribe` to change user subscriptions.
+`order_book`. Use `subscribe` to add an explicit registration and `unsubscribe` to
+remove it. A feed still in use by an order book stays subscribed.
 When calling these methods directly on `WebSocketClient`, pass the channel as a
 `Symbol` with the `channel_name:` keyword.
 

@@ -84,7 +84,18 @@ acknowledgment at or after the deadline also triggers the timeout. Call
 read-only handle. Use `book.current` for full depth or `book.top_of_book` for
 the best bid, best ask, and spread. Both return `nil` while waiting for a
 usable snapshot. Call `release_order_book(product_code:)` to release the handle.
-Raw callbacks registered for either feed stay subscribed.
+Releasing the book removes its snapshot and delta feed registrations. Each feed
+stays subscribed if you explicitly registered it with `subscribe`, with or without
+a block.
+
+To stop receiving both feeds, release the book and call `unsubscribe` for each
+feed to remove any explicit registrations:
+
+```ruby
+client.release_order_book(product_code: 'BTC_JPY')
+client.unsubscribe(:lightning_board_snapshot_BTC_JPY)
+client.unsubscribe(:lightning_board_BTC_JPY)
+```
 
 See the README for [order book examples](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#live-order-book)
 and [connection status callbacks](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#connection-status-monitoring).
