@@ -1,5 +1,8 @@
 module WebSocket
   class Driver
+    class ProtocolError < StandardError
+    end
+
     def self.client: (Bitflyer::Realtime::Transport socket, ?max_length: Integer) -> Driver
 
     def state: () -> Symbol?

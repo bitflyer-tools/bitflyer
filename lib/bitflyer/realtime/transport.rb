@@ -157,7 +157,8 @@ module Bitflyer
 
       def setup_driver
         @events = []
-        driver = WebSocket::Driver.client(self, max_length: MAX_MESSAGE_SIZE)
+        # The driver's buffer check counts the full read and up to 128 consumed bytes.
+        driver = WebSocket::Driver.client(self, max_length: MAX_MESSAGE_SIZE + READ_SIZE + 128)
         %i[open message error close].each do |event|
           driver.on(event) { |event_data| @events << [event, event_data] }
         end
@@ -222,6 +223,10 @@ module Bitflyer
       end
 
       def dispatch_event(event, payload)
+        if event == :message && payload.data.bytesize > MAX_MESSAGE_SIZE
+          return terminate(WebSocket::Driver::ProtocolError.new('WebSocket message length too large'))
+        end
+
         case event
         when :error then terminate(payload)
         when :close then terminate

@@ -144,10 +144,10 @@ RSpec.describe Bitflyer::Realtime::Transport do
       transport.thread&.join(5)
     end
 
-    def enqueue_frame(first_byte, payload)
+    def enqueue_frame(first_byte, payload, trailing: ''.b)
       length = payload.bytesize
       header = length <= 125 ? [first_byte, length].pack('CC') : [first_byte, 127, length].pack('CCQ>')
-      bytes = header + payload.b
+      bytes = header + payload.b + trailing
       (0...bytes.bytesize).step(described_class::READ_SIZE) do |offset|
         incoming << bytes.byteslice(offset, described_class::READ_SIZE)
       end
@@ -212,7 +212,13 @@ RSpec.describe Bitflyer::Realtime::Transport do
       it "delivers a snapshot at the limit and reconnects after rejecting a #{kind} oversized message" do
         snapshot = { 'mid_price' => 10_000, 'bids' => [{ 'price' => 9900, 'size' => 0.5 }], 'asks' => [] }
         packet = "42#{JSON.generate([channel, snapshot])}".ljust(limit)
-        enqueue_frame(0x81, packet)
+        ping = "\x89\x00".b
+        if fragmented
+          enqueue_frame(0x01, packet.byteslice(0, limit / 2))
+          enqueue_frame(0x80, packet.byteslice(limit / 2, limit / 2), trailing: ping)
+        else
+          enqueue_frame(0x81, packet, trailing: ping)
+        end
         expect(snapshots.pop(timeout: 5)).to eq(snapshot)
 
         oversized = packet + ' '
