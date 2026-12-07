@@ -38,22 +38,23 @@ module Bitflyer
         raise ArgumentError, error
       end
 
-      decimal = value.to_s
-      raise ArgumentError, error unless valid_size_decimal?(decimal)
+      decimal = validated_size_decimal(value.to_s)
+      raise ArgumentError, error unless decimal
 
       Rational(decimal, exception: false) || raise(ArgumentError, error)
     end
     private_class_method :execution_size
 
-    def self.valid_size_decimal?(decimal)
-      return false unless decimal.bytesize <= 320 && decimal.ascii_only?
+    def self.validated_size_decimal(decimal)
+      return unless decimal.bytesize <= 320 && decimal.ascii_only?
 
       parts = SIZE_PATTERN.match(decimal)
-      return false unless parts && parts[1].to_s.count('0-9') <= 309 && parts[2].to_i.abs <= 324
+      return unless parts && parts[1].to_s.count('0-9') <= 309 && parts[2].to_i.abs <= 324
 
-      Float(decimal, exception: false)&.finite? == true
+      normalized = decimal.sub(/\.(?=e|\z)/i, '')
+      normalized if Float(normalized).finite?
     end
-    private_class_method :valid_size_decimal?
+    private_class_method :validated_size_decimal
 
     class Bucket
       def initialize(order, price, size)
