@@ -108,7 +108,7 @@ module Bitflyer
           return if !@connection.transport.equal?(socket) || @awaiting_authentication
           return unless @subscriptions.before_start { @awaiting_authentication = true }
         end
-        socket&.send SocketIOProtocol.encode_authentication(auth_params)
+        socket&.queue_text SocketIOProtocol.encode_authentication(auth_params)
       end
 
       def emit_message(json:, socket: @connection.transport)

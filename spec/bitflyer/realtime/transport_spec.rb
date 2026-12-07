@@ -185,6 +185,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
     let(:disconnects) { Queue.new }
     let(:channel) { :lightning_board_snapshot_BTC_JPY }
     let(:limit) { described_class::MAX_MESSAGE_SIZE }
+    let(:credentials) { { key: nil, secret: nil } }
+    let(:setup_packet) { '0{}' }
 
     before do
       allow(described_class).to receive(:new).and_return(transport, replacement)
@@ -196,11 +198,11 @@ RSpec.describe Bitflyer::Realtime::Transport do
         enqueue_frame(0x81, '431[null]') if message.data.start_with?('421["subscribe",')
       end
 
-      @client = Bitflyer::Realtime::WebSocketClient.new(host: 'wss://example.test', key: nil, secret: nil)
+      @client = Bitflyer::Realtime::WebSocketClient.new(host: 'wss://example.test', **credentials)
       @client.disconnected = ->(error) { disconnects << error }
       @client.subscribe(channel_name: channel) { |snapshot| snapshots << snapshot }
       incoming << response.pop(timeout: 5)
-      enqueue_frame(0x81, '0{}')
+      enqueue_frame(0x81, setup_packet) if setup_packet
     end
 
     after do
@@ -221,6 +223,52 @@ RSpec.describe Bitflyer::Realtime::Transport do
       snapshot = { 'mid_price' => 10_000, 'bids' => [], 'asks' => [] }
       enqueue_frame(0x81, "42#{JSON.generate([channel, snapshot])}")
       expect(snapshots.pop(timeout: 5)).to eq(snapshot)
+    end
+
+    context 'with credentials' do
+      let(:credentials) { { key: 'key', secret: 'secret' } }
+      let(:channel) { :child_order_events }
+      let(:setup_packet) { nil }
+      let(:pongs) { Queue.new }
+      let(:message_observer) { ->(message) { pongs << true if message.data == '3' } }
+
+      it 'handles a pong from the same read while the authentication write is blocked' do
+        write_started = Queue.new
+        release_write = Queue.new
+        packets = Queue.new
+        server.on(:message) { |message| packets << message.data }
+        allow(socket).to receive(:write) do |request|
+          unless release_write.closed?
+            write_started << Thread.current
+            release_write.pop
+          end
+          server.parse(request)
+        end
+
+        enqueue_frame(0x81, '0{}', trailing: frame('3'))
+        writer = write_started.pop(timeout: 2)
+        expect(writer).to be_a(Thread)
+        expect(writer).not_to equal(transport.thread)
+        expect(pongs.pop(timeout: 2)).to be(true)
+
+        release_write.close
+        expect(packets.pop(timeout: 2)).to start_with('420["auth",')
+        expect(packets).to be_empty
+        enqueue_frame(0x81, '430[null]')
+        expect(packets.pop(timeout: 2)).to eq('421["subscribe","child_order_events"]')
+      ensure
+        release_write.close
+      end
+
+      it 'closes the affected connection when writing authentication fails' do
+        error = Errno::EPIPE.new
+        allow(socket).to receive(:write).and_raise(error)
+        enqueue_frame(0x81, '0{}')
+
+        expect(disconnects.pop(timeout: 2)).to equal(error)
+        expect(transport).to be_closed
+        expect(socket).to have_received(:close).once
+      end
     end
 
     context 'with a raising open observer' do

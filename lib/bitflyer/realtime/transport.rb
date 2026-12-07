@@ -54,7 +54,7 @@ module Bitflyer
         flush_writes
         # Publish the reader thread before it can parse a setup frame.
         @driver_lock.synchronize do
-          Thread.new { write_replies }
+          Thread.new { write_outbound_frames }
           @thread = Thread.new { read_messages }
         end
       ensure
@@ -79,6 +79,15 @@ module Bitflyer
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
         terminate(e)
         false
+      end
+
+      def queue_text(data)
+        @driver_lock.synchronize do
+          @driver&.text(data) if open?
+          @outbound_lock.synchronize { @outbound_ready.signal unless @outbound_frames.empty? }
+        end
+      rescue IOError => e
+        terminate(e)
       end
 
       def close
@@ -143,7 +152,7 @@ module Bitflyer
         end
       end
 
-      def write_replies
+      def write_outbound_frames
         while wait_for_outbound_frames
           close_event = @outbound_lock.synchronize { @reply_close }
           flush_writes
