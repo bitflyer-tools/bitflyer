@@ -166,19 +166,29 @@ describe 'HTTPS connection reuse' do
     end
   end
 
-  context 'with an HTTP proxy from the environment' do
+  context 'with a proxy from the environment' do
     let(:hostname) { 'origin.invalid' }
+    let(:proxy_url) { "http://127.0.0.1:#{listener.addr[1]}" }
     let(:limit) { 64 * 1024 }
     let(:connect_status) { "HTTP/1.1 200 Connection Established\r\n" }
 
     around do |example|
-      proxy_env = { 'http_proxy' => "http://127.0.0.1:#{listener.addr[1]}", 'no_proxy' => '', 'NO_PROXY' => '',
+      proxy_env = { 'http_proxy' => proxy_url, 'no_proxy' => '', 'NO_PROXY' => '',
                     'REQUEST_METHOD' => nil }
       previous = ENV.to_h.slice(*proxy_env.keys)
       ENV.update(proxy_env)
       example.run
     ensure
       proxy_env.each_key { |key| ENV[key] = previous[key] }
+    end
+
+    context 'when the proxy URL uses HTTPS and includes credentials' do
+      let(:proxy_url) { "https://proxy-user:proxy-password@127.0.0.1:#{listener.addr[1]}" }
+
+      it 'rejects the proxy before a connection can carry CONNECT or credentials' do
+        expect { client.ticker }.to raise_error(ArgumentError, 'HTTPS proxies are not supported')
+        expect(IO.select([listener], nil, nil, 0)).to be_nil
+      end
     end
 
     {
