@@ -170,15 +170,43 @@ describe 'HTTPS connection reuse' do
     let(:hostname) { 'origin.invalid' }
     let(:limit) { 64 * 1024 }
     let(:connect_status) { "HTTP/1.1 200 Connection Established\r\n" }
+    let(:proxy_url) { "http://127.0.0.1:#{listener.addr[1]}" }
 
     around do |example|
-      proxy_env = { 'http_proxy' => "http://127.0.0.1:#{listener.addr[1]}", 'no_proxy' => '', 'NO_PROXY' => '',
-                    'REQUEST_METHOD' => nil }
+      proxy_env = { 'http_proxy' => proxy_url, 'no_proxy' => '', 'NO_PROXY' => '', 'REQUEST_METHOD' => nil }
       previous = ENV.to_h.slice(*proxy_env.keys)
       ENV.update(proxy_env)
       example.run
     ensure
       proxy_env.each_key { |key| ENV[key] = previous[key] }
+    end
+
+    context 'with credentials in the proxy URL' do
+      let(:proxy_url) { "http://proxy-user:p%40ss@127.0.0.1:#{listener.addr[1]}" }
+
+      it 'sends Basic credentials on CONNECT and omits them from the origin request' do
+        serve do
+          with_socket(listener) do |socket|
+            connect_request = socket.readline("\r\n\r\n")
+            socket.write("#{connect_status}\r\n")
+            tls = OpenSSL::SSL::SSLSocket.new(socket, context)
+            tls.accept
+            origin_request = tls.readline("\r\n\r\n")
+            tls.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+            [connect_request, origin_request]
+          ensure
+            tls&.close
+          end
+        end
+
+        expect(client.ticker).to eq({})
+        connect_request, origin_request = server_result
+        credential = ['proxy-user:p@ss'].pack('m0')
+        expect(connect_request).to start_with("CONNECT #{hostname}:#{listener.addr[1]} HTTP/1.1\r\n")
+        expect(connect_request.lines).to include("Proxy-Authorization: Basic #{credential}\r\n")
+        expect(origin_request).to start_with("GET /v1/ticker?product_code=BTC_JPY HTTP/1.1\r\n")
+        expect(origin_request).not_to match(/^Proxy-Authorization:/i)
+      end
     end
 
     {
