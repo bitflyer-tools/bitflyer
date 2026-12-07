@@ -283,17 +283,21 @@ module Bitflyer
 
       def notify_close(error, close_error)
         failure = @outbound_overflow || @write_timeout || error || close_error
-        notify_event(:close, failure, -> { @close_state = :closed })
+        @lifecycle_handlers[:close]&.call(failure, -> { @close_state = :closed })
+        @close_state = :closed
+        observer = @observers[:close]
+        Thread.new { notify_observer(observer, failure) } if observer
       end
 
-      def notify_event(event, payload, complete_close = nil)
-        @lifecycle_handlers[event]&.call(payload, complete_close)
+      def notify_event(event, payload)
+        @lifecycle_handlers[event]&.call(payload, nil)
+        notify_observer(@observers[event], payload)
+      end
 
-        begin
-          @observers[event]&.call(payload)
-        rescue StandardError
-          nil
-        end
+      def notify_observer(observer, payload)
+        observer&.call(payload)
+      rescue StandardError
+        nil
       end
 
       def close_socket(socket)
