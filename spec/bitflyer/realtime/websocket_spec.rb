@@ -299,8 +299,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'WebSocket handshakes' do
 
     ['430[null]', '430["denied"]'].each do |frame|
       it "keeps the replacement authentication deadline when dispatching an old #{frame} frame" do
-        allow(original).to receive(:send)
-        allow(replacement).to receive_messages(send: nil, close: nil)
+        allow(original).to receive(:queue_text)
+        allow(replacement).to receive_messages(queue_text: nil, close: nil)
         client.ready = -> { @ready = true }
         handlers[original].fetch(:open).call
         handlers[original].fetch(:message).call(setup_message)
@@ -344,8 +344,8 @@ end
 
 describe Bitflyer::Realtime::WebSocketClient do
   let(:socket) do
-    instance_double(Bitflyer::Realtime::Transport, thread: nil, open?: true, closed?: false, reconnectable?: false, send: nil, close: nil,
-                    close_for_shutdown: nil)
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, open?: true, closed?: false, reconnectable?: false, send: nil,
+                    queue_text: nil, close: nil, close_for_shutdown: nil)
   end
   let(:handlers) { {} }
 
@@ -623,8 +623,8 @@ describe Bitflyer::Realtime::WebSocketClient do
     let(:pongs) { Queue.new }
     let(:notifications) { Queue.new }
     let(:replacement) do
-      instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, close: nil, close_for_shutdown: nil,
-                      open?: true, closed?: false, reconnectable?: false)
+      instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, queue_text: nil, close: nil,
+                      close_for_shutdown: nil, open?: true, closed?: false, reconnectable?: false)
     end
 
     before do
@@ -707,13 +707,13 @@ describe Bitflyer::Realtime::WebSocketClient do
         '0{"pingTimeout":-1}'
       ].each do |frame|
         receive_message(frame)
-        expect(socket).not_to have_received(:send)
+        expect(socket).not_to have_received(:queue_text)
         expect(session.ping_interval).to be_nil
         expect(session.ping_timeout).to be_nil
       end
 
       receive_message('0{"pingInterval":1000,"pingTimeout":2000}')
-      expect(socket).to have_received(:send).with(start_with('420["auth",')).once
+      expect(socket).to have_received(:queue_text).with(start_with('420["auth",')).once
       expect(session.ping_interval).to eq(1000)
       expect(session.ping_timeout).to eq(2000)
 
@@ -997,7 +997,10 @@ end
 RSpec.describe Bitflyer::Realtime::WebSocketClient do
   subject(:client) { described_class.new(host: 'wss://example.test', key: key, secret: secret) }
 
-  let(:socket) { instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, send: true, close: nil, connect: nil, open?: true) }
+  let(:socket) do
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, send: true, queue_text: nil, close: nil,
+                    connect: nil, open?: true)
+  end
   let(:key) { nil }
   let(:secret) { nil }
 
@@ -1152,7 +1155,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     let(:secret) { 'secret' }
 
     it 'uses Unix seconds for the authentication timestamp' do
-      expect(socket).to have_received(:send).with(start_with('420')) do |frame|
+      expect(socket).to have_received(:queue_text).with(start_with('420')) do |frame|
         event, params = JSON.parse(frame.delete_prefix('420'))
         expect(event).to eq('auth')
         expect(params.fetch('timestamp')).to eq(1_000)
@@ -1163,7 +1166,7 @@ end
 
 RSpec.describe Bitflyer::Realtime::WebSocketClient do
   let(:transport) do
-    instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false, reconnectable?: false,
+    instance_double(Bitflyer::Realtime::Transport, send: nil, queue_text: nil, closed?: false, reconnectable?: false,
                     close_for_shutdown: nil)
   end
   let(:handlers) { {} }
@@ -1260,7 +1263,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       receive_frame('430[null]') if key
       receive_frame('431[null]')
 
-      replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false)
+      replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, queue_text: nil, closed?: false)
       replacement_handlers = {}
       stub_transport(replacement, replacement_handlers)
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
@@ -1525,7 +1528,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('42["child_order_events",3]')
     expect(events.pop(timeout: 5)).to eq([:order, 3])
 
-    next_transport = instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false)
+    next_transport = instance_double(Bitflyer::Realtime::Transport, send: nil, queue_text: nil, closed?: false)
     next_handlers = {}
     stub_transport(next_transport, next_handlers)
     allow(transport).to receive(:reconnectable?).and_return(true)
@@ -1542,7 +1545,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('42["child_order_events",4]', next_handlers)
 
     expect(next_transport).to have_received(:send).with('421["subscribe","child_order_events"]')
-    expect(next_transport).to have_received(:send).exactly(2).times
+    expect(next_transport).to have_received(:queue_text).with(start_with('420["auth",')).once
+    expect(next_transport).to have_received(:send).once
     expect(events.pop(timeout: 5)).to eq([:order, 4])
     expect(ready_notifications.pop(timeout: 5)).to be(true)
     expect(ready).to have_received(:call).twice
@@ -2292,7 +2296,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       receive_frame('42["child_order_events","before setup"]')
       receive_frame('0{}')
       receive_frame('42["child_order_events","before authentication"]')
-      expect(transport).to have_received(:send).with(start_with('420["auth",'))
+      expect(transport).to have_received(:queue_text).with(start_with('420["auth",'))
       expect(transport).not_to have_received(:send).with('421["subscribe","child_order_events"]')
 
       receive_frame('430[ null ]')
@@ -2351,8 +2355,8 @@ end
 
 describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
   let(:socket) do
-    instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, send: nil, close: nil, connect: nil, open?: true, closed?: false,
-                    close_for_shutdown: nil)
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, send: nil, queue_text: nil, close: nil, connect: nil,
+                    open?: true, closed?: false, close_for_shutdown: nil)
   end
   let(:host) { 'wss://example.test' }
   let(:key) { nil }
@@ -2668,7 +2672,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     it 'requests authentication on handshake and signals readiness on acknowledgement' do
       receive_frame('0{}')
 
-      expect(socket).to have_received(:send).with(start_with('420["auth",')).once
+      expect(socket).to have_received(:queue_text).with(start_with('420["auth",')).once
       expect(ready_notifications).to be_empty
 
       receive_frame('430[null]')
@@ -2682,7 +2686,8 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
   subject(:client) { described_class.new(host: 'wss://example.test', key: 'key', secret: 'secret', debug: true) }
 
   let(:socket) do
-    instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, connect: nil, send: nil, closed?: false, close_for_shutdown: nil)
+    instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, connect: nil, send: nil, queue_text: nil,
+                    closed?: false, close_for_shutdown: nil)
   end
 
   before do
