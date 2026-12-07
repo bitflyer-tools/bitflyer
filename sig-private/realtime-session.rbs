@@ -17,7 +17,7 @@ module Bitflyer
       def connection_events: () -> ConnectionLifecycle::Events
       def reset_session: (Transport?, ?stopping: bool) -> bool
       def replace_transport: (Transport, ^() -> void) -> void
-      def poll_transport: () -> void
+      def poll_transport: () -> Thread?
     end
 
     class ConnectionLifecycle
@@ -117,12 +117,14 @@ module Bitflyer
       def reset: () -> void
       def clear_pending: () -> void
       def send_ping: () -> void
+      def schedule_ping: (Transport) -> Thread?
       def wait_pong: () -> void
       def receive_pong: (?socket: Transport?) -> void
       def setup: (untyped) -> void
 
       private
 
+      def write_ping: (Transport, PingWrite) -> void
       def begin_ping: (Transport) -> PingWrite?
       def ping_due?: () -> boolish
       def finish_ping: (PingWrite, Integer?) -> void

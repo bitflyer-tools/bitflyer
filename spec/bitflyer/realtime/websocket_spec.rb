@@ -966,6 +966,38 @@ describe Bitflyer::Realtime::WebSocketClient, 'when replacing a socket' do
     client.wait_pong
   end
 
+  it 'ignores a successful ping write from a replaced socket' do
+    started = Queue.new
+    release = Queue.new
+    allow(Time).to receive(:now) { Time.at(@heartbeat_time / 1_000) }
+    allow(original_socket).to receive(:open?).and_return(true)
+    allow(original_socket).to receive(:send).with('2') do
+      started << true
+      release.pop
+    end
+    client = described_class.new(host: 'wss://example.test', key: nil, secret: nil)
+    setup = Struct.new(:data).new('0{"pingInterval":1000,"pingTimeout":1000}')
+    message_handlers.fetch(original_socket).call(setup)
+    @heartbeat_time += 1_000
+    ping = Timeout.timeout(5) { client.__send__(:poll_transport) }
+    expect(started.pop(timeout: 5)).to be(true)
+
+    allow(original_socket).to receive(:reconnectable?).and_return(true)
+    client.reconnect
+    message_handlers.fetch(replacement_socket).call(setup)
+    @heartbeat_time += 1_000
+    client.send_ping
+    @heartbeat_time += 1_000
+    release << true
+    expect(ping.join(5)).to eq(ping)
+    expect(client.last_ping_at).to eq(12)
+    expect(replacement_socket).to receive(:close)
+    client.wait_pong
+  ensure
+    release << true
+    ping&.join(5)
+  end
+
   it 'keeps the replacement heartbeat deadline when an old pong is already being dispatched' do
     allow(Time).to receive(:now) { Time.at(@heartbeat_time / 1_000) }
     allow(replacement_socket).to receive(:close)
@@ -1031,32 +1063,47 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   it 'gives a delayed monitor ping the full timeout despite wall-clock changes' do
+    started = Queue.new
+    release = Queue.new
+    allow(socket).to receive(:send).with('2') do
+      started << true
+      release.pop
+    end
     @wall_time += 60
     @heartbeat_time += 2_250
-    client.__send__(:poll_transport)
+    ping = Timeout.timeout(5) { client.__send__(:poll_transport) }
+    expect(started.pop(timeout: 5)).to be(true)
+
+    @heartbeat_time += 750
+    expect(client.__send__(:poll_transport)).to be_nil
     expect(socket).to have_received(:send).with('2').once
     expect(socket).not_to have_received(:close)
+    release << true
+    expect(ping.join(5)).to eq(ping)
 
     @wall_time -= 160
     @heartbeat_time += 749
-    client.__send__(:poll_transport)
+    client.__send__(:poll_transport)&.join(5)
     expect(socket).not_to have_received(:close)
 
     @heartbeat_time += 1
-    client.__send__(:poll_transport)
+    client.__send__(:poll_transport)&.join(5)
     expect(socket).to have_received(:close).once
+  ensure
+    release << true
+    ping&.join(5)
   end
 
   it 'keeps the connection open when a delayed ping receives its pong before the deadline' do
     @heartbeat_time += 2_250
-    client.__send__(:poll_transport)
+    client.__send__(:poll_transport)&.join(5)
     @heartbeat_time += 749
     @wall_time += 1
     client.handle_message(payload: Struct.new(:data).new('3'), socket: socket)
     expect(client.last_pong_at).to eq(1_001)
 
     @heartbeat_time += 1
-    client.__send__(:poll_transport)
+    client.__send__(:poll_transport)&.join(5)
     expect(socket).not_to have_received(:close)
     expect(socket).to have_received(:send).with('2').once
   end
@@ -1075,12 +1122,12 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   { 'at' => 750, 'after' => 751 }.each do |timing, elapsed|
     it "closes the connection when a pong arrives #{timing} the deadline before the next poll" do
       @heartbeat_time += 1_500
-      client.__send__(:poll_transport)
+      client.__send__(:poll_transport)&.join(5)
       @heartbeat_time += elapsed
       @wall_time += 1
       client.handle_message(payload: Struct.new(:data).new('3'), socket: socket)
 
-      client.__send__(:poll_transport)
+      client.__send__(:poll_transport)&.join(5)
       expect(socket).to have_received(:close).once
       expect(client.last_pong_at).to eq(1_000)
     end
@@ -1657,7 +1704,30 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     def poll_after(milliseconds)
       @now += milliseconds
-      websocket.send(:poll_transport)
+      websocket.send(:poll_transport)&.join(5)
+    end
+
+    it 'expires a runtime subscription while a heartbeat write is blocked' do
+      started = Queue.new
+      release = Queue.new
+      allow(transport).to receive(:send).with('2') do
+        started << true
+        release.pop
+      end
+      client.ticker_btc_jpy = ->(_message) {}
+      registry.flush
+      @now += 1_000
+      ping = Timeout.timeout(5) { websocket.send(:poll_transport) }
+      expect(started.pop(timeout: 5)).to be(true)
+
+      poll_after(9_000)
+      expect(failure_notifications.pop(timeout: 5))
+        .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
+      expect(ping).to be_alive
+      expect(transport).to have_received(:send).with('2').once
+    ensure
+      release << true
+      ping&.join(5)
     end
 
     it 'gives a queued subscription the full acknowledgment window after dispatch' do
