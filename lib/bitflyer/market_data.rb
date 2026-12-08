@@ -14,7 +14,7 @@ module Bitflyer
         timestamp = execution.fetch('exec_date').strip
         time = Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
         start = time.to_i.div(interval) * interval
-        price = execution.fetch('price')
+        price = execution_price(execution.fetch('price'))
         size = execution_size(execution.fetch('size'))
         order = [time, execution.fetch('id')]
 
@@ -26,6 +26,13 @@ module Bitflyer
 
     SIZE_PATTERN = /\A[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?\z/i
     private_constant :SIZE_PATTERN
+
+    def self.execution_price(value)
+      return value if value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)
+
+      raise ArgumentError, 'execution price must be an integer or a finite float'
+    end
+    private_class_method :execution_price
 
     def self.execution_size(value)
       error = 'execution size must be a finite decimal within the supported precision and exponent limits'
