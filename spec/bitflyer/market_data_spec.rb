@@ -50,8 +50,17 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(0.6)
   end
 
+  it 'accepts a decimal point without fractional digits with or without an exponent' do
+    volumes = %w[1.e1 1.0e1 10.].map do |size|
+      record = execution(1, '2026-12-03T00:00:00Z', 100, size)
+      described_class.ohlcv([record], interval: 60).first.fetch(:volume)
+    end
+
+    expect(volumes).to eq([10.0, 10.0, 10.0])
+  end
+
   it 'rejects out-of-range JSON sizes before converting any of them to Rational' do
-    sizes = ['0e1000000', '1e-1000000', '2e308', "0.#{'1' * 309}", '1' * 321, 10**309]
+    sizes = ['0e1000000', '1e-1000000', '2e308', '2.e308', "0.#{'1' * 309}", '1' * 321, 10**309]
     expect(described_class).not_to receive(:Rational)
 
     sizes.each do |size|
