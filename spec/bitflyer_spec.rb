@@ -35,7 +35,7 @@ describe Bitflyer do
   describe '.realtime_client' do
     let(:socket) do
       double('websocket transport', thread: nil, open?: true, closed?: false, reconnectable?: false, connect: nil, on_lifecycle: nil, close: nil,
-             close_for_shutdown: nil, send: nil)
+             close_for_shutdown: nil, send: nil, queue_text: nil)
     end
 
     before do
@@ -302,7 +302,7 @@ describe Bitflyer do
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
       allow(socket).to receive(:send)
       allow(replacement).to receive(:on_lifecycle) { |event, &callback| callbacks[event] = callback }
-      allow(replacement).to receive(:send)
+      allow(replacement).to receive_messages(send: nil, queue_text: nil)
       allow(replacement).to receive(:connect) do
         callbacks[:open]&.call
         callbacks[:message]&.call(double(data: '0{"pingInterval":25000}'))
@@ -316,7 +316,7 @@ describe Bitflyer do
       allow(socket).to receive(:reconnectable?).and_return(true)
       @client.websocket_client.reconnect
 
-      expect(replacement).to have_received(:send).with(start_with('420["auth",')).ordered
+      expect(replacement).to have_received(:queue_text).with(start_with('420["auth",')).ordered
       expect(replacement).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]').ordered
       expect(ready.pop(timeout: 5)).to be(true)
     end
@@ -770,7 +770,7 @@ describe Bitflyer do
       end
 
       it 'authenticates with the original credentials' do
-        allow(socket).to receive(:send) do |message|
+        allow(socket).to receive(:queue_text) do |message|
           expect(message).to start_with('420')
           event, params = JSON.parse(message.delete_prefix('420'))
           expected_signature = OpenSSL::HMAC.hexdigest(
@@ -782,19 +782,19 @@ describe Bitflyer do
 
         client.websocket_client.setup_by_response(json: '{}')
 
-        expect(socket).to have_received(:send).once
+        expect(socket).to have_received(:queue_text).once
       end
 
       it 'derives the nonce from SecureRandom' do
         expect(SecureRandom).to receive(:hex).with(16).and_call_original
-        allow(socket).to receive(:send) do |message|
+        allow(socket).to receive(:queue_text) do |message|
           _event, params = JSON.parse(message.delete_prefix('420'))
           expect(params.fetch('nonce')).to match(/\A[0-9a-f]{32}\z/)
         end
 
         client.websocket_client.setup_by_response(json: '{}')
 
-        expect(socket).to have_received(:send).once
+        expect(socket).to have_received(:queue_text).once
       end
     end
   end

@@ -89,7 +89,7 @@ describe 'Realtime ready notifications' do
   end
 
   it 'waits for successful authentication before notifying' do
-    allow(transport).to receive(:send)
+    allow(transport).to receive(:queue_text)
     client = @client = Bitflyer.realtime_client('key', 'secret')
     receive_message('0{}')
     client.ready = callback

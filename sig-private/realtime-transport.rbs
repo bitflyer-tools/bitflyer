@@ -20,6 +20,7 @@ module Bitflyer
       @events: Array[[Symbol, untyped]]
 
       def reconnectable?: () -> bool
+      def queue_text: (String data) -> void
 
       private
 
@@ -27,7 +28,7 @@ module Bitflyer
       def on_lifecycle: (Symbol event) { (untyped, ?(^() -> void)?) -> void } -> void
       def flush_writes: (?wait: bool) ?{ () -> bool? } -> bool?
       def next_outbound_frame: () -> String?
-      def write_replies: () -> void
+      def write_outbound_frames: () -> void
       def wait_for_outbound_frames: () -> bool
       def write_frame: (String) -> void
 
@@ -48,7 +49,9 @@ module Bitflyer
 
       def notify_close: (untyped error, StandardError? close_error) -> void
 
-      def notify_event: (Symbol event, untyped payload, ?(^() -> void)? complete_close) -> void
+      def notify_event: (Symbol event, untyped payload) -> void
+
+      def notify_observer: ((^(untyped) -> void)? observer, untyped payload) -> void
 
       def close_socket: ((OpenSSL::SSL::SSLSocket | TCPSocket)?) -> StandardError?
     end
