@@ -357,6 +357,42 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with concatenated gzip members' do
+    let(:markets) { [{ 'product_code' => 'BTC_JPY' }, { 'product_code' => 'ETH_JPY' }] }
+    let(:first_member) { Zlib.gzip('[{"product_code":"BTC_JPY"},') }
+    let(:second_member) { Zlib.gzip('{"product_code":"ETH_JPY"}]') }
+
+    it 'parses JSON spanning multiple members in a content-length response' do
+      serve { with_socket { |socket| respond_with_gzip(socket, first_member + second_member) } }
+
+      expect(client.markets).to eq(markets)
+      server_result
+    end
+
+    it 'parses JSON when a member header spans HTTP chunks' do
+      chunks = [first_member + second_member.byteslice(0, 1), second_member.byteslice(1..)]
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n")
+          chunks.each { |chunk| socket.write("#{chunk.bytesize.to_s(16)}\r\n#{chunk}\r\n") }
+          socket.write("0\r\n\r\n")
+        end
+      end
+
+      expect(client.markets).to eq(markets)
+      server_result
+    end
+
+    it 'rejects members that individually fit but together exceed 10 MiB' do
+      member = Zlib.gzip('a' * (5 * 1024 * 1024 + 1))
+      serve { with_socket { |socket| respond_with_gzip(socket, member + member) } }
+
+      expect { client.markets }.to raise_error(Bitflyer::HTTP::ResponseTooLargeError)
+      server_result
+    end
+  end
+
   context 'with a response body limit' do
     let(:limit) { 32 * 1024 }
 
@@ -383,13 +419,7 @@ describe 'HTTPS connection reuse' do
     it 'returns a decoded text response exactly at the byte limit' do
       body = ("é" * (limit / 2)).b
       compressed = Zlib.gzip(body)
-      serve do
-        with_socket do |socket|
-          read_request(socket)
-          socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{compressed.bytesize}\r\n\r\n")
-          socket.write(compressed)
-        end
-      end
+      serve { with_socket { |socket| respond_with_gzip(socket, compressed) } }
 
       expect(client.health).to eq(body)
       server_result
@@ -456,6 +486,12 @@ describe 'HTTPS connection reuse' do
       buffer.string.dup
     end
     "#{headers}Content-Encoding: gzip\r\nContent-Length: #{buffer.string.bytesize}\r\n\r\n#{prefix}"
+  end
+
+  def respond_with_gzip(socket, compressed)
+    read_request(socket)
+    socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{compressed.bytesize}\r\n\r\n")
+    socket.write(compressed)
   end
 
   def server_result
