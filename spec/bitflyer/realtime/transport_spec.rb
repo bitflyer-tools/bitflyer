@@ -11,6 +11,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
   let(:output) { StringIO.new(''.b) }
   let(:server) { WebSocket::Driver.server(output) }
   let(:events) { [] }
+  let(:close_events) { [] }
   let(:response) { Queue.new }
   let(:open_observer) { ->(_event) { events << :open } }
   let(:message_observer) { ->(message) { events << message.data } }
@@ -25,7 +26,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
     transport.on(:open, &open_observer)
     transport.on(:message, &message_observer)
-    transport.on(:close) { |error| events << [:close, error] }
+    transport.on(:close) { |error| close_events << error }
   end
 
   after { transport.close_for_shutdown }
@@ -51,6 +52,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     Timeout.timeout(2) do
       transport.connect('wss://example.test')
       transport.thread.join
+      transport.instance_variable_get(:@observer_worker)&.join
     end
   end
 
@@ -62,7 +64,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
 
     expect(socket).to have_received(:readpartial).exactly(9).times # Upgrade, seven frame reads, EOF.
-    expect(events).to eq([:open, payload, [:close, nil]])
+    expect(events).to eq([:open, payload])
+    expect(close_events).to eq([nil])
     expect(socket).to have_received(:write).once
     expect(socket).to have_received(:close).once
     expect(transport).to be_closed
@@ -75,7 +78,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
        first.byteslice(1..) + frame('second') + frame("third \n")]
     end
 
-    expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
+    expect(events).to eq([:open, 'first', 'second', "third \n"])
+    expect(close_events).to eq([nil])
   end
 
   context 'with a live reader' do
@@ -95,6 +99,33 @@ RSpec.describe Bitflyer::Realtime::Transport do
     after do
       transport.close_for_shutdown
       transport.thread.join(5)
+    end
+
+    it 'drops new notifications when the queue is full and drains the accepted ones in order' do
+      release = Queue.new
+      internally_handled = Queue.new
+      transport.__send__(:on_lifecycle, :message) { |message| internally_handled << message.data }
+      transport.on(:message) do |message|
+        messages << message.data
+        release.pop if message.data == 'blocked'
+      end
+      incoming << frame('blocked')
+      expect(messages.pop(timeout: 2)).to eq('blocked')
+      expect(internally_handled.pop(true)).to eq('blocked')
+
+      limit = described_class::MAX_PENDING_OBSERVERS
+      burst = Array.new(limit * 10, &:to_s)
+      incoming << burst.map { |payload| frame(payload) }.join
+      expect(burst.map { internally_handled.pop(timeout: 2) }).to eq(burst)
+      incoming << nil
+      expect(disconnects.pop(timeout: 2)).to eq([nil])
+
+      release.close
+      expect(transport.instance_variable_get(:@observer_worker).join(2)).to be_a(Thread)
+      expect(messages.size).to eq(limit)
+      expect(Array.new(limit) { messages.pop(true) }).to eq(burst.take(limit))
+    ensure
+      release.close
     end
 
     it 'dispatches messages from the same and later reads while a pong write is blocked' do
@@ -155,7 +186,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
 
     receive_chunks { |upgrade| [upgrade] }
 
-    expect(events).to eq([:open, [:close, error]])
+    expect(events).to eq([:open])
+    expect(close_events).to eq([error])
     expect(transport).to be_reconnectable
   end
 
@@ -171,7 +203,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
 
     error = an_instance_of(Timeout::Error).and(have_attributes(message: 'WebSocket upgrade timed out'))
-    expect(events).to match([[:close, error]])
+    expect(events).to be_empty
+    expect(close_events).to match([error])
     expect(socket).to have_received(:readpartial).once
     expect(socket).to have_received(:close).once
     expect(transport).to be_reconnectable
@@ -208,6 +241,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     after do
       @client&.shutdown
       transport.thread&.join(5)
+      transport.instance_variable_get(:@observer_worker)&.join(5)
     end
 
     def enqueue_frame(first_byte, payload, trailing: ''.b)
@@ -223,6 +257,57 @@ RSpec.describe Bitflyer::Realtime::Transport do
       snapshot = { 'mid_price' => 10_000, 'bids' => [], 'asks' => [] }
       enqueue_frame(0x81, "42#{JSON.generate([channel, snapshot])}")
       expect(snapshots.pop(timeout: 5)).to eq(snapshot)
+    end
+
+    context 'with a blocked open observer' do
+      let(:open_started) { Queue.new }
+      let(:release_observer) { Queue.new }
+      let(:open_observer) do
+        lambda do |_event|
+          open_started << true
+          release_observer.pop
+        end
+      end
+
+      it 'completes Socket.IO setup and becomes ready before the observer returns' do
+        ready = Queue.new
+        @client.ready = -> { ready << true }
+
+        expect(open_started.pop(timeout: 2)).to be true
+        expect(ready.pop(timeout: 2)).to be true
+        expect_subscription_ready
+      ensure
+        release_observer.close
+      end
+    end
+
+    it 'processes later market data and a pong while a message observer is blocked' do
+      expect_subscription_ready
+      release = Queue.new
+      started = Queue.new
+      pong = Queue.new
+      heartbeat = @client.instance_variable_get(:@heartbeat)
+      heartbeat.last_pong_at = nil
+      allow(heartbeat).to receive(:receive_pong).and_wrap_original do |receive, **args|
+        receive.call(**args)
+        pong << heartbeat.last_pong_at
+      end
+      packet = "42#{JSON.generate([channel, { mid_price: 1 }])}"
+      next_packet = "42#{JSON.generate([channel, { mid_price: 2 }])}"
+      transport.on(:message) do |message|
+        next unless message.data == packet
+
+        started << message.data
+        release.pop
+      end
+
+      enqueue_frame(0x81, packet, trailing: frame(next_packet) + frame('3'))
+      expect(started.pop(timeout: 2)).to eq(packet)
+      expect(snapshots.pop(timeout: 2)).to eq('mid_price' => 1)
+      expect(snapshots.pop(timeout: 2)).to eq('mid_price' => 2)
+      expect(pong.pop(timeout: 2)).to be_an(Integer)
+    ensure
+      release&.close
     end
 
     context 'with credentials' do

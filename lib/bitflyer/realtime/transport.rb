@@ -11,6 +11,7 @@ module Bitflyer
     class Transport # rubocop:disable Metrics/ClassLength
       HANDSHAKE_TIMEOUT = 10
       MAX_MESSAGE_SIZE = 1024 * 1024
+      MAX_PENDING_OBSERVERS = 16
       MAX_OUTBOUND_FRAMES = 256
       MAX_OUTBOUND_BYTES = 8 * 1024 * 1024
       READ_SIZE = 16 * 1024
@@ -37,6 +38,7 @@ module Bitflyer
         @close_lock = Mutex.new
         @lifecycle_handlers = {}
         @observers = {}
+        @observer_queue = SizedQueue.new(MAX_PENDING_OBSERVERS)
         @close_state = nil
       end
 
@@ -266,7 +268,25 @@ module Bitflyer
         case event
         when :error then terminate(payload)
         when :close then terminate
-        else notify_event(event, payload)
+        else
+          @lifecycle_handlers[event]&.call(payload)
+          enqueue_observer(event, payload)
+        end
+      end
+
+      def enqueue_observer(event, payload)
+        observer = @observers[event]
+        return unless observer
+
+        @observer_queue.push([observer, payload], true)
+        @observer_worker ||= Thread.new { deliver_observers }
+      rescue ThreadError, ClosedQueueError
+        nil
+      end
+
+      def deliver_observers
+        while (notification = @observer_queue.pop)
+          call_observer(*notification)
         end
       end
 
@@ -279,6 +299,7 @@ module Bitflyer
           closing = true
           @outbound_lock.synchronize do
             @close_state = :closing
+            @observer_queue.close
             @outbound_frames.clear
             @outbound_bytes = 0
             @outbound_ready.signal
@@ -292,17 +313,14 @@ module Bitflyer
 
       def notify_close(error, close_error)
         failure = @outbound_overflow || @write_timeout || error || close_error
-        notify_event(:close, failure, -> { @close_state = :closed })
+        @lifecycle_handlers[:close]&.call(failure, -> { @close_state = :closed })
+        call_observer(@observers[:close], failure)
       end
 
-      def notify_event(event, payload, complete_close = nil)
-        @lifecycle_handlers[event]&.call(payload, complete_close)
-
-        begin
-          @observers[event]&.call(payload)
-        rescue StandardError
-          nil
-        end
+      def call_observer(observer, payload)
+        observer&.call(payload)
+      rescue StandardError
+        nil
       end
 
       def close_socket(socket)
