@@ -30,6 +30,7 @@ module Bitflyer
         @pending_subscriptions = {}
         @pending_subscription_ids = {}
         @acknowledged_subscriptions = {}
+        @timed_out_subscriptions = {}
         @subscription_ack_deadline = nil
         @subscription_rejected = false
       end
@@ -78,7 +79,7 @@ module Bitflyer
 
         channel, deadline = pending
         if deadline.is_a?(Integer) && monotonic_milliseconds >= deadline
-          remove_pending_subscription(channel)
+          timeout_subscription(channel)
           return [channel, RUNTIME_TIMEOUT_ERROR]
         end
 
@@ -96,7 +97,7 @@ module Bitflyer
         expired = @pending_subscriptions.values.filter_map do |channel, deadline|
           channel if deadline.is_a?(Integer) && now >= deadline
         end
-        expired.each { |channel| remove_pending_subscription(channel) }
+        expired.each { |channel| timeout_subscription(channel) }
         expired
       end
 
@@ -114,20 +115,20 @@ module Bitflyer
       def check_cancellation_capacity(channels)
         return if setup_deadline_reached?
 
-        removals = channels.count do |channel|
-          id = @pending_subscription_ids[channel]
-          id && @subscription_commands.key?(id)
+        growth = channels.sum do |channel|
+          queued_id, unsubscribe = cancellation(channel)
+          (unsubscribe ? 1 : 0) - (queued_id ? 1 : 0)
         end
-        additions = channels.size - removals
-        check_capacity(@subscription_commands.size, additions - removals)
+        check_capacity(@subscription_commands.size, growth)
       end
 
       def cancel_subscription(channel, socket, session_ready)
-        id = @pending_subscription_ids[channel]
+        queued_id, unsubscribe = cancellation(channel)
         remove_pending_subscription(channel)
         @acknowledged_subscriptions.delete(channel)
-        return if id && @subscription_commands.delete(id)
-        return unless session_ready
+        @timed_out_subscriptions.delete(channel)
+        @subscription_commands.delete(queued_id) if queued_id
+        return unless session_ready && unsubscribe
 
         @subscription_commands[Object.new] = [socket, [:unsubscribe, channel, nil]]
       end
@@ -172,6 +173,19 @@ module Bitflyer
       end
 
       private
+
+      def cancellation(channel)
+        id = @pending_subscription_ids[channel]
+        queued_id = id if id && @subscription_commands.key?(id)
+        unsubscribe = (pending?(channel) && !queued_id) || acknowledged?(channel) ||
+                      @timed_out_subscriptions.key?(channel)
+        [queued_id, unsubscribe]
+      end
+
+      def timeout_subscription(channel)
+        remove_pending_subscription(channel)
+        @timed_out_subscriptions[channel] = true
+      end
 
       def check_capacity(size, growth)
         return if growth <= 0 || size + growth <= COMMAND_LIMIT

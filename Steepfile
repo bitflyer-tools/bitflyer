@@ -8,6 +8,7 @@ target :lib do
   check 'spec/typecheck'
 
   library 'forwardable', 'json', 'net-http', 'openssl', 'resolv', 'securerandom', 'socket', 'timeout', 'time', 'uri'
+  library 'zlib'
 
   configure_code_diagnostics(D::Ruby.strict)
 end

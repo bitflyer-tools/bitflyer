@@ -10,7 +10,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
   let(:socket) { instance_double(TCPSocket, close: nil) }
   let(:output) { StringIO.new(''.b) }
   let(:server) { WebSocket::Driver.server(output) }
-  let(:events) { [] }
+  let(:events) { Queue.new }
   let(:response) { Queue.new }
   let(:open_observer) { ->(_event) { events << :open } }
   let(:message_observer) { ->(message) { events << message.data } }
@@ -62,7 +62,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
 
     expect(socket).to have_received(:readpartial).exactly(9).times # Upgrade, seven frame reads, EOF.
-    expect(events).to eq([:open, payload, [:close, nil]])
+    expect(Array.new(3) { events.pop(timeout: 2) }).to eq([:open, payload, [:close, nil]])
     expect(socket).to have_received(:write).once
     expect(socket).to have_received(:close).once
     expect(transport).to be_closed
@@ -75,7 +75,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
        first.byteslice(1..) + frame('second') + frame("third \n")]
     end
 
-    expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
+    expect(Array.new(5) { events.pop(timeout: 2) }).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
   end
 
   context 'with a live reader' do
@@ -155,7 +155,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
 
     receive_chunks { |upgrade| [upgrade] }
 
-    expect(events).to eq([:open, [:close, error]])
+    expect(Array.new(2) { events.pop(timeout: 2) }).to eq([:open, [:close, error]])
     expect(transport).to be_reconnectable
   end
 
@@ -171,7 +171,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
 
     error = an_instance_of(Timeout::Error).and(have_attributes(message: 'WebSocket upgrade timed out'))
-    expect(events).to match([[:close, error]])
+    expect(events.pop(timeout: 2)).to match([:close, error])
     expect(socket).to have_received(:readpartial).once
     expect(socket).to have_received(:close).once
     expect(transport).to be_reconnectable
@@ -185,6 +185,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
     let(:disconnects) { Queue.new }
     let(:channel) { :lightning_board_snapshot_BTC_JPY }
     let(:limit) { described_class::MAX_MESSAGE_SIZE }
+    let(:credentials) { { key: nil, secret: nil } }
+    let(:setup_packet) { '0{}' }
 
     before do
       allow(described_class).to receive(:new).and_return(transport, replacement)
@@ -196,11 +198,11 @@ RSpec.describe Bitflyer::Realtime::Transport do
         enqueue_frame(0x81, '431[null]') if message.data.start_with?('421["subscribe",')
       end
 
-      @client = Bitflyer::Realtime::WebSocketClient.new(host: 'wss://example.test', key: nil, secret: nil)
+      @client = Bitflyer::Realtime::WebSocketClient.new(host: 'wss://example.test', **credentials)
       @client.disconnected = ->(error) { disconnects << error }
       @client.subscribe(channel_name: channel) { |snapshot| snapshots << snapshot }
       incoming << response.pop(timeout: 5)
-      enqueue_frame(0x81, '0{}')
+      enqueue_frame(0x81, setup_packet) if setup_packet
     end
 
     after do
@@ -221,6 +223,52 @@ RSpec.describe Bitflyer::Realtime::Transport do
       snapshot = { 'mid_price' => 10_000, 'bids' => [], 'asks' => [] }
       enqueue_frame(0x81, "42#{JSON.generate([channel, snapshot])}")
       expect(snapshots.pop(timeout: 5)).to eq(snapshot)
+    end
+
+    context 'with credentials' do
+      let(:credentials) { { key: 'key', secret: 'secret' } }
+      let(:channel) { :child_order_events }
+      let(:setup_packet) { nil }
+      let(:pongs) { Queue.new }
+      let(:message_observer) { ->(message) { pongs << true if message.data == '3' } }
+
+      it 'handles a pong from the same read while the authentication write is blocked' do
+        write_started = Queue.new
+        release_write = Queue.new
+        packets = Queue.new
+        server.on(:message) { |message| packets << message.data }
+        allow(socket).to receive(:write) do |request|
+          unless release_write.closed?
+            write_started << Thread.current
+            release_write.pop
+          end
+          server.parse(request)
+        end
+
+        enqueue_frame(0x81, '0{}', trailing: frame('3'))
+        writer = write_started.pop(timeout: 2)
+        expect(writer).to be_a(Thread)
+        expect(writer).not_to equal(transport.thread)
+        expect(pongs.pop(timeout: 2)).to be(true)
+
+        release_write.close
+        expect(packets.pop(timeout: 2)).to start_with('420["auth",')
+        expect(packets).to be_empty
+        enqueue_frame(0x81, '430[null]')
+        expect(packets.pop(timeout: 2)).to eq('421["subscribe","child_order_events"]')
+      ensure
+        release_write.close
+      end
+
+      it 'closes the affected connection when writing authentication fails' do
+        error = Errno::EPIPE.new
+        allow(socket).to receive(:write).and_raise(error)
+        enqueue_frame(0x81, '0{}')
+
+        expect(disconnects.pop(timeout: 2)).to equal(error)
+        expect(transport).to be_closed
+        expect(socket).to have_received(:close).once
+      end
     end
 
     context 'with a raising open observer' do

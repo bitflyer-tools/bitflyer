@@ -17,6 +17,7 @@ module Bitflyer
       @pending_subscription_ids: Hash[Symbol, Integer]
       @pending_subscriptions: Hash[Integer, [Symbol, (:queued | Integer | nil)]]
       @acknowledged_subscriptions: Hash[Symbol, bool]
+      @timed_out_subscriptions: Hash[Symbol, bool]
       @subscription_rejected: bool
       @subscription_ack_deadline: Integer?
       @subscription_commands: Hash[Object, [Transport?, subscription_command]]
@@ -48,6 +49,8 @@ module Bitflyer
 
       private
 
+      def cancellation: (Symbol) -> [Integer?, bool]
+      def timeout_subscription: (Symbol) -> void
       def check_capacity: (Integer, Integer) -> void
       def subscribed_or_pending?: (Symbol) -> bool
       def enqueue_subscription: (Symbol, Transport?) -> void

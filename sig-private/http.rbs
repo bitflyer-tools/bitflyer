@@ -2,6 +2,16 @@ module Bitflyer
   module HTTP
     REQUEST_TIMEOUT: Integer
 
+    class Connection
+      private
+
+      def each_response_chunk: (Net::HTTPResponse response) { (String) -> void } -> untyped
+
+      def read_gzip_chunks: (Net::HTTPResponse response) { (String) -> void } -> untyped
+
+      def inflate_members: (Zlib::Inflate inflater, String chunk) { (String) -> void } -> void
+    end
+
     module IdPagination
       DEFAULT_MAX_PAGES: Integer
 

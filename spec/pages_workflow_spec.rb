@@ -9,6 +9,13 @@ describe 'Pages workflow' do
   let(:steps) { build.fetch('steps') }
   let(:probe) { steps.find { |step| step['id'] == 'pages' } }
 
+  it 'keeps pull request builds from replacing pending master runs' do
+    expect(workflow.fetch('concurrency')).to eq(
+      'group' => 'pages-${{ github.ref }}',
+      'cancel-in-progress' => false
+    )
+  end
+
   it 'pins every action to a full-length commit SHA' do
     action_refs = workflow.fetch('jobs').values.flat_map { |job| job.fetch('steps') }
                           .filter_map { |step| step['uses'] }

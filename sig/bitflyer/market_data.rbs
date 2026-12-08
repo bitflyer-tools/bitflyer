@@ -1,8 +1,9 @@
 module Bitflyer
   module MarketData
     type price = Integer | Float
+    type execution = { "id" => Integer, "exec_date" => String, "price" => price, "size" => Integer | Float | String }
     type candle = { start: Time, open: price, high: price, low: price, close: price, volume: Float }
 
-    def self.ohlcv: (Enumerable[Hash[String, untyped]] executions, interval: Integer) -> Array[candle]
+    def self.ohlcv: (Enumerable[execution] executions, interval: Integer) -> Array[candle]
   end
 end

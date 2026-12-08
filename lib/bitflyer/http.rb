@@ -179,7 +179,7 @@ module Bitflyer
         # @type var oversized: bool
         body = +''
         oversized = false
-        result = response.read_body do |chunk|
+        result = each_response_chunk(response) do |chunk|
           if body.bytesize + chunk.bytesize > MAX_RESPONSE_BODY_BYTES
             oversized = true
             close_session
@@ -191,6 +191,42 @@ module Bitflyer
       ensure
         # Net::HTTP may try to read the chunk terminator while unwinding.
         raise ResponseTooLargeError if oversized
+      end
+
+      def each_response_chunk(response, &)
+        encoding = response['content-encoding']&.downcase
+        if Net::HTTP::HAVE_ZLIB && response.decode_content && !response['content-range'] &&
+           %w[gzip x-gzip].include?(encoding)
+          return read_gzip_chunks(response, &)
+        end
+
+        response.read_body(&)
+      end
+
+      def read_gzip_chunks(response, &block)
+        inflater = Zlib::Inflate.new(32 + Zlib::MAX_WBITS)
+        begin
+          response.decode_content = false
+          result = response.read_body { |chunk| inflate_members(inflater, chunk, &block) }
+          inflater.finish if inflater.total_in.positive? && !inflater.finished?
+          result
+        ensure
+          inflater.close
+        end
+      end
+
+      def inflate_members(inflater, chunk)
+        until chunk.empty?
+          inflater.reset if inflater.finished?
+          previous_input = inflater.total_in
+          inflater.inflate(chunk) do |output|
+            yield output
+            nil
+          end
+          break unless inflater.finished?
+
+          chunk = chunk.byteslice((inflater.total_in - previous_input)..) || ''
+        end
       end
 
       def close_session

@@ -171,15 +171,52 @@ describe 'HTTPS connection reuse' do
     let(:limit) { 64 * 1024 }
     let(:connect_status) { "HTTP/1.1 200 Connection Established\r\n" }
     let(:early_hints) { "HTTP/1.1 103 Early Hints\r\nLink: </hint>; rel=preload\r\n\r\n" }
+    let(:proxy_url) { "http://127.0.0.1:#{listener.addr[1]}" }
 
     around do |example|
-      proxy_env = { 'http_proxy' => "http://127.0.0.1:#{listener.addr[1]}", 'no_proxy' => '', 'NO_PROXY' => '',
-                    'REQUEST_METHOD' => nil }
+      proxy_env = { 'http_proxy' => proxy_url, 'no_proxy' => '', 'NO_PROXY' => '', 'REQUEST_METHOD' => nil }
       previous = ENV.to_h.slice(*proxy_env.keys)
       ENV.update(proxy_env)
       example.run
     ensure
       proxy_env.each_key { |key| ENV[key] = previous[key] }
+    end
+
+    it 'reports the proxy endpoint when the TCP connection is refused' do
+      port = listener.addr[1]
+      allow(TCPSocket).to receive(:new).with('127.0.0.1', port, nil, nil).and_raise(Errno::ECONNREFUSED)
+
+      expect { client.ticker }.to raise_error(
+        Errno::ECONNREFUSED, /Failed to open TCP connection to 127\.0\.0\.1:#{port}\b/
+      )
+    end
+
+    context 'with credentials in the proxy URL' do
+      let(:proxy_url) { "http://proxy-user:p%40ss@127.0.0.1:#{listener.addr[1]}" }
+
+      it 'sends Basic credentials on CONNECT and omits them from the origin request' do
+        serve do
+          with_socket(listener) do |socket|
+            connect_request = socket.readline("\r\n\r\n")
+            socket.write("#{connect_status}\r\n")
+            tls = OpenSSL::SSL::SSLSocket.new(socket, context)
+            tls.accept
+            origin_request = tls.readline("\r\n\r\n")
+            tls.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+            [connect_request, origin_request]
+          ensure
+            tls&.close
+          end
+        end
+
+        expect(client.ticker).to eq({})
+        connect_request, origin_request = server_result
+        credential = ['proxy-user:p@ss'].pack('m0')
+        expect(connect_request).to start_with("CONNECT #{hostname}:#{listener.addr[1]} HTTP/1.1\r\n")
+        expect(connect_request.lines).to include("Proxy-Authorization: Basic #{credential}\r\n")
+        expect(origin_request).to start_with("GET /v1/ticker?product_code=BTC_JPY HTTP/1.1\r\n")
+        expect(origin_request).not_to match(/^Proxy-Authorization:/i)
+      end
     end
 
     {
@@ -359,6 +396,42 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with concatenated gzip members' do
+    let(:markets) { [{ 'product_code' => 'BTC_JPY' }, { 'product_code' => 'ETH_JPY' }] }
+    let(:first_member) { Zlib.gzip('[{"product_code":"BTC_JPY"},') }
+    let(:second_member) { Zlib.gzip('{"product_code":"ETH_JPY"}]') }
+
+    it 'parses JSON spanning multiple members in a content-length response' do
+      serve { with_socket { |socket| respond_with_gzip(socket, first_member + second_member) } }
+
+      expect(client.markets).to eq(markets)
+      server_result
+    end
+
+    it 'parses JSON when a member header spans HTTP chunks' do
+      chunks = [first_member + second_member.byteslice(0, 1), second_member.byteslice(1..)]
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n")
+          chunks.each { |chunk| socket.write("#{chunk.bytesize.to_s(16)}\r\n#{chunk}\r\n") }
+          socket.write("0\r\n\r\n")
+        end
+      end
+
+      expect(client.markets).to eq(markets)
+      server_result
+    end
+
+    it 'rejects members that individually fit but together exceed 10 MiB' do
+      member = Zlib.gzip('a' * (5 * 1024 * 1024 + 1))
+      serve { with_socket { |socket| respond_with_gzip(socket, member + member) } }
+
+      expect { client.markets }.to raise_error(Bitflyer::HTTP::ResponseTooLargeError)
+      server_result
+    end
+  end
+
   context 'with a response body limit' do
     let(:limit) { 32 * 1024 }
 
@@ -385,13 +458,7 @@ describe 'HTTPS connection reuse' do
     it 'returns a decoded text response exactly at the byte limit' do
       body = ("é" * (limit / 2)).b
       compressed = Zlib.gzip(body)
-      serve do
-        with_socket do |socket|
-          read_request(socket)
-          socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{compressed.bytesize}\r\n\r\n")
-          socket.write(compressed)
-        end
-      end
+      serve { with_socket { |socket| respond_with_gzip(socket, compressed) } }
 
       expect(client.health).to eq(body)
       server_result
@@ -458,6 +525,12 @@ describe 'HTTPS connection reuse' do
       buffer.string.dup
     end
     "#{headers}Content-Encoding: gzip\r\nContent-Length: #{buffer.string.bytesize}\r\n\r\n#{prefix}"
+  end
+
+  def respond_with_gzip(socket, compressed)
+    read_request(socket)
+    socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{compressed.bytesize}\r\n\r\n")
+    socket.write(compressed)
   end
 
   def server_result
