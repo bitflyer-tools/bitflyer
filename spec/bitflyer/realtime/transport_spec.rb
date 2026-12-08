@@ -11,7 +11,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
   let(:output) { StringIO.new(''.b) }
   let(:server) { WebSocket::Driver.server(output) }
   let(:events) { [] }
-  let(:close_events) { [] }
+  let(:close_events) { Queue.new }
   let(:response) { Queue.new }
   let(:open_observer) { ->(_event) { events << :open } }
   let(:message_observer) { ->(message) { events << message.data } }
@@ -26,7 +26,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
     transport.on(:open, &open_observer)
     transport.on(:message, &message_observer)
-    transport.on(:close) { |error| close_events << error }
+    transport.on(:close) { |error| close_events << [error] }
   end
 
   after { transport.close_for_shutdown }
@@ -65,7 +65,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
 
     expect(socket).to have_received(:readpartial).exactly(9).times # Upgrade, seven frame reads, EOF.
     expect(events).to eq([:open, payload])
-    expect(close_events).to eq([nil])
+    expect(close_events.pop(timeout: 2)).to eq([nil])
     expect(socket).to have_received(:write).once
     expect(socket).to have_received(:close).once
     expect(transport).to be_closed
@@ -79,7 +79,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
 
     expect(events).to eq([:open, 'first', 'second', "third \n"])
-    expect(close_events).to eq([nil])
+    expect(close_events.pop(timeout: 2)).to eq([nil])
   end
 
   context 'with a live reader' do
@@ -187,7 +187,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     receive_chunks { |upgrade| [upgrade] }
 
     expect(events).to eq([:open])
-    expect(close_events).to eq([error])
+    expect(close_events.pop(timeout: 2)).to eq([error])
     expect(transport).to be_reconnectable
   end
 
@@ -204,7 +204,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
 
     error = an_instance_of(Timeout::Error).and(have_attributes(message: 'WebSocket upgrade timed out'))
     expect(events).to be_empty
-    expect(close_events).to match([error])
+    expect(close_events.pop(timeout: 2)).to match([error])
     expect(socket).to have_received(:readpartial).once
     expect(socket).to have_received(:close).once
     expect(transport).to be_reconnectable

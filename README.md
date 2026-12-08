@@ -142,6 +142,7 @@ extensions, and trailer section, including their line endings. Exceeding this li
 request opens a new connection.
 
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
+For gzip responses, the limit applies to the combined output of all members.
 Exceeding this limit raises `Bitflyer::HTTP::ResponseTooLargeError` for any HTTP status and closes
 the connection. The next request opens a new connection.
 
@@ -402,7 +403,12 @@ On a write timeout, the client closes the TCP connection immediately and discard
 
 Each realtime connection attempt has a 10-second deadline for TCP and TLS establishment. If that deadline expires, the client closes the connection and retries automatically.
 
-The client closes and retries a connection if the Socket.IO setup packet or the authentication response takes 10 seconds to arrive. Each step has its own deadline, independent of heartbeat activity.
+The client gives the Socket.IO setup packet and the authentication response separate
+10-second deadlines, independent of heartbeat activity. The setup deadline starts when
+the WebSocket opens. The authentication deadline starts when the client accepts the setup
+packet and includes any time the request spends in the outbound WebSocket queue. The
+WebSocket writer sends the authentication request while the reader continues processing
+frames. If either deadline expires, the client closes the connection and retries.
 The client ignores invalid Socket.IO setup packets and keeps waiting for a valid packet until the setup deadline.
 
 A `StandardError` raised by `disconnected` is reported to standard error. Automatic reconnection continues when enabled.

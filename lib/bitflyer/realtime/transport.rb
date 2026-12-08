@@ -314,7 +314,9 @@ module Bitflyer
       def notify_close(error, close_error)
         failure = @outbound_overflow || @write_timeout || error || close_error
         @lifecycle_handlers[:close]&.call(failure, -> { @close_state = :closed })
-        call_observer(@observers[:close], failure)
+        @close_state = :closed
+        observer = @observers[:close]
+        Thread.new { call_observer(observer, failure) } if observer
       end
 
       def call_observer(observer, payload)
