@@ -32,7 +32,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'transport observers' do
     allow(protocol).to receive(:opened).and_call_original
     disconnected = Queue.new
     client.disconnected = ->(error) { disconnected << [error] }
-    observed = []
+    observed = Queue.new
     exposed_transport = client.websocket_client
     exposed_transport.on(:open) { observed << :open }
     exposed_transport.on(:message) { |payload| observed << payload.data }
@@ -51,7 +51,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'transport observers' do
     expect(book.current).to be_nil
     expect(disconnected.pop(timeout: 5)).to eq([nil])
     expect(disconnected).to be_empty
-    expect(observed).to eq([:open, greeting, '431[null]', snapshot, [:close, nil, nil]])
+    expect(Array.new(5) { observed.pop(timeout: 5) }).to eq([:open, greeting, '431[null]', snapshot, [:close, nil, nil]])
+    expect(observed).to be_empty
   end
 end
 
@@ -100,14 +101,15 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
   end
 end
 
-RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked disconnect callbacks' do
+RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked close notifications' do
   {
     reader: nil,
     pong_timeout: nil,
     pong_timeout_with_tls_close_error: Errno::EPIPE,
+    pong_timeout_with_blocked_close_observer: Errno::EPIPE,
     pong_timeout_with_raising_close_observer: nil
   }.each do |trigger, close_error|
-    it "reaches readiness on a replacement while the #{trigger} disconnect callback is blocked" do
+    it "reaches readiness on a replacement while the #{trigger} close notification is blocked" do
       original = Bitflyer::Realtime::Transport.new
       replacement = Bitflyer::Realtime::Transport.new
       driver = instance_double(WebSocket::Driver::Client, state: :open, on: nil, start: nil, text: true, close: nil)
@@ -134,9 +136,14 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked disconnect callback
         reconnected << client.websocket_client
       end
       client.ready = -> { ready << client.websocket_client }
-      client.disconnected = lambda do |error|
+      callback = lambda do |error|
         disconnected << [error, original.reconnectable?, client.instance_variable_get(:@subscriptions).instance_variable_get(:@session_ready), Thread.current]
         release.pop
+      end
+      if trigger == :pong_timeout_with_blocked_close_observer
+        original.on(:close, &callback)
+      else
+        client.disconnected = callback
       end
       client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |_| }
       client.setup_by_response(json: '{"pingInterval":100000,"pingTimeout":1}')
