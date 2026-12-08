@@ -11,8 +11,7 @@ module Bitflyer
       buckets = {}
       executions.each do |execution|
         # @type var order: Bucket::order
-        timestamp = execution.fetch('exec_date').strip
-        time = Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
+        time = execution_time(execution.fetch('exec_date'))
         start = time.to_i.div(interval) * interval
         price = execution.fetch('price')
         size = execution_size(execution.fetch('size'))
@@ -23,6 +22,16 @@ module Bitflyer
       end
       buckets.keys.sort.map { |start| buckets.fetch(start).candle(Time.at(start).utc) }
     end
+
+    def self.execution_time(value)
+      unless value.is_a?(String) && value.bytesize <= 64 && !value.match?(/\.\d{10}/)
+        raise ArgumentError, 'execution timestamp must be a string of at most 64 bytes and 9 fractional digits'
+      end
+
+      timestamp = value.strip
+      Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
+    end
+    private_class_method :execution_time
 
     SIZE_PATTERN = /\A[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?\z/i
     private_constant :SIZE_PATTERN
