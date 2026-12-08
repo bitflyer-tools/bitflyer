@@ -13,7 +13,7 @@ module Bitflyer
         # @type var order: Bucket::order
         time = execution_time(execution.fetch('exec_date'))
         start = time.to_i.div(interval) * interval
-        price = execution.fetch('price')
+        price = execution_price(execution.fetch('price'))
         size = execution_size(execution.fetch('size'))
         order = [time, execution.fetch('id')]
 
@@ -36,6 +36,13 @@ module Bitflyer
     SIZE_PATTERN = /\A[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?\z/i
     private_constant :SIZE_PATTERN
 
+    def self.execution_price(value)
+      return value if value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)
+
+      raise ArgumentError, 'execution price must be an integer or a finite float'
+    end
+    private_class_method :execution_price
+
     def self.execution_size(value)
       error = 'execution size must be a finite decimal within the supported precision and exponent limits'
       case value
@@ -47,22 +54,23 @@ module Bitflyer
         raise ArgumentError, error
       end
 
-      decimal = value.to_s
-      raise ArgumentError, error unless valid_size_decimal?(decimal)
+      decimal = validated_size_decimal(value.to_s)
+      raise ArgumentError, error unless decimal
 
       Rational(decimal, exception: false) || raise(ArgumentError, error)
     end
     private_class_method :execution_size
 
-    def self.valid_size_decimal?(decimal)
-      return false unless decimal.bytesize <= 320 && decimal.ascii_only?
+    def self.validated_size_decimal(decimal)
+      return unless decimal.bytesize <= 320 && decimal.ascii_only?
 
       parts = SIZE_PATTERN.match(decimal)
-      return false unless parts && parts[1].to_s.count('0-9') <= 309 && parts[2].to_i.abs <= 324
+      return unless parts && parts[1].to_s.count('0-9') <= 309 && parts[2].to_i.abs <= 324
 
-      Float(decimal, exception: false)&.finite? == true
+      normalized = decimal.sub(/\.(?=e|\z)/i, '')
+      normalized if Float(normalized).finite?
     end
-    private_class_method :valid_size_decimal?
+    private_class_method :validated_size_decimal
 
     class Bucket
       def initialize(order, price, size)

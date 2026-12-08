@@ -25,19 +25,21 @@ module Bitflyer
       end
 
       def send_ping
-        # @type var ping: PingWrite?
-        # @type var sent_at: Integer?
         socket = @connection.transport
         return unless socket
 
         ping = begin_ping(socket)
+        write_ping(socket, ping) if ping
+      end
+
+      def schedule_ping(socket)
+        ping = begin_ping(socket)
         return unless ping
 
-        sent = socket.send('2')
-        sent_at = monotonic_milliseconds if sent
-        @log.call 'Sent ping' if sent
-      ensure
-        finish_ping(ping, sent_at) if ping
+        Thread.new { write_ping(socket, ping) }
+      rescue ThreadError
+        finish_ping(ping, nil) if ping
+        raise
       end
 
       def wait_pong
@@ -80,6 +82,15 @@ module Bitflyer
       end
 
       private
+
+      def write_ping(socket, ping)
+        # @type var sent_at: Integer?
+        sent = socket.send('2')
+        sent_at = monotonic_milliseconds if sent
+        @log.call 'Sent ping' if sent
+      ensure
+        finish_ping(ping, sent_at)
+      end
 
       def begin_ping(socket)
         @connection.synchronize do

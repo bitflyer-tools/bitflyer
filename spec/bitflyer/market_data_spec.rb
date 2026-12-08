@@ -66,6 +66,25 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv([], interval: 60)).to eq([])
   end
 
+  it 'compares execution prices numerically within a bucket' do
+    executions = [
+      execution(1, '2026-12-03T00:00:00Z', 9, 1),
+      execution(2, '2026-12-03T00:00:01Z', 10, 1),
+      execution(3, '2026-12-03T00:00:02Z', 9.5, 1)
+    ]
+
+    expect(described_class.ohlcv(executions, interval: 60)).to eq([
+      { start: Time.utc(2026, 12, 3), open: 9, high: 10, low: 9, close: 9.5, volume: 3.0 }
+    ])
+  end
+
+  it 'rejects unsupported prices even for a single execution' do
+    ['9', nil, true, Rational(9), Float::NAN, Float::INFINITY, -Float::INFINITY].each do |price|
+      record = execution(1, '2026-12-03T00:00:00Z', price, 1)
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution price/)
+    end
+  end
+
   it 'adds integer, float, and decimal string sizes exactly before converting the volume to a float' do
     sizes = [0, 0.1, '0.20', '3e-1']
     executions = sizes.each_with_index.map { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
@@ -73,8 +92,17 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(0.6)
   end
 
+  it 'accepts a decimal point without fractional digits with or without an exponent' do
+    volumes = %w[1.e1 1.0e1 10.].map do |size|
+      record = execution(1, '2026-12-03T00:00:00Z', 100, size)
+      described_class.ohlcv([record], interval: 60).first.fetch(:volume)
+    end
+
+    expect(volumes).to eq([10.0, 10.0, 10.0])
+  end
+
   it 'rejects out-of-range JSON sizes before converting any of them to Rational' do
-    sizes = ['0e1000000', '1e-1000000', '2e308', "0.#{'1' * 309}", '1' * 321, 10**309]
+    sizes = ['0e1000000', '1e-1000000', '2e308', '2.e308', "0.#{'1' * 309}", '1' * 321, 10**309]
     expect(described_class).not_to receive(:Rational)
 
     sizes.each do |size|

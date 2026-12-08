@@ -40,6 +40,10 @@ pagination issues.
 `Bitflyer::MarketData.ohlcv` accepts a finite enumerable of public execution
 hashes for one product, including saved records loaded from JSON. Each record
 uses the string keys `id`, `exec_date`, `price`, and `size`.
+For both API responses and saved records, each execution price must be an
+integer or a finite float. Use JSON numbers for prices in saved records.
+Unsupported prices, including quoted numbers, raise `ArgumentError` before
+the execution is added to a candle.
 
 ```ruby
 client = Bitflyer.http_public_client
@@ -53,13 +57,13 @@ end
 ```
 
 Use a positive integer interval in seconds. The helper returns hashes with
-`:start` (a UTC `Time`), `:open`, `:high`, `:low`, `:close`, and `:volume`
-(the total execution size as a Float). Buckets start at multiples of the
-interval from the Unix epoch. A trade at the end of one bucket belongs to
-the next. Timestamps without an offset are interpreted as UTC. Execution
-timestamps longer than 64 bytes or with more than nine fractional digits
-raise `ArgumentError`. Open and close follow execution timestamps, with lower
-execution IDs first when timestamps tie.
+`:start` (a UTC `Time`), `:open`, `:high`, `:low`, and `:close` (integers
+or finite floats), and `:volume` (the total execution size as a Float).
+Buckets start at multiples of the interval from the Unix epoch. A trade at
+the end of one bucket belongs to the next. Timestamps without an offset are
+interpreted as UTC. Execution timestamps longer than 64 bytes or with more
+than nine fractional digits raise `ArgumentError`. Open and close follow
+execution timestamps, with lower execution IDs first when timestamps tie.
 
 Execution sizes accept integers, finite floats, and decimal strings with an
 optional sign and scientific exponent. Decimal representations may use up to

@@ -98,9 +98,10 @@ module Bitflyer
         return unless socket&.open?
         return if @protocol.session_expired?(socket)
 
-        send_ping
+        ping_writer = @heartbeat.schedule_ping(socket)
         wait_pong
         @subscriptions.expire(socket)
+        ping_writer
       end
     end
   end

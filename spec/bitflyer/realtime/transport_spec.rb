@@ -10,7 +10,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
   let(:socket) { instance_double(TCPSocket, close: nil) }
   let(:output) { StringIO.new(''.b) }
   let(:server) { WebSocket::Driver.server(output) }
-  let(:events) { [] }
+  let(:events) { Queue.new }
   let(:response) { Queue.new }
   let(:open_observer) { ->(_event) { events << :open } }
   let(:message_observer) { ->(message) { events << message.data } }
@@ -62,7 +62,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
 
     expect(socket).to have_received(:readpartial).exactly(9).times # Upgrade, seven frame reads, EOF.
-    expect(events).to eq([:open, payload, [:close, nil]])
+    expect(Array.new(3) { events.pop(timeout: 2) }).to eq([:open, payload, [:close, nil]])
     expect(socket).to have_received(:write).once
     expect(socket).to have_received(:close).once
     expect(transport).to be_closed
@@ -75,7 +75,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
        first.byteslice(1..) + frame('second') + frame("third \n")]
     end
 
-    expect(events).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
+    expect(Array.new(5) { events.pop(timeout: 2) }).to eq([:open, 'first', 'second', "third \n", [:close, nil]])
   end
 
   context 'with a live reader' do
@@ -155,7 +155,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
 
     receive_chunks { |upgrade| [upgrade] }
 
-    expect(events).to eq([:open, [:close, error]])
+    expect(Array.new(2) { events.pop(timeout: 2) }).to eq([:open, [:close, error]])
     expect(transport).to be_reconnectable
   end
 
@@ -171,7 +171,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     end
 
     error = an_instance_of(Timeout::Error).and(have_attributes(message: 'WebSocket upgrade timed out'))
-    expect(events).to match([[:close, error]])
+    expect(events.pop(timeout: 2)).to match([:close, error])
     expect(socket).to have_received(:readpartial).once
     expect(socket).to have_received(:close).once
     expect(transport).to be_reconnectable
