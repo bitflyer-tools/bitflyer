@@ -1868,6 +1868,36 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       dispatch&.join(5)
     end
 
+    it 'removes a rejected subscription while the writer queue is full and skips it on reconnect' do
+      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 1)
+      client.subscribe(:rejected) {}
+      receive_frame('432["rejected"]')
+      expect(failure_notifications.pop(timeout: 5)).to eq([:rejected, 'rejected'])
+      client.subscribe(:retained) {}
+      receive_frame('433[null]')
+
+      writer.synchronize do
+        client.unsubscribe(:lightning_executions_BTC_JPY)
+        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(1)
+        client.unsubscribe(:rejected)
+        expect(websocket.channel_callbacks).not_to have_key(:rejected)
+        expect(websocket.channel_names).not_to include(:rejected)
+      end
+      registry.flush
+      expect(transport).to have_received(:send).with('42["unsubscribe","lightning_executions_BTC_JPY"]').once
+      expect(transport).not_to have_received(:send).with('42["unsubscribe","rejected"]')
+
+      replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false, close_for_shutdown: nil)
+      replacement_handlers = {}
+      stub_transport(replacement, replacement_handlers)
+      allow(transport).to receive(:reconnectable?).and_return(true)
+      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+      websocket.reconnect
+      receive_frame('0{}', replacement_handlers)
+      expect(replacement).to have_received(:send).with('421["subscribe","retained"]').once
+      expect(replacement).not_to have_received(:send).with(/"subscribe","rejected"/)
+    end
+
     it 'reuses a canceled order book subscription slot for an unsubscribe when the queue is full' do
       stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
       delta = :lightning_board_BTC_JPY
@@ -1917,6 +1947,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       poll_after(1_000)
       expect(failure_notifications.pop(timeout: 5))
         .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
+      client.unsubscribe(:lightning_ticker_BTC_JPY)
+      expect(transport).to have_received(:send).with('42["unsubscribe","lightning_ticker_BTC_JPY"]').once
       expect(subscription_failed).to have_received(:call).once
       receive_frame('432["late rejection"]')
       receive_frame('42["lightning_executions_BTC_JPY",1]')
