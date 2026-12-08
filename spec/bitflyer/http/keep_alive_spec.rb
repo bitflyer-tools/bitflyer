@@ -181,6 +181,15 @@ describe 'HTTPS connection reuse' do
       proxy_env.each_key { |key| ENV[key] = previous[key] }
     end
 
+    it 'reports the proxy endpoint when the TCP connection is refused' do
+      port = listener.addr[1]
+      allow(TCPSocket).to receive(:new).with('127.0.0.1', port, nil, nil).and_raise(Errno::ECONNREFUSED)
+
+      expect { client.ticker }.to raise_error(
+        Errno::ECONNREFUSED, /Failed to open TCP connection to 127\.0\.0\.1:#{port}\b/
+      )
+    end
+
     context 'with credentials in the proxy URL' do
       let(:proxy_url) { "http://proxy-user:p%40ss@127.0.0.1:#{listener.addr[1]}" }
 
