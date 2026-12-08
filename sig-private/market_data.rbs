@@ -2,6 +2,7 @@ module Bitflyer
   module MarketData
     SIZE_PATTERN: Regexp
 
+    private def self.execution_price: (untyped) -> price
     private def self.execution_size: (untyped) -> Rational
     private def self.valid_size_decimal?: (String) -> bool
 
