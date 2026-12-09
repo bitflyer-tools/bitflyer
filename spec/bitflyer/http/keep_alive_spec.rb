@@ -170,6 +170,8 @@ describe 'HTTPS connection reuse' do
     let(:hostname) { 'origin.invalid' }
     let(:limit) { 64 * 1024 }
     let(:connect_status) { "HTTP/1.1 200 Connection Established\r\n" }
+    let(:connect_line) { "CONNECT #{hostname}:#{listener.addr[1]} HTTP/1.1" }
+    let(:transport) { Bitflyer::HTTP.const_get(:Transport) }
     let(:proxy_url) { "http://127.0.0.1:#{listener.addr[1]}" }
 
     around do |example|
@@ -188,6 +190,64 @@ describe 'HTTPS connection reuse' do
       expect { client.ticker }.to raise_error(
         Errno::ECONNREFUSED, /Failed to open TCP connection to 127\.0\.0\.1:#{port}\b/
       )
+    end
+
+    it 'retries a GET after incomplete CONNECT headers and reads the origin response' do
+      serve do
+        first_connect = respond_with_incomplete_connect_headers
+        with_socket(listener) do |socket|
+          second_connect = read_request(socket)
+          socket.write("#{connect_status}\r\n")
+          tls = OpenSSL::SSL::SSLSocket.new(socket, context)
+          tls.accept
+          [first_connect, second_connect, respond(tls)]
+        ensure
+          tls&.close
+        end
+      end
+
+      expect(client.markets).to eq('status' => 'ok')
+      expect(server_result).to eq([connect_line, connect_line, 'GET /v1/markets HTTP/1.1'])
+    end
+
+    it 'raises EOFError after two incomplete CONNECT responses for a GET' do
+      serve { Array.new(2) { respond_with_incomplete_connect_headers } }
+
+      expect { client.markets }.to raise_error(EOFError)
+      expect(transport).to have_received(:start).twice
+      expect(server_result).to eq([connect_line, connect_line])
+    end
+
+    it 'uses the original deadline while retrying CONNECT' do
+      stub_const('Bitflyer::HTTP::REQUEST_TIMEOUT', 0.75)
+      serve do
+        first_connect = respond_with_incomplete_connect_headers { sleep 0.45 }
+        second_connect = respond_with_incomplete_connect_headers { |socket| IO.select([socket], nil, nil, 0.45) }
+        [first_connect, second_connect]
+      end
+
+      expect { client.markets }.to raise_error(Bitflyer::HTTP::RequestTimeoutError)
+      expect(server_result).to eq([connect_line, connect_line])
+    end
+
+    it 'raises EOFError after one incomplete CONNECT response for a POST' do
+      private_client = Bitflyer.http_private_client('key', 'secret')
+      serve { respond_with_incomplete_connect_headers }
+
+      expect { private_client.cancel_all_child_orders }.to raise_error(EOFError)
+      expect(transport).to have_received(:start).once
+      expect(server_result).to eq(connect_line)
+    ensure
+      private_client&.close
+    end
+
+    def respond_with_incomplete_connect_headers
+      with_socket(listener) do |socket|
+        request = read_request(socket)
+        socket.write("#{connect_status}X-Partial: header\r\n")
+        yield socket if block_given?
+        request
+      end
     end
 
     context 'with credentials in the proxy URL' do

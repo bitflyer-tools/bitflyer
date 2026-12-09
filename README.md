@@ -116,6 +116,7 @@ If the response has no body, the client returns `nil`.
 If the connection closes before the response headers end or before the declared body length is
 received, the client retries a GET once and raises `EOFError` if the retry is also incomplete.
 A POST raises `EOFError` without retrying.
+This also applies when the connection closes before the proxy's CONNECT response headers end.
 Retried authenticated GET requests use a fresh timestamp and signature.
 
 Each HTTP request has a 30-second deadline covering the wait for another request on the same client,
