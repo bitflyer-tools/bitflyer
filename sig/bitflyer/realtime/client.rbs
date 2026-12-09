@@ -1,11 +1,32 @@
 module Bitflyer
   module Realtime
-    PUBLIC_EVENT_NAMES: Array[String]
-    MARKETS: Array[String]
-    PUBLIC_CHANNEL_NAMES: Array[String]
-    PRIVATE_CHANNEL_NAMES: Array[String]
-    CHANNEL_NAMES: Array[String]
+    PUBLIC_EVENT_NAMES: _ChannelNames
+    MARKETS: _ChannelNames
+    PUBLIC_CHANNEL_NAMES: _ChannelNames
+    PRIVATE_CHANNEL_NAMES: _ChannelNames
+    CHANNEL_NAMES: _ChannelNames
     SOCKET_HOST: String
+
+    interface _ChannelNames
+      def each: () -> Enumerator[String, _ChannelNames]
+              | () { (String) -> void } -> _ChannelNames
+      def map: [T] () { (String) -> T } -> Array[T]
+             | () -> Enumerator[String, Array[untyped]]
+      def include?: (untyped name) -> bool
+      def []: (int index) -> String?
+            | (int start, int length) -> Array[String]?
+            | (Range[Integer?] range) -> Array[String]?
+      def fetch: (int index) -> String
+               | [T] (int index, T default) -> (String | T)
+               | [I < _ToInt, T] (I index) { (I index) -> T } -> (String | T)
+      def first: () -> String?
+               | (int count) -> Array[String]
+      def last: () -> String?
+              | (int count) -> Array[String]
+      def empty?: () -> bool
+      def length: () -> Integer
+      def size: () -> Integer
+    end
 
     def self.channel_setter_name: (String channel_name) -> String
 
