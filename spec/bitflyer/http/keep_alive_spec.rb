@@ -190,6 +190,22 @@ describe 'HTTPS connection reuse' do
       )
     end
 
+    it 'reports a proxy authentication challenge and closes the proxy socket before TLS' do
+      serve do
+        with_socket(listener) do |socket|
+          request = read_request(socket)
+          socket.write("HTTP/1.1 407 Proxy Authentication Required\r\n" \
+                       "Proxy-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\n\r\n")
+          [request, read_after_connect_response(socket)]
+        end
+      end
+
+      expect { client.ticker }.to raise_error(Net::HTTPClientException, /407.*Proxy Authentication Required/) do |error|
+        expect(error.response).to be_a(Net::HTTPProxyAuthenticationRequired)
+      end
+      expect(server_result).to eq(["CONNECT #{hostname}:#{listener.addr[1]} HTTP/1.1", nil])
+    end
+
     context 'with credentials in the proxy URL' do
       let(:proxy_url) { "http://proxy-user:p%40ss@127.0.0.1:#{listener.addr[1]}" }
 
