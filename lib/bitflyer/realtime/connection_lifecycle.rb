@@ -21,6 +21,7 @@ module Bitflyer
         @lock = Mutex.new
         @shutdown_lock = Mutex.new
         @monitor_wakeup = ConditionVariable.new
+        @close_observers = CloseObserverDispatcher.new
         @stopped = @authentication_rejected = false
       end
 
@@ -105,7 +106,7 @@ module Bitflyer
 
           @events.reset.call(socket)
           advance_reconnect_delay
-          transport = Transport.new(ssl_context: tls_context)
+          transport = Transport.new(ssl_context: tls_context, close_observers: @close_observers)
           register_transport_handlers(transport)
           @connection = ConnectionAttempt.new(transport, "#{@host}/socket.io/?transport=websocket")
         end

@@ -1,0 +1,10 @@
+module Bitflyer
+  module Realtime
+    class CloseObserverDispatcher
+      type observer = ^(untyped) -> void
+
+      def initialize: () -> void
+      def dispatch: (observer, untyped) -> void
+    end
+  end
+end
