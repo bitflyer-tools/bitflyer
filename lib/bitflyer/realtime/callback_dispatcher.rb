@@ -17,7 +17,9 @@ module Bitflyer
       def initialize(lock, &resolve_callback)
         @lock = lock
         @resolve_callback = resolve_callback
-        @callback_queue = []
+        @callback_queue = {}
+        @callback_queue.compare_by_identity
+        @pending_callbacks_by_channel = {}
         @pending_callback_counts = Hash.new(0)
         @callback_wakeup = ConditionVariable.new
         clear_callback_queue
@@ -74,12 +76,9 @@ module Bitflyer
       end
 
       def discard_channel_callbacks(channel_name)
-        @callback_queue.delete_if do |kind, event|
-          next false unless kind == :market_data && event[1] == channel_name
-
-          @pending_callback_counts[kind] -= 1
-          adjust_payload_bytes(kind, -event.first)
-          true
+        @pending_callbacks_by_channel.delete(channel_name)&.each do |event|
+          @callback_queue.delete(event)
+          release_callback_capacity(:market_data, event)
         end
       end
 
@@ -131,7 +130,9 @@ module Bitflyer
 
       def push_callback(kind, event)
         @callback_worker ||= Thread.new { deliver_callbacks }
-        @callback_queue << [kind, event]
+        @callback_queue[event] = kind
+        channel = event[1]
+        (@pending_callbacks_by_channel[channel] ||= []) << event if channel
         @pending_callback_counts[kind] += 1
         adjust_payload_bytes(kind, event.first)
         @callback_wakeup.signal
@@ -156,11 +157,25 @@ module Bitflyer
           entry = @callback_queue.shift
           next unless entry
 
-          kind, event = entry
-          @pending_callback_counts[kind] -= 1
-          adjust_payload_bytes(kind, -event.first)
+          event, kind = entry
+          unindex_callback(event)
+          release_callback_capacity(kind, event)
           event
         end
+      end
+
+      def unindex_callback(event)
+        channel = event[1]
+        return unless channel
+
+        pending = @pending_callbacks_by_channel.fetch(channel)
+        pending.shift
+        @pending_callbacks_by_channel.delete(channel) if pending.empty?
+      end
+
+      def release_callback_capacity(kind, event)
+        @pending_callback_counts[kind] -= 1
+        adjust_payload_bytes(kind, -event.first)
       end
 
       def deliver_callback(channel, token, message, socket)
@@ -186,6 +201,7 @@ module Bitflyer
 
       def clear_callback_queue
         @callback_queue.clear
+        @pending_callbacks_by_channel.clear
         @pending_callback_counts.clear
         @pending_callback_bytes = 0
         @pending_failure_bytes = 0

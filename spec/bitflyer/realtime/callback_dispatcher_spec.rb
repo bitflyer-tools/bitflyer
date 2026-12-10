@@ -100,6 +100,40 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     expect(Array.new(4) { received.pop(timeout: 5) }).to eq([:running, :failure, 'fresh', :ready])
   end
 
+  it 'visits only pending entries for the canceled channels' do
+    channels = Array.new(512) { |index| :"ticker_#{index}" }
+    channels.each { |channel| dispatcher.enqueue_callback(channel, token, 0, transport) }
+    visits = 0
+    trace = TracePoint.new(:b_call) do |event|
+      visits += 1 if event.method_id == :discard_channel_callbacks
+    end
+
+    lock.synchronize do
+      trace.enable { dispatcher.discard_channel_callbacks(:missing) }
+      expect(visits).to eq(0)
+
+      trace.enable { channels.each { |channel| dispatcher.discard_channel_callbacks(channel) } }
+      expect(visits).to eq(channels.size)
+    end
+  end
+
+  it 'reclaims count and bytes for interleaved events while preserving FIFO order' do
+    stub_const("#{described_class}::CALLBACK_QUEUE_LIMIT", 4)
+    stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 4)
+    dispatcher.enqueue_callback(:removed, token, 3, transport)
+    dispatcher.enqueue_callback(:kept, token, 1, transport)
+    dispatcher.enqueue_failure(transport, 0) { received << :failure }
+    dispatcher.enqueue_callback(:removed, token, 3, transport)
+    dispatcher.enqueue_ready(transport) { received << :ready }
+    dispatcher.enqueue_callback(:kept, token, 2, transport)
+    lock.synchronize { dispatcher.discard_channel_callbacks(:removed) }
+    dispatcher.enqueue_callback(:removed, token, 10, transport)
+    dispatcher.enqueue_ready(transport) { received << :done }
+    resume << true
+
+    expect(Array.new(7) { received.pop(timeout: 5) }).to eq([:running, 1, :failure, :ready, 2, 10, :done])
+  end
+
   it 'stops sizing repeated oversized payloads before visiting their remaining values' do
     stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 2_048)
     pending = 'a' * 1_024
