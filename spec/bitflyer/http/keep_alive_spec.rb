@@ -485,6 +485,57 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with chunked response framing' do
+    [false, true].each do |gzip|
+      context "with #{gzip ? 'gzip' : 'plain'} content" do
+        let(:chunk) { gzip ? Zlib.gzip('{}') : '{}' }
+        let(:size) { chunk.bytesize.to_s(16) }
+        let(:headers) do
+          "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n" +
+            (gzip ? "Content-Encoding: gzip\r\n" : '') + "\r\n"
+        end
+
+        {
+          'a prefixed chunk size' => ->(size, chunk) { " #{size}\r\n#{chunk}\r\n0\r\n\r\n" },
+          'an invalid chunk extension' => ->(size, chunk) { "#{size};x=\r\n#{chunk}\r\n0\r\n\r\n" },
+          'a bare LF after the chunk size' => ->(size, chunk) { "#{size}\n#{chunk}\r\n0\r\n\r\n" },
+          'an invalid chunk data terminator' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\r0\r\n\r\n" },
+          'a malformed final chunk size' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\n+0\r\n\r\n" }
+        }.each do |description, payload|
+          it "rejects #{description} and opens a fresh connection on the next request" do
+            serve do
+              disconnected = with_socket do |socket|
+                read_request(socket)
+                socket.write(headers + payload.call(size, chunk))
+                socket.gets
+              end
+              with_socket { |socket| respond(socket) }
+              disconnected
+            end
+
+            expect { client.ticker }.to raise_error(Net::HTTPBadResponse)
+            expect(client.ticker).to eq('status' => 'ok')
+            expect(server_result).to be_nil
+          end
+        end
+
+        it 'accepts extensions and trailers on a reusable connection' do
+          serve do
+            with_socket do |socket|
+              read_request(socket)
+              socket.write(headers + "#{size} ; flag; key = \"a\\\";b\"\r\n#{chunk}\r\n00;end\r\nX-Trailer: yes\r\n\r\n")
+              respond(socket)
+            end
+          end
+
+          expect(client.ticker).to eq({})
+          expect(client.ticker).to eq('status' => 'ok')
+          server_result
+        end
+      end
+    end
+  end
+
   context 'with concatenated gzip members' do
     let(:markets) { [{ 'product_code' => 'BTC_JPY' }, { 'product_code' => 'ETH_JPY' }] }
     let(:first_member) { Zlib.gzip('[{"product_code":"BTC_JPY"},') }

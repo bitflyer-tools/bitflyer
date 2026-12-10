@@ -51,6 +51,42 @@ module Bitflyer
     end
     private_constant :BoundedBufferedIO
 
+    module StrictChunkFraming
+      TOKEN = /[!#$%&'*+\-.^_`|~0-9A-Za-z]++/
+      QUOTED_STRING = /"(?:[\t\x20\x21\x23-\x5b\x5d-\x7e\x80-\xff]|\\[\t\x20-\x7e\x80-\xff])*+"/n
+      EXTENSION = /[ \t]*+;[ \t]*+#{TOKEN}(?:[ \t]*+=[ \t]*+(?:#{TOKEN}|#{QUOTED_STRING}))?/n
+      CHUNK_SIZE_LINE = /\A([0-9a-fA-F]++)(?:#{EXTENSION})*+\r\n\z/n
+
+      private
+
+      # Net::HTTP supplies the destination and the raw or inflating body reader.
+      def read_chunked(dest, chunk_data_io)
+        loop do
+          size = read_chunk_size
+          break if size.zero?
+
+          chunk_data_io.read(size, dest)
+          raise Net::HTTPBadResponse, 'Invalid chunk data terminator' unless @socket.read(2) == "\r\n"
+        end
+        loop { break if read_chunk_line == "\r\n" }
+      end
+
+      def read_chunk_size
+        hex = CHUNK_SIZE_LINE.match(read_chunk_line)&.[](1)
+        raise Net::HTTPBadResponse, 'Invalid chunk size line' unless hex
+
+        hex.hex
+      end
+
+      def read_chunk_line
+        line = @socket.readuntil("\n")
+        raise Net::HTTPBadResponse, 'Invalid chunk metadata line ending' unless line.end_with?("\r\n")
+
+        line
+      end
+    end
+    private_constant :StrictChunkFraming
+
     class Transport < Net::HTTP
       private
 
@@ -164,6 +200,7 @@ module Bitflyer
         read_body = lambda do |response|
           @socket.line_limit_error = ResponseChunkMetadataTooLargeError
           @socket.line_bytes_remaining = response.chunked? ? MAX_RESPONSE_CHUNK_METADATA_BYTES : nil
+          response.extend(StrictChunkFraming) if response.chunked?
           on_response&.call(response)
         end
         super(request, &read_body)

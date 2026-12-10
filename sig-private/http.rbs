@@ -41,6 +41,8 @@ module Net
 
     def readuntil: (String terminator, ?bool? ignore_eof, ?limit: Integer?) -> String
 
+    def read: (Integer length) -> String
+
     private
 
     def rbuf_size: () -> Integer
@@ -92,6 +94,22 @@ module Bitflyer
 
     class BoundedBufferedIO < Net::BufferedIO
       include BoundedResponseLineReads
+    end
+
+    module StrictChunkFraming
+      TOKEN: Regexp
+      QUOTED_STRING: Regexp
+      EXTENSION: Regexp
+      CHUNK_SIZE_LINE: Regexp
+      @socket: Net::BufferedIO
+
+      private
+
+      def read_chunked: (untyped dest, untyped chunk_data_io) -> void
+
+      def read_chunk_size: () -> Integer
+
+      def read_chunk_line: () -> String
     end
 
     class Transport < Net::HTTP
