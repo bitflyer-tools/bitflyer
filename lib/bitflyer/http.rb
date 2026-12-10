@@ -150,26 +150,26 @@ module Bitflyer
       end
 
       def send_request(request)
-        http = (@http ||= Transport.start(
-          @uri.host.to_s, @uri.port, use_ssl: true, keep_alive_timeout: 10, max_retries: 0, ignore_eof: false
-        ))
-        request_with_retry(http, request)
+        request_with_retry(request)
       rescue StandardError
         close_session
         raise
       end
 
-      def request_with_retry(http, request)
+      def request_with_retry(request)
         # Each attempt buffers its own body, so a failed GET can restart safely.
         retry_get = request.method == 'GET'
         begin
+          http = (@http ||= Transport.start(
+            @uri.host.to_s, @uri.port, use_ssl: true, keep_alive_timeout: 10, max_retries: 0, ignore_eof: false
+          ))
           sign_request(request, request.path, request.body)
           http.request(request) { |response| response.body = read_response_body(response) }
         rescue Net::OpenTimeout, RequestTimeoutError
           raise
         rescue Timeout::Error, IOError, Errno::ECONNRESET, Errno::ECONNABORTED,
-               Errno::EPIPE, Errno::ETIMEDOUT, OpenSSL::SSL::SSLError
-          raise unless retry_get
+               Errno::EPIPE, Errno::ETIMEDOUT, OpenSSL::SSL::SSLError => e
+          raise unless retry_get && (@http || e.is_a?(EOFError))
 
           retry_get = false
           retry
