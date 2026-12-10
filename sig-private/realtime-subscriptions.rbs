@@ -178,7 +178,8 @@ module Bitflyer
 
       @lock: Mutex
       @resolve_callback: ^(Symbol, Object?, Transport?) -> message_callback?
-      @callback_queue: Array[[callback_kind, callback_event]]
+      @callback_queue: Hash[callback_event, callback_kind]
+      @pending_callbacks_by_channel: Hash[Symbol, Array[callback_event]]
       @pending_callback_counts: Hash[callback_kind, Integer]
       @pending_callback_bytes: Integer
       @pending_failure_bytes: Integer
@@ -209,6 +210,8 @@ module Bitflyer
       def adjust_payload_bytes: (callback_kind, Integer) -> void
       def deliver_callbacks: () -> void
       def next_callback_event: () -> callback_event?
+      def unindex_callback: (callback_event) -> void
+      def release_callback_capacity: (callback_kind, callback_event) -> void
       def deliver_callback: (Symbol?, Object?, untyped, Transport?) -> void
       def report_callback_failure: () -> void
       def active_callback_transport?: (Transport?) -> boolish
