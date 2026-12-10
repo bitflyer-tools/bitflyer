@@ -1,6 +1,7 @@
 module Bitflyer
   module HTTP
     REQUEST_TIMEOUT: Integer
+    GZIP_INPUT_BYTES: Integer
 
     class Connection
       private

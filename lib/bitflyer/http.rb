@@ -15,7 +15,8 @@ module Bitflyer
     MAX_RESPONSE_HEADER_BYTES = 64 * 1024
     MAX_RESPONSE_CHUNK_METADATA_BYTES = 64 * 1024
     REQUEST_TIMEOUT = 30
-    private_constant :REQUEST_TIMEOUT
+    GZIP_INPUT_BYTES = 256
+    private_constant :REQUEST_TIMEOUT, :GZIP_INPUT_BYTES
 
     Response = Struct.new(:body)
 
@@ -216,16 +217,17 @@ module Bitflyer
       end
 
       def inflate_members(inflater, chunk)
-        until chunk.empty?
+        offset = 0
+        while offset < chunk.bytesize
           inflater.reset if inflater.finished?
+          # Ruby zlib copies unused input at member boundaries, so bound the lookahead.
+          input = chunk.byteslice(offset, GZIP_INPUT_BYTES) || ''
           previous_input = inflater.total_in
-          inflater.inflate(chunk) do |output|
+          inflater.inflate(input) do |output|
             yield output
             nil
           end
-          break unless inflater.finished?
-
-          chunk = chunk.byteslice((inflater.total_in - previous_input)..) || ''
+          offset += inflater.finished? ? inflater.total_in - previous_input : input.bytesize
         end
       end
 

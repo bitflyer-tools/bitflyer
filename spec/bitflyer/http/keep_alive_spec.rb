@@ -424,8 +424,16 @@ describe 'HTTPS connection reuse' do
       server_result
     end
 
-    it 'parses JSON when a member header spans HTTP chunks' do
-      chunks = [first_member + second_member.byteslice(0, 1), second_member.byteslice(1..)]
+    it 'parses JSON after hundreds of empty members in one read' do
+      compressed = first_member + Zlib.gzip('') * 800 + second_member
+      serve { with_socket { |socket| respond_with_gzip(socket, compressed) } }
+
+      expect(client.markets).to eq(markets)
+      server_result
+    end
+
+    it 'parses JSON when the member header, payload, and trailer span HTTP chunks' do
+      chunks = [first_member + second_member.byteslice(0, 1)] + second_member.byteslice(1..).bytes.map(&:chr)
       serve do
         with_socket do |socket|
           read_request(socket)
@@ -471,12 +479,12 @@ describe 'HTTPS connection reuse' do
       end
     end
 
-    it 'returns a decoded text response exactly at the byte limit' do
-      body = ("é" * (limit / 2)).b
-      compressed = Zlib.gzip(body)
-      serve { with_socket { |socket| respond_with_gzip(socket, compressed) } }
+    it 'returns decoded text from multiple members exactly at the byte limit' do
+      half_body = ("é" * (limit / 4)).b
+      member = Zlib.gzip(half_body)
+      serve { with_socket { |socket| respond_with_gzip(socket, member * 2) } }
 
-      expect(client.health).to eq(body)
+      expect(client.health).to eq(half_body * 2)
       server_result
     end
   end
