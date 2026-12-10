@@ -17,7 +17,7 @@ bundle install
 
 ## Run the checks
 
-Run the same test, formatting, lint, and type-check commands used by
+Run the same test, formatting, lint, type-check, and build commands used by
 [CI](.github/workflows/test.yml):
 
 ```sh
@@ -26,6 +26,7 @@ bundle exec rubocop --only Layout
 bundle exec rubocop --except Layout
 ruby script/generate_realtime_signatures.rb --check
 bundle exec rake steep
+gem build --strict bitflyer.gemspec
 ```
 
 To check the GitHub Actions workflows locally, run `actionlint` from the

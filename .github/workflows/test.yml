@@ -78,4 +78,4 @@ jobs:
           COVERAGE: true
         run: bundle exec rspec
       - name: Build gem
-        run: gem build bitflyer.gemspec
+        run: gem build --strict bitflyer.gemspec
