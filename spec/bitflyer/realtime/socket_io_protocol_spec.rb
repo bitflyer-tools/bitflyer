@@ -1,0 +1,41 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe Bitflyer::Realtime::SocketIOProtocol do
+  describe '.decode_setup' do
+    it 'defaults both missing heartbeat settings' do
+      expect(described_class.decode_setup('{"sid":"session"}')).to eq(interval_ms: 25_000, timeout_ms: 60_000)
+    end
+
+    it 'truncates a fractional interval and defaults a missing timeout' do
+      expect(described_class.decode_setup('{"pingInterval":1000.9}')).to eq(interval_ms: 1_000, timeout_ms: 60_000)
+    end
+
+    it 'truncates a fractional timeout and defaults a missing interval' do
+      expect(described_class.decode_setup('{"pingTimeout":2000.9}')).to eq(interval_ms: 25_000, timeout_ms: 2_000)
+    end
+
+    it 'accepts the minimum interval and a zero timeout' do
+      expect(described_class.decode_setup('{"pingInterval":1,"pingTimeout":0}')).to eq(interval_ms: 1, timeout_ms: 0)
+    end
+
+    [
+      '[]',
+      '{"pingInterval":"1000"}',
+      '{"pingInterval":0.9}',
+      '{"pingInterval":1e999}',
+      '{"pingTimeout":null}',
+      '{"pingTimeout":-0.1}',
+      '{"pingTimeout":1e999}'
+    ].each do |json|
+      it "rejects #{json}" do
+        expect(described_class.decode_setup(json)).to be_nil
+      end
+    end
+
+    it 'raises a parse error for malformed JSON' do
+      expect { described_class.decode_setup('{') }.to raise_error(JSON::ParserError)
+    end
+  end
+end
