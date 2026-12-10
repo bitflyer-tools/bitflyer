@@ -75,6 +75,7 @@ def validate_private_constants_are_hidden(signatures)
     ::Bitflyer::HTTP::Private::ParentOrderValidator::PARENT_ORDER_CONDITION_COUNTS
     ::Bitflyer::HTTP::Private::ParentOrderValidator::PARENT_ORDER_REQUIRED_FIELDS
     ::Bitflyer::HTTP::Private::ParentOrderValidator::PARENT_ORDER_CONDITION_FIELDS
+    ::Bitflyer::HTTP::Private::RequestNumberValidator
     ::Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE
   ].each do |constant|
     name = RBS::TypeName.parse(constant)
