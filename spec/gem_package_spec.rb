@@ -49,7 +49,8 @@ describe 'Gem package' do
 
       expect(archive.contents).to include('lib/bitflyer.rb', 'exe/bitflyer-console', 'sig/bitflyer.rbs', *signatures)
       expect(archive.contents).not_to include(*driver_shim_paths)
-      expect(archive.spec.executables).to eq(['bitflyer-console'])
+      expect(archive.spec.executables).to eq(%w[bitflyer-console bitflyer-record-executions])
+      expect(archive.contents).to include('exe/bitflyer-record-executions')
       expect(archive.contents.grep(%r{\A(?:test|spec|features)/})).to be_empty
       expect(archive.contents.sort).to eq(checkout.contents.sort)
       expect_readme_screenshot(checkout, File.join(directory, 'checkout'))

@@ -326,6 +326,12 @@ You can set lambda to get realtime events.
 
 `{event_name}` and `{product_code}` are defined in [channels.rb](./lib/bitflyer/realtime/channels.rb).
 
+#### Record live executions
+
+**Requires master** for `bitflyer-record-executions`. Capture public executions
+for one product as newline-delimited JSON without API credentials. See
+[the recorder guide](docs/realtime.md#record-live-executions) for capture and OHLCV examples.
+
 #### Live order book
 
 **Requires master** for `order_book`, `release_order_book`, and `shutdown`.

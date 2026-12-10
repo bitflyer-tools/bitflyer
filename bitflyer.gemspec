@@ -15,13 +15,14 @@ Gem::Specification.new do |spec|
   spec.homepage      = 'https://github.com/bitflyer-tools/bitflyer'
   spec.license       = 'MIT'
   package_paths      = %w[
-    lib/**/*.rb exe/bitflyer-console sig{,-private}/**/*.rbs docs/**/* *.md LICENSE.txt bitflyer.gemspec
+    lib/**/*.rb exe/bitflyer-console exe/bitflyer-record-executions
+    sig{,-private}/**/*.rbs docs/**/* *.md LICENSE.txt bitflyer.gemspec
     .github/images/public-markets.png
   ]
   package_files = Dir.glob(package_paths, base: __dir__) - ['sig-private/websocket-driver.rbs']
   spec.files         = package_files.select { |path| File.file?(File.join(__dir__, path)) }.sort
   spec.bindir        = 'exe'
-  spec.executables   = ['bitflyer-console']
+  spec.executables   = %w[bitflyer-console bitflyer-record-executions]
   spec.require_paths = ['lib']
 
   spec.add_dependency 'irb'

@@ -1,0 +1,83 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'bitflyer'
+require 'json'
+require 'time'
+
+class ExecutionRecorder
+  def initialize(product_code)
+    @channel = :"lightning_executions_#{product_code}"
+    @stop = Queue.new
+    @lock = Mutex.new
+  end
+
+  def run
+    %w[INT TERM].each { |signal| Signal.trap(signal) { @stop << :stop } }
+    log("Connecting for #{@channel}")
+    client = Bitflyer.realtime_client
+    subscribe(client)
+    @stop.pop
+    @lock.synchronize do
+      @stopped = true
+      raise @failure if @failure
+    end
+  ensure
+    client&.shutdown
+  end
+
+  private
+
+  def subscribe(client)
+    client.disconnected = lambda do |error|
+      handle_callback { log("Disconnected (possible data gap): #{error || 'connection closed'}") }
+    end
+    client.subscription_failed = lambda do |channel, error|
+      handle_callback { raise "Subscription failed for #{channel}: #{error.inspect}" }
+    end
+    client.subscribe(@channel) { |executions| handle_callback { write(executions) } }
+    client.ready = -> { handle_callback { log("Connection ready for #{@channel}") } }
+  end
+
+  def handle_callback
+    @lock.synchronize do
+      return if @stopped || @failure
+
+      begin
+        yield
+      rescue StandardError => e
+        @failure = e
+        @stop << :failure
+      end
+    end
+  end
+
+  def write(executions)
+    executions.each do |execution|
+      $stdout.write("#{JSON.generate(execution)}\n")
+      $stdout.flush
+    end
+  end
+
+  def log(message)
+    warn "#{Time.now.utc.iso8601} #{message}"
+  end
+end
+
+usage = 'Usage: bitflyer-record-executions PRODUCT_CODE'
+if ARGV == ['--help'] || ARGV == ['-h']
+  puts usage
+  exit 0
+end
+
+unless ARGV.size == 1 && ARGV.first.match?(/\A[A-Z0-9]+(?:_[A-Z0-9]+)*\z/)
+  warn usage
+  exit 1
+end
+
+begin
+  ExecutionRecorder.new(ARGV.first).run
+rescue StandardError => e
+  warn "#{Time.now.utc.iso8601} Recording failed (#{e.class}): #{e.message}"
+  exit 1
+end
