@@ -81,4 +81,5 @@ public_client.board(product_code: 'BTC_JPY')
 
 Set both `BITFLYER_API_KEY` and `BITFLYER_API_SECRET` in the environment before
 starting the console to also get a `private_client`.
+The console disables saving IRB history for sessions with a `private_client`.
 See the [private HTTP API reference](private-http.md) for available methods.
