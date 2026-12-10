@@ -29,6 +29,17 @@ describe Bitflyer::Realtime::Client do
     expect(client.public_send(:child_order_events=, callback)).to equal(callback)
   end
 
+  it 'protects the channel used by a generated callback setter' do
+    original_name = 'lightning_board_snapshot_BTC_JPY'
+    channel_name = Bitflyer::Realtime::CHANNEL_NAMES.fetch(0)
+    expect { channel_name.replace('unexpected') }.to raise_error(FrozenError)
+
+    expect(websocket_client).to receive(:subscribe).with(channel_name: original_name.to_sym)
+    client.board_snapshot_btc_jpy = callback
+  ensure
+    channel_name.replace(original_name) if channel_name && !channel_name.frozen?
+  end
+
   it 'forwards subscription failure callbacks to the websocket client' do
     failure_callback = ->(_channel, _error) {}
     expect(websocket_client).to receive(:subscription_failed=).with(failure_callback)

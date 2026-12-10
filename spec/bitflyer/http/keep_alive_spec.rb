@@ -170,6 +170,7 @@ describe 'HTTPS connection reuse' do
     let(:hostname) { 'origin.invalid' }
     let(:limit) { 64 * 1024 }
     let(:connect_status) { "HTTP/1.1 200 Connection Established\r\n" }
+    let(:early_hints) { "HTTP/1.1 103 Early Hints\r\nLink: </hint>; rel=preload\r\n\r\n" }
     let(:proxy_url) { "http://127.0.0.1:#{listener.addr[1]}" }
 
     around do |example|
@@ -197,6 +198,22 @@ describe 'HTTPS connection reuse' do
       expect { client.ticker }.to raise_error(
         Errno::ECONNREFUSED, /Failed to open TCP connection to 127\.0\.0\.1:#{port}\b/
       )
+    end
+
+    it 'reports a proxy authentication challenge and closes the proxy socket before TLS' do
+      serve do
+        with_socket(listener) do |socket|
+          request = read_request(socket)
+          socket.write("HTTP/1.1 407 Proxy Authentication Required\r\n" \
+                       "Proxy-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\n\r\n")
+          [request, read_after_connect_response(socket)]
+        end
+      end
+
+      expect { client.ticker }.to raise_error(Net::HTTPClientException, /407.*Proxy Authentication Required/) do |error|
+        expect(error.response).to be_a(Net::HTTPProxyAuthenticationRequired)
+      end
+      expect(server_result).to eq(["CONNECT #{hostname}:#{listener.addr[1]} HTTP/1.1", nil])
     end
 
     context 'with credentials in the proxy URL' do
@@ -245,11 +262,12 @@ describe 'HTTPS connection reuse' do
       end
     end
 
-    it 'establishes a tunnel at the CONNECT limit and applies an independent origin header limit' do
+    it 'establishes a tunnel after multiple informational replies at the CONNECT limit and uses a separate origin limit' do
+      informational = "HTTP/1.1 100 Continue\r\n\r\n#{early_hints}"
       serve do
         with_socket(listener) do |socket|
           read_request(socket)
-          socket.write(padded_headers(connect_status, limit))
+          socket.write(informational + padded_headers(connect_status, limit - informational.bytesize))
           tls = OpenSSL::SSL::SSLSocket.new(socket, context)
           tls.accept
           read_request(tls)
@@ -264,6 +282,34 @@ describe 'HTTPS connection reuse' do
       expect(client.ticker).to eq({})
       expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
       server_result
+    end
+
+    it 'raises the final CONNECT error and closes the proxy socket before starting TLS' do
+      serve do
+        with_socket(listener) do |socket|
+          read_request(socket)
+          socket.write("#{early_hints}HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n")
+          read_after_connect_response(socket)
+        end
+      end
+
+      expect { client.ticker }.to raise_error(Net::HTTPClientException) { |error|
+        expect(error.response.code).to eq('407')
+      }
+      expect(server_result).to be_nil
+    end
+
+    it 'closes the proxy socket when informational and final CONNECT headers together exceed the limit' do
+      serve do
+        with_socket(listener) do |socket|
+          read_request(socket)
+          socket.write(early_hints + padded_headers(connect_status, limit - early_hints.bytesize + 1))
+          read_after_connect_response(socket)
+        end
+      end
+
+      expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseHeadersTooLargeError)
+      expect(server_result).to be_nil
     end
   end
 

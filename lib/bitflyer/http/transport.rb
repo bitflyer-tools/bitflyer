@@ -93,7 +93,10 @@ module Bitflyer
         socket.line_limit_error = ResponseHeadersTooLargeError
         socket.line_bytes_remaining = MAX_RESPONSE_HEADER_BYTES
         socket.write(connect_request)
-        Net::HTTPResponse.read_new(socket).value
+        loop do
+          response = Net::HTTPResponse.read_new(socket)
+          break response.value unless response.is_a?(Net::HTTPInformation)
+        end
       end
 
       def connect_request

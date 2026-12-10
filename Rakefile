@@ -40,6 +40,7 @@ task :validate_public_signatures do
     validate_websocket_subscription_signature(signatures)
     validate_private_product_code_signatures(signatures)
     validate_websocket_channel_snapshot_signatures(signatures)
+    validate_realtime_channel_constant_signatures(signatures)
     validate_order_book_side_signatures(signatures)
     validate_private_constants_are_hidden(signatures)
   end
@@ -101,6 +102,24 @@ def validate_websocket_channel_snapshot_signatures(signatures)
     unless methods.sort == expected.sort
       abort "Unexpected methods on WebSocketClient##{reader}: #{methods.sort.inspect}"
     end
+  end
+end
+
+def validate_realtime_channel_constant_signatures(signatures)
+  loader = RBS::EnvironmentLoader.new
+  PUBLIC_SIGNATURE_LIBRARIES.each { |library| loader.add(library: library) }
+  loader.add(path: Pathname(signatures))
+  environment = RBS::Environment.from_loader(loader).resolve_type_names
+  builder = RBS::DefinitionBuilder.new(env: environment)
+
+  %w[PUBLIC_EVENT_NAMES MARKETS PUBLIC_CHANNEL_NAMES PRIVATE_CHANNEL_NAMES CHANNEL_NAMES].each do |constant|
+    name = RBS::TypeName.parse("::Bitflyer::Realtime::#{constant}")
+    type = environment.constant_decls.fetch(name).decl.type
+    abort "Expected #{name} to use a read-only interface" unless type.is_a?(RBS::Types::Interface)
+
+    methods = builder.build_interface(type.name).methods.keys
+    expected = %i[each map include? [] fetch first last empty? length size]
+    abort "Unexpected methods on #{name}: #{methods.sort.inspect}" unless methods.sort == expected.sort
   end
 end
 

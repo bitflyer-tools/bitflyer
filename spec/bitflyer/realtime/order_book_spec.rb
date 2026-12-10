@@ -149,6 +149,8 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
 
     board(delta)
     expect(book.current).to equal(view)
+    board(delta, bids: [[8, 1]], asks: [[0, 1]])
+    expect(book.current).to equal(view)
     board(delta, bids: [[8, 1], [7, 0]], asks: [[0, 1], [10, 2]])
     expect(book.current).to equal(view)
   end
@@ -839,6 +841,29 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(snapshot, bids: [[8, 1]])
     expect(book).to be_ready
     expect(book.current.bids.map(&:price)).to eq([8])
+  end
+
+  it 'allows single-level replacements and removals at the depth limit but rejects a new price' do
+    stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 1)
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, bids: [[8, 1]])
+
+    board(delta, bids: [[8.0, 2]])
+    expect(book.top_of_book.best_bid).to have_attributes(price: eql(8.0), size: 2)
+
+    board(delta, bids: [[8, 0]])
+    expect(book).to be_ready
+    expect(book.current.bids).to be_empty
+    expect(book.top_of_book.best_bid).to be_nil
+
+    board(delta, bids: [[9, 1]])
+    expect(book.top_of_book.best_bid.price).to eq(9)
+
+    board(delta, bids: [[10, 1]])
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
   end
 
   it 'invalidates the book when a single snapshot exceeds the configured level limit' do

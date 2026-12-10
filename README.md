@@ -133,9 +133,10 @@ informational responses and line endings. Exceeding this limit raises
 opens a new connection.
 
 The HTTP client rejects `https://` proxy URLs with `ArgumentError` before opening a connection.
-When an HTTPS connection uses an HTTP proxy, the proxy's CONNECT response status line and
-headers have a separate 64 KiB limit. Exceeding it raises the same error and closes the
-proxy socket before the TLS handshake with the origin.
+
+When an HTTPS connection uses an HTTP proxy, the CONNECT status lines and headers share
+a separate 64 KiB limit across informational replies and the final response. Exceeding
+it raises the same error and closes the proxy socket before the TLS handshake with the origin.
 
 Chunked responses have a separate 64 KiB (65,536 byte) limit shared by the chunk-size lines,
 extensions, and trailer section, including their line endings. Exceeding this limit raises
@@ -442,7 +443,13 @@ callback already running to finish.
 The realtime client's `websocket_client` reference and the WebSocket client's transport reference
 (`websocket_client`) are read-only. The realtime lifecycle manages connection replacement.
 Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
-client handles the event. Registering again for the same event replaces its observer.
+client handles the event. Registering again for the same event replaces its observer
+for future notifications.
+Each transport delivers `:open` and `:message` notifications in order on a worker thread.
+The queue holds up to 16 pending notifications in addition to the one being delivered.
+When the queue is full, the transport drops new notifications and continues handling frames.
+On disconnect, the worker drains queued notifications and then exits. The `:close` observer
+runs independently and can arrive before queued notifications finish.
 If an observer raises a `StandardError`, the transport ignores it and continues processing frames while connected.
 A close observer receives the error, or `nil` when the connection closes without an error.
 

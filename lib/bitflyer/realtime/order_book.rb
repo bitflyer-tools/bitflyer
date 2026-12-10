@@ -181,12 +181,30 @@ module Bitflyer
       end
 
       def merge_side(side, levels, index)
+        return false if levels.empty?
+        return !merge_level(side, levels.fetch(0), index).nil? if levels.size == 1
+
+        merge_levels(side, levels, index)
+      end
+
+      def merge_levels(side, levels, index)
         updates = level_updates(levels)
         upserts, removals = updates.keys.partition { |key| updates.fetch(key).size.positive? }
         prepare_side_update(side, index, upserts, removals)
 
         removed = removals.reduce(false) { |changed, key| !remove_level(side, index, key).nil? || changed }
         upserts.reduce(removed) { |changed, key| !set_level(side, index, key, updates.fetch(key)).nil? || changed }
+      end
+
+      def merge_level(side, entry, index)
+        level = parse_level(entry)
+        return unless level
+
+        key = level.price.to_r
+        return remove_level(side, index, key) unless level.size.positive?
+
+        check_depth(side.size + 1) unless side.key?(key)
+        set_level(side, index, key, level)
       end
 
       def best_level(side, index)
@@ -210,17 +228,22 @@ module Bitflyer
       def level_updates(levels)
         # @type var updates: Hash[Rational, Level]
         updates = {}
-        levels.each do |level|
-          price = level.fetch('price')
-          size = level.fetch('size')
-          unless valid_level_number?(price) && valid_level_number?(size)
-            raise ArgumentError, 'Order book price and size must be finite non-negative numbers ' \
-                                 "(integers limited to #{MAX_LEVEL_INTEGER_BITS} bits)"
-          end
-
-          updates[price.to_r] = Level.new(price: price, size: size) unless price.zero?
+        levels.each do |entry|
+          level = parse_level(entry)
+          updates[level.price.to_r] = level if level
         end
         updates
+      end
+
+      def parse_level(entry)
+        price = entry.fetch('price')
+        size = entry.fetch('size')
+        unless valid_level_number?(price) && valid_level_number?(size)
+          raise ArgumentError, 'Order book price and size must be finite non-negative numbers ' \
+                               "(integers limited to #{MAX_LEVEL_INTEGER_BITS} bits)"
+        end
+
+        Level.new(price: price, size: size) unless price.zero?
       end
 
       def set_level(side, index, key, level)

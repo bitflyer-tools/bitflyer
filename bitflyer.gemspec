@@ -18,7 +18,7 @@ Gem::Specification.new do |spec|
     lib/**/*.rb exe/bitflyer-console sig{,-private}/**/*.rbs docs/**/* *.md LICENSE.txt bitflyer.gemspec
     .github/images/public-markets.png
   ]
-  package_files = Dir.glob(package_paths, base: __dir__)
+  package_files = Dir.glob(package_paths, base: __dir__) - ['sig-private/websocket-driver.rbs']
   spec.files         = package_files.select { |path| File.file?(File.join(__dir__, path)) }.sort
   spec.bindir        = 'exe'
   spec.executables   = ['bitflyer-console']

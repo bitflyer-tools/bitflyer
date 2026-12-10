@@ -44,9 +44,11 @@ describe 'Gem package' do
       export_source(source)
       checkout = build_package(root, File.join(directory, 'checkout.gem'))
       archive = build_package(source, File.join(directory, 'archive.gem'))
-      signatures = Dir.glob('sig{,-private}/**/*.rbs', base: source)
+      driver_shim_paths = %w[sig/websocket-driver.rbs sig-private/websocket-driver.rbs]
+      signatures = Dir.glob('sig{,-private}/**/*.rbs', base: source) - driver_shim_paths
 
       expect(archive.contents).to include('lib/bitflyer.rb', 'exe/bitflyer-console', 'sig/bitflyer.rbs', *signatures)
+      expect(archive.contents).not_to include(*driver_shim_paths)
       expect(archive.spec.executables).to eq(['bitflyer-console'])
       expect(archive.contents.grep(%r{\A(?:test|spec|features)/})).to be_empty
       expect(archive.contents.sort).to eq(checkout.contents.sort)
