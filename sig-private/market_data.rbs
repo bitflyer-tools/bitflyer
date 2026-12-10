@@ -3,6 +3,7 @@ module Bitflyer
     SIZE_PATTERN: Regexp
     SIZE_ERROR: String
 
+    private def self.execution_time: (untyped) -> Time
     private def self.execution_price: (untyped) -> price
     private def self.execution_size: (untyped) -> Rational
     private def self.float_size: (Float) -> Rational

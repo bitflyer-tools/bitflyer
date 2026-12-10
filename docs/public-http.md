@@ -59,11 +59,11 @@ end
 Use a positive integer interval in seconds. The helper returns hashes with
 `:start` (a UTC `Time`), `:open`, `:high`, `:low`, and `:close` (integers
 or finite floats), and `:volume` (the total execution size as a Float).
-Buckets start at multiples of the interval from the Unix epoch.
-A trade at the end of one bucket belongs to
-the next. Timestamps without an offset are interpreted as UTC. Open and
-close follow execution timestamps, with lower execution IDs first when
-timestamps tie.
+Buckets start at multiples of the interval from the Unix epoch. A trade at
+the end of one bucket belongs to the next. Timestamps without an offset are
+interpreted as UTC. Execution timestamps longer than 64 bytes or with more
+than nine fractional digits raise `ArgumentError`. Open and close follow
+execution timestamps, with lower execution IDs first when timestamps tie.
 
 Execution sizes accept integers, finite floats, and decimal strings with an
 optional sign and scientific exponent. Decimal representations may use up to
