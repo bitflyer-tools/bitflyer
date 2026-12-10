@@ -64,7 +64,7 @@ module Bitflyer
 
         connected = connection.established?(@log)
       rescue SocketError, Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::ETIMEDOUT,
-             Errno::EHOSTUNREACH, Errno::ENETDOWN, Errno::ENETUNREACH, Errno::EPIPE, Timeout::Error => e
+             Errno::EHOSTUNREACH, Errno::ENETDOWN, Errno::ENETUNREACH, Errno::EPIPE, EOFError, Timeout::Error => e
         @log.call(e)
         @log.call(e.backtrace&.join("\n"))
       ensure

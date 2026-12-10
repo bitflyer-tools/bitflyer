@@ -206,9 +206,17 @@ module Bitflyer
         socket = OpenSSL::SSL::SSLSocket.new(tcp, context)
         socket.sync_close = true
         socket.hostname = hostname
-        connected = socket.connect
+        connected = complete_tls_handshake(socket)
       ensure
         tcp&.close unless connected
+      end
+
+      def complete_tls_handshake(socket)
+        socket.connect
+      rescue OpenSSL::SSL::SSLError => e
+        raise unless e.message.end_with?(': unexpected eof while reading')
+
+        raise EOFError, e.message
       end
 
       def read_messages
