@@ -441,7 +441,13 @@ callback already running to finish.
 The realtime client's `websocket_client` reference and the WebSocket client's transport reference
 (`websocket_client`) are read-only. The realtime lifecycle manages connection replacement.
 Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
-client handles the event. Registering again for the same event replaces its observer.
+client handles the event. Registering again for the same event replaces its observer
+for future notifications.
+Each transport delivers `:open` and `:message` notifications in order on a worker thread.
+The queue holds up to 16 pending notifications in addition to the one being delivered.
+When the queue is full, the transport drops new notifications and continues handling frames.
+On disconnect, the worker drains queued notifications and then exits. The `:close` observer
+runs independently and can arrive before queued notifications finish.
 If an observer raises a `StandardError`, the transport ignores it and continues processing frames while connected.
 A close observer receives the error, or `nil` when the connection closes without an error.
 
