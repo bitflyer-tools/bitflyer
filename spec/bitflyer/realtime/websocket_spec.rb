@@ -45,13 +45,14 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'transport observers' do
 
     expect(protocol).to have_received(:opened).once
     expect(book.current.best_bid.price).to eq(8)
+    expect(Array.new(4) { observed.pop(timeout: 5) }).to eq([:open, greeting, '431[null]', snapshot])
 
     exposed_transport.close
 
     expect(book.current).to be_nil
     expect(disconnected.pop(timeout: 5)).to eq([nil])
     expect(disconnected).to be_empty
-    expect(Array.new(5) { observed.pop(timeout: 5) }).to eq([:open, greeting, '431[null]', snapshot, [:close, nil, nil]])
+    expect(observed.pop(timeout: 5)).to eq([:close, nil, nil])
     expect(observed).to be_empty
   end
 end

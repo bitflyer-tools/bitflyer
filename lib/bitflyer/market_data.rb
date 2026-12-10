@@ -11,8 +11,7 @@ module Bitflyer
       buckets = {}
       executions.each do |execution|
         # @type var order: Bucket::order
-        timestamp = execution.fetch('exec_date').strip
-        time = Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
+        time = execution_time(execution.fetch('exec_date'))
         start = time.to_i.div(interval) * interval
         price = execution_price(execution.fetch('price'))
         size = execution_size(execution.fetch('size'))
@@ -24,8 +23,19 @@ module Bitflyer
       buckets.keys.sort.map { |start| buckets.fetch(start).candle(Time.at(start).utc) }
     end
 
+    def self.execution_time(value)
+      unless value.is_a?(String) && value.bytesize <= 64 && !value.match?(/\.\d{10}/)
+        raise ArgumentError, 'execution timestamp must be a string of at most 64 bytes and 9 fractional digits'
+      end
+
+      timestamp = value.strip
+      Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
+    end
+    private_class_method :execution_time
+
     SIZE_PATTERN = /\A[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?\z/i
-    private_constant :SIZE_PATTERN
+    SIZE_ERROR = 'execution size must be a finite decimal within the supported precision and exponent limits'
+    private_constant :SIZE_PATTERN, :SIZE_ERROR
 
     def self.execution_price(value)
       return value if value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)
@@ -35,22 +45,30 @@ module Bitflyer
     private_class_method :execution_price
 
     def self.execution_size(value)
-      error = 'execution size must be a finite decimal within the supported precision and exponent limits'
       case value
       when Integer
-        raise ArgumentError, error if value.bit_length > Float::MAX_EXP
-      when String, Float
-        # Their decimal representations are bounded below.
+        raise ArgumentError, SIZE_ERROR if value.bit_length > Float::MAX_EXP
+      when Float
+        return float_size(value)
+      when String
+        # Its decimal representation is bounded below.
       else
-        raise ArgumentError, error
+        raise ArgumentError, SIZE_ERROR
       end
 
       decimal = validated_size_decimal(value.to_s)
-      raise ArgumentError, error unless decimal
+      raise ArgumentError, SIZE_ERROR unless decimal
 
-      Rational(decimal, exception: false) || raise(ArgumentError, error)
+      Rational(decimal, exception: false) || raise(ArgumentError, SIZE_ERROR)
     end
     private_class_method :execution_size
+
+    def self.float_size(value)
+      raise ArgumentError, SIZE_ERROR unless value.finite?
+
+      Rational(value.to_s)
+    end
+    private_class_method :float_size
 
     def self.validated_size_decimal(decimal)
       return unless decimal.bytesize <= 320 && decimal.ascii_only?

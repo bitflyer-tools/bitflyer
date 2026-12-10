@@ -1,6 +1,8 @@
 module Bitflyer
   module Realtime
     class Transport
+      MAX_PENDING_OBSERVERS: Integer
+
       @ssl_context: OpenSSL::SSL::SSLContext?
       @close_observers: CloseObserverDispatcher
       @socket: (OpenSSL::SSL::SSLSocket | TCPSocket)?
@@ -18,7 +20,11 @@ module Bitflyer
       @close_lock: Mutex
       @lifecycle_handlers: Hash[Symbol, ^(untyped, ?(^() -> void)?) -> void]
       @observers: Hash[Symbol, (^(untyped) -> void)?]
+      @observer_queue: Thread::SizedQueue[[observer, untyped]]
+      @observer_worker: Thread?
       @events: Array[[Symbol, untyped]]
+
+      type observer = ^(untyped) -> void
 
       def reconnectable?: () -> bool
       def queue_text: (String data) -> void
@@ -50,9 +56,9 @@ module Bitflyer
 
       def notify_close: (untyped error, StandardError? close_error) -> void
 
-      def notify_event: (Symbol event, untyped payload) -> void
-
-      def notify_observer: ((^(untyped) -> void)? observer, untyped payload) -> void
+      def enqueue_observer: (Symbol event, untyped payload) -> void
+      def deliver_observers: () -> void
+      def call_observer: (observer?, untyped payload) -> void
 
       def close_socket: ((OpenSSL::SSL::SSLSocket | TCPSocket)?) -> StandardError?
     end

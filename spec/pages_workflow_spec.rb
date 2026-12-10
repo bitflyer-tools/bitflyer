@@ -32,6 +32,12 @@ describe 'Pages workflow' do
     expect(probe.fetch('if')).to eq("github.ref == 'refs/heads/master'")
   end
 
+  it 'disables credential persistence in checkout' do
+    checkout = steps.find { |step| step['uses']&.start_with?('actions/checkout@') }
+
+    expect(checkout.fetch('with').fetch('persist-credentials')).to be(false)
+  end
+
   it 'gates artifact upload and deployment on the same publishing decision' do
     upload = steps.find { |step| step['uses']&.start_with?('actions/upload-pages-artifact@') }
     deploy = workflow.fetch('jobs').fetch('deploy')

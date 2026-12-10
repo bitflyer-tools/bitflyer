@@ -39,6 +39,29 @@ describe Bitflyer::MarketData do
     ])
   end
 
+  it 'orders fractional executions within a second and preserves the next candle boundary' do
+    executions = [
+      execution(3, ' 2026-12-03T09:00:59.999999998+09 ', 100, 1),
+      execution(1, '2026-12-03T09:00:59.999999999+0900', 101, 1),
+      execution(2, '2026-12-03T00:01:00Z', 102, 1)
+    ]
+
+    expect(described_class.ohlcv(executions, interval: 60)).to eq([
+      { start: Time.utc(2026, 12, 3), open: 100, high: 101, low: 100, close: 101, volume: 2.0 },
+      { start: Time.utc(2026, 12, 3, 0, 1), open: 102, high: 102, low: 102, close: 102, volume: 1.0 }
+    ])
+  end
+
+  it 'rejects overlong or overly precise JSON timestamps before converting them to Time' do
+    timestamps = ['2026-12-03T00:00:00.1234567890Z', "#{' ' * 65}2026-12-03T00:00:00Z"]
+    expect(Time).not_to receive(:iso8601)
+
+    timestamps.each do |timestamp|
+      record = JSON.parse(JSON.generate(execution(1, timestamp, 100, 1)))
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution timestamp/)
+    end
+  end
+
   it 'returns no candles for an empty enumerable' do
     expect(described_class.ohlcv([], interval: 60)).to eq([])
   end
@@ -78,6 +101,22 @@ describe Bitflyer::MarketData do
     expect(volumes).to eq([10.0, 10.0, 10.0])
   end
 
+  it 'sums float sizes through their decimal representations' do
+    sizes = [0.1, 0.2, -0.3]
+    executions = sizes.each_with_index.map { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(0.0)
+  end
+
+  it 'accepts finite float extremes without validating them as strings' do
+    expect(described_class).not_to receive(:validated_size_decimal)
+
+    [Float::MAX, -Float::MAX, Float::MIN, 0.0.next_float].each do |size|
+      record = execution(1, '2026-12-03T00:00:00Z', 100, size)
+      expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eq(size)
+    end
+  end
+
   it 'rejects out-of-range JSON sizes before converting any of them to Rational' do
     sizes = ['0e1000000', '1e-1000000', '2e308', '2.e308', "0.#{'1' * 309}", '1' * 321, 10**309]
     expect(described_class).not_to receive(:Rational)
@@ -89,7 +128,7 @@ describe Bitflyer::MarketData do
   end
 
   it 'rejects nondecimal and nonfinite sizes' do
-    [nil, true, [], {}, '1/2', Float::NAN, Float::INFINITY].each do |size|
+    [nil, true, [], {}, '1/2', Float::NAN, Float::INFINITY, -Float::INFINITY].each do |size|
       record = execution(1, '2026-12-03T00:00:00Z', 100, size)
       expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution size/)
     end
