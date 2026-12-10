@@ -447,6 +447,22 @@ describe 'HTTPS connection reuse' do
       server_result
     end
 
+    it 'raises for a truncated final gzip member and opens a fresh connection on the next request' do
+      truncated_member = second_member.byteslice(0...-1)
+      serve do
+        closed = with_socket do |socket|
+          respond_with_gzip(socket, first_member + truncated_member)
+          socket.gets.nil?
+        end
+        with_socket { |socket| respond_with_gzip(socket, first_member + second_member) }
+        closed
+      end
+
+      expect { client.markets }.to raise_error(Zlib::BufError)
+      expect(client.markets).to eq(markets)
+      expect(server_result).to be(true)
+    end
+
     it 'rejects members that individually fit but together exceed 10 MiB' do
       member = Zlib.gzip('a' * (5 * 1024 * 1024 + 1))
       serve { with_socket { |socket| respond_with_gzip(socket, member + member) } }
