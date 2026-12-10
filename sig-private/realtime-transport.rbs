@@ -42,6 +42,7 @@ module Bitflyer
       def setup_driver: () -> WebSocket::Driver
 
       def connect_tls: (URI::Generic) -> (OpenSSL::SSL::SSLSocket | TCPSocket)
+      def complete_tls_handshake: (OpenSSL::SSL::SSLSocket) -> OpenSSL::SSL::SSLSocket
 
       def read_messages: () -> void
 

@@ -40,6 +40,26 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     connect_to_trusted_server
   end
 
+  it 'retries after the peer closes during TLS startup and reaches readiness' do
+    allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring).and_call_original
+    @server = Thread.new do
+      socket = listener.accept
+      header = socket.read(5)
+      socket.read(header.byteslice(3, 2).unpack1('n'))
+    ensure
+      socket&.close
+    end
+
+    @client = described_class.new(host: host, key: nil, secret: nil)
+    ready = Queue.new
+    @client.ready = -> { ready << true }
+    server_result
+    serve(trusted_certificate) { |socket| answer_heartbeats(socket) }
+
+    expect(ready.pop(timeout: 5)).to be(true)
+    expect(@client.websocket_client).to be_open
+  end
+
   it 'reports a stalled WebSocket upgrade once before retrying the TLS connection' do
     stub_const('Bitflyer::Realtime::Transport::HANDSHAKE_TIMEOUT', 0.2)
     start_handshake = Queue.new
