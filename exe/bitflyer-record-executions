@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require 'bitflyer'
+require 'io/wait'
 require 'json'
 require 'time'
 
@@ -18,10 +19,8 @@ class ExecutionRecorder
     client = Bitflyer.realtime_client
     subscribe(client)
     @stop.pop
-    @lock.synchronize do
-      @stopped = true
-      raise @failure if @failure
-    end
+    @stopped = true
+    @lock.synchronize { raise @failure if @failure }
   ensure
     client&.shutdown
   end
@@ -54,8 +53,20 @@ class ExecutionRecorder
 
   def write(executions)
     executions.each do |execution|
-      $stdout.write("#{JSON.generate(execution)}\n")
-      $stdout.flush
+      break if @stopped
+
+      write_line("#{JSON.generate(execution)}\n")
+    end
+  end
+
+  def write_line(line)
+    until line.empty? || @stopped
+      written = $stdout.write_nonblock(line, exception: false)
+      if written == :wait_writable
+        $stdout.wait_writable(0.1)
+      else
+        line = line.byteslice(written..)
+      end
     end
   end
 

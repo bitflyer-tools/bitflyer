@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'bitflyer'
+require 'io/wait'
 require 'json'
 require 'open3'
 require 'rbconfig'
@@ -36,7 +37,7 @@ describe 'exe/bitflyer-record-executions' do
             if ENV['REJECT_SUBSCRIPTION']
               subscription_failed.call(@channel, 'invalid channel')
             else
-              @callback.call(#{executions.inspect})
+              @callback.call(execution_batch)
               disconnected.call(EOFError.new('connection lost'))
               callback.call
             end
@@ -45,6 +46,14 @@ describe 'exe/bitflyer-record-executions' do
 
         def shutdown
           warn 'Stub client shut down'
+        end
+
+        private
+
+        def execution_batch
+          return [{ 'payload' => 'x' * (2 * 1024 * 1024) }] if ENV['BLOCK_STDOUT']
+
+          #{executions.inspect}
         end
       end
 
@@ -85,6 +94,17 @@ describe 'exe/bitflyer-record-executions' do
         expect(process.value).to be_success
         expect(output.read).to be_empty
         expect(error.read).to eq("Stub client shut down\n")
+      end
+    end
+
+    it "shuts down on SIG#{signal} while the stdout pipe stays open and unread" do
+      run_recorder(env: { 'BLOCK_STDOUT' => '1' }) do |input, output, error, process|
+        input.puts
+        output.wait_readable
+
+        Process.kill(signal, process.pid)
+        expect(process.value).to be_success
+        expect(error.read).to include('Stub client shut down')
       end
     end
   end

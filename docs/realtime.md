@@ -89,7 +89,8 @@ acknowledgment at or after the deadline also triggers the timeout. Call
 
 Run the installed command with one product code. It subscribes to public
 executions without API credentials and writes one JSON object per line in
-arrival order. Press Ctrl-C or send SIGTERM to stop the capture.
+arrival order. Press Ctrl-C or send SIGTERM to stop the capture. If output is
+blocked when you stop, the final line may be incomplete.
 
 ```sh
 bitflyer-record-executions BTC_JPY > btc-jpy.ndjson
