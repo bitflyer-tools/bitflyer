@@ -73,9 +73,9 @@ module Bitflyer
         @log.call 'Received pong'
       end
 
-      def setup(body)
-        @ping_interval = body['pingInterval']&.to_i || 25_000
-        @ping_timeout = body['pingTimeout']&.to_i || 60_000
+      def setup(interval_ms:, timeout_ms:)
+        @ping_interval = interval_ms
+        @ping_timeout = timeout_ms
         @last_ping_at = @last_pong_at = Time.now.to_i
         @ping_write = @pong_deadline = nil
         @last_ping_monotonic = monotonic_milliseconds

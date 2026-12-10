@@ -120,7 +120,7 @@ module Bitflyer
       def schedule_ping: (Transport) -> Thread?
       def wait_pong: () -> void
       def receive_pong: (?socket: Transport?) -> void
-      def setup: (untyped) -> void
+      def setup: (interval_ms: Integer, timeout_ms: Integer) -> void
 
       private
 
@@ -138,7 +138,9 @@ module Bitflyer
       SUBSCRIPTION_ACK: Regexp
       FIRST_SUBSCRIPTION_ID: Integer
 
-      def self.decode_setup: (String) -> Hash[String, untyped]?
+      type heartbeat_settings = { interval_ms: Integer, timeout_ms: Integer }
+
+      def self.decode_setup: (String) -> heartbeat_settings?
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
       def self.acknowledge_subscription: (SubscriptionSession, Integer, String, Transport?) -> void
@@ -176,7 +178,7 @@ module Bitflyer
 
       def accept_authentication_response: (Transport?) -> bool
       def reject_authentication: (String, socket: Transport?) -> void
-      def apply_setup: (Hash[String, untyped]?, Transport?) -> bool
+      def apply_setup: (SocketIOProtocol::heartbeat_settings?, Transport?) -> bool
       def awaiting_setup?: (session_deadline) -> bool
       def authentication_deadline: () -> [Integer, :authentication]?
       def session_deadline_elapsed?: (deadline) -> bool

@@ -14,10 +14,13 @@ module Bitflyer
       def self.decode_setup(json)
         body = JSON.parse(json)
         return unless body.is_a?(Hash)
-        return unless valid_heartbeat_value?(body.fetch('pingInterval', 1), 1)
-        return unless valid_heartbeat_value?(body.fetch('pingTimeout', 0), 0)
 
-        body
+        interval_ms = body.fetch('pingInterval', 25_000)
+        timeout_ms = body.fetch('pingTimeout', 60_000)
+        return unless valid_heartbeat_value?(interval_ms, 1)
+        return unless valid_heartbeat_value?(timeout_ms, 0)
+
+        { interval_ms: interval_ms.to_i, timeout_ms: timeout_ms.to_i }
       end
 
       def self.encode_authentication(params)

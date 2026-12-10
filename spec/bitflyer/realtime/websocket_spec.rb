@@ -720,10 +720,10 @@ describe Bitflyer::Realtime::WebSocketClient do
         expect(session.ping_timeout).to be_nil
       end
 
-      receive_message('0{"pingInterval":1000,"pingTimeout":2000}')
+      receive_message('0{"pingInterval":1000.9}')
       expect(socket).to have_received(:queue_text).with(start_with('420["auth",')).once
       expect(session.ping_interval).to eq(1000)
-      expect(session.ping_timeout).to eq(2000)
+      expect(session.ping_timeout).to eq(60_000)
 
       receive_message('430[null]')
       expect(socket).to have_received(:send).with('421["subscribe","child_order_events"]').once

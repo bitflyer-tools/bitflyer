@@ -148,13 +148,13 @@ module Bitflyer
         end
       end
 
-      def apply_setup(body, socket)
+      def apply_setup(settings, socket)
         @connection.synchronize do
-          return false if !body || @connection.inactive? || !@connection.transport.equal?(socket)
+          return false if !settings || @connection.inactive? || !@connection.transport.equal?(socket)
 
           return false unless awaiting_setup?(@session_deadline)
 
-          @heartbeat.setup(body)
+          @heartbeat.setup(**settings)
           # @type var established: :established
           established = :established
           @session_deadline = authentication_deadline || established
