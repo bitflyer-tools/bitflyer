@@ -189,7 +189,6 @@ module Bitflyer
         end
         body unless result.nil?
       ensure
-        # Net::HTTP may try to read the chunk terminator while unwinding.
         raise ResponseTooLargeError if oversized
       end
 
