@@ -276,6 +276,7 @@ describe 'HTTPS connection reuse' do
 
       expect { client.ticker }.to raise_error(Net::HTTPClientException, /407.*Proxy Authentication Required/) do |error|
         expect(error.response).to be_a(Net::HTTPProxyAuthenticationRequired)
+        expect(error.response.code).to eq('407')
       end
       expect(server_result).to eq(["CONNECT #{hostname}:#{listener.addr[1]} HTTP/1.1", nil])
     end

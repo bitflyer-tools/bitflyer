@@ -15,6 +15,13 @@ response from bitFlyer. For a failed private request, try the
 [public market walkthrough](getting-started.md) to check whether public
 requests work without credentials.
 
+## An HTTP proxy rejects CONNECT with 407
+
+If an HTTPS request through an HTTP proxy raises `Net::HTTPClientException`,
+check whether `error.response.code == "407"`. This status means the proxy
+requires authentication and rejected CONNECT before the client reached bitFlyer.
+Check the configured proxy credentials.
+
 ## An HTTP request raises `Bitflyer::HTTP::RequestTimeoutError`
 
 Each request has a 30-second deadline. This includes time spent waiting for
