@@ -133,6 +133,8 @@ informational responses and line endings. Exceeding this limit raises
 `Bitflyer::HTTP::ResponseHeadersTooLargeError` and closes the connection. The next request
 opens a new connection.
 
+The HTTP client rejects `https://` proxy URLs with `ArgumentError` before opening a connection.
+
 When an HTTPS connection uses an HTTP proxy, the CONNECT status lines and headers share
 a separate 64 KiB limit across informational replies and the final response. Exceeding
 it raises the same error and closes the proxy socket before the TLS handshake with the origin.

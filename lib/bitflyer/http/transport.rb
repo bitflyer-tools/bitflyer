@@ -55,6 +55,9 @@ module Bitflyer
       private
 
       def connect
+        https_proxy = proxy_from_env? && proxy_uri&.scheme == 'https'
+        raise ArgumentError, 'HTTPS proxies are not supported' if https_proxy || @proxy_use_ssl
+
         return super unless use_ssl? && proxy?
 
         connect_via_proxy
@@ -86,12 +89,7 @@ module Bitflyer
       end
 
       def negotiate_proxy_tunnel(tcp)
-        stream = tcp
-        if @proxy_use_ssl
-          stream = OpenSSL::SSL::SSLSocket.new(tcp)
-          ssl_socket_connect(stream, open_timeout)
-        end
-        socket = buffered_socket(stream)
+        socket = buffered_socket(tcp)
         socket.line_limit_error = ResponseHeadersTooLargeError
         socket.line_bytes_remaining = MAX_RESPONSE_HEADER_BYTES
         socket.write(connect_request)
