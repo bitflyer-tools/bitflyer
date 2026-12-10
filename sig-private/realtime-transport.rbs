@@ -4,6 +4,7 @@ module Bitflyer
       MAX_PENDING_OBSERVERS: Integer
 
       @ssl_context: OpenSSL::SSL::SSLContext?
+      @close_observers: CloseObserverDispatcher
       @socket: (OpenSSL::SSL::SSLSocket | TCPSocket)?
       @write_timeout: Timeout::Error?
       @close_state: (:closing | :closed)?
@@ -60,6 +61,23 @@ module Bitflyer
       def call_observer: (observer?, untyped payload) -> void
 
       def close_socket: ((OpenSSL::SSL::SSLSocket | TCPSocket)?) -> StandardError?
+    end
+  end
+end
+
+module Bitflyer
+  module Realtime
+    class CloseObserverDispatcher
+      type notification = [observer, untyped]
+
+      @lock: Mutex
+      @worker: Thread?
+      @pending: notification?
+
+      private
+
+      def drain: (notification?) -> void
+      def deliver: (observer, untyped) -> void
     end
   end
 end

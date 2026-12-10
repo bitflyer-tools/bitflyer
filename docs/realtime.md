@@ -67,6 +67,11 @@ events. A callback already running can finish. The client restores registered
 subscriptions on reconnect. Call `shutdown` when you finish using the client
 to close the connection and stop automatic reconnection.
 
+Low-level transport observers registered with `Transport#on(:close)` run
+after internal close handling. Each realtime client shares one observer worker
+across reconnects and retains one pending notification. A new close with an
+observer replaces any pending notification and carries its own close reason.
+
 Each connection queues up to 256 outbound WebSocket frames and 8 MiB of
 encoded frame data, including automatic pong replies. If either limit would
 be exceeded, the client discards the queued frames, closes the connection,

@@ -5,6 +5,7 @@ require 'socket'
 require 'timeout'
 require 'uri'
 require 'websocket/driver'
+require_relative 'close_observer_dispatcher'
 
 module Bitflyer
   module Realtime
@@ -27,8 +28,9 @@ module Bitflyer
         end
       end
 
-      def initialize(ssl_context: nil)
+      def initialize(ssl_context: nil, close_observers: CloseObserverDispatcher.new)
         @ssl_context = ssl_context
+        @close_observers = close_observers
         @driver_lock = Mutex.new
         @write_lock = Mutex.new
         @outbound_lock = Mutex.new
@@ -316,7 +318,7 @@ module Bitflyer
         @lifecycle_handlers[:close]&.call(failure, -> { @close_state = :closed })
         @close_state = :closed
         observer = @observers[:close]
-        Thread.new { call_observer(observer, failure) } if observer
+        @close_observers.dispatch(observer, failure) if observer
       end
 
       def call_observer(observer, payload)
