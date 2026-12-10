@@ -11,7 +11,7 @@ Gem::Specification.new do |spec|
   spec.authors       = ['Yuji Ueki']
   spec.email         = ['unhappychoice@gmail.com']
   spec.summary       = 'Bitflyer API wrapper'
-  spec.description   = 'Bitflyer API wrapper'
+  spec.description   = 'Fetch market data, manage orders, and subscribe to realtime events through the bitFlyer API.'
   spec.homepage      = 'https://github.com/bitflyer-tools/bitflyer'
   spec.license       = 'MIT'
   package_paths      = %w[
