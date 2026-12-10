@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'request_number_validator'
+
 module Bitflyer
   module HTTP
     module Private
@@ -41,28 +43,23 @@ module Bitflyer
           required.each do |field|
             raise ArgumentError, "#{field} is required in a parent order condition" if fields.fetch(field, nil).nil?
           end
-          validate_order_numbers(fields)
+          validate_condition_numbers(fields)
           return unless condition_type == 'TRAIL'
 
           raise ArgumentError, 'offset must be a positive Integer' unless fields['offset'].positive?
         end
 
-        def self.validate_order_numbers(fields)
+        def self.validate_condition_numbers(fields)
           fields.each do |field, value|
             case field
-            when :price, 'price', :size, 'size', :trigger_price, 'trigger_price'
-              next if json_number?(value)
-
-              raise ArgumentError, "#{field} must be an Integer or a finite Float"
-            when :minute_to_expire, 'minute_to_expire', :offset, 'offset'
-              raise ArgumentError, "#{field} must be an Integer" unless value.is_a?(Integer)
+            when 'price', 'size', 'trigger_price'
+              RequestNumberValidator.validate_json_number(field, value)
+            when 'minute_to_expire', 'offset'
+              RequestNumberValidator.validate_integer(field, value)
             end
           end
         end
-
-        def self.json_number?(value)
-          value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)
-        end
+        private_class_method :validate_condition_numbers
       end
       private_constant :ParentOrderValidator
     end

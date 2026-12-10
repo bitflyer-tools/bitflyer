@@ -516,6 +516,13 @@ describe Bitflyer::HTTP::Private::Client do
       client.send_child_order(child_order_type: 'LIMIT', side: 'BUY', price: 30_000, size: 0.01, minute_to_expire: 60)
     end
 
+    it 'rejects an invalid price before an invalid size or expiration' do
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
+      expect do
+        client.send_child_order(child_order_type: 'LIMIT', side: 'BUY', price: '1', size: '1', minute_to_expire: false)
+      end.to raise_error(ArgumentError, 'price must be an Integer or a finite Float')
+    end
+
     it 'rejects a fractional expiration before making an HTTP request' do
       expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
       expect { client.send_child_order(child_order_type: 'MARKET', side: 'BUY', size: 1, minute_to_expire: 1.5) }
@@ -576,6 +583,24 @@ describe Bitflyer::HTTP::Private::Client do
         end
 
         client.send_parent_order(parameters: parameters, **order_options)
+      end
+    end
+
+    it 'rejects an invalid request expiration before validating conditions' do
+      expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
+      expect { client.send_parent_order(parameters: [nil], minute_to_expire: false) }
+        .to raise_error(ArgumentError, 'minute_to_expire must be an Integer')
+    end
+
+    {
+      trigger_price: [Float::INFINITY, 'trigger_price must be an Integer or a finite Float'],
+      offset: [1.5, 'offset must be an Integer'],
+      minute_to_expire: [nil, 'minute_to_expire must be an Integer']
+    }.each do |field, (value, message)|
+      it "rejects an invalid #{field} even when it is optional in the condition" do
+        expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
+        expect { client.send_parent_order(parameters: [condition.merge(field => value)]) }
+          .to raise_error(ArgumentError, message)
       end
     end
 

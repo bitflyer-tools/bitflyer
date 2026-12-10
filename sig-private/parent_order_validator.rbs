@@ -12,9 +12,7 @@ module Bitflyer
 
         def self.validate_parent_order_condition: (Hash[String, untyped] fields) -> void
 
-        def self.validate_order_numbers: (Hash[untyped, untyped] fields) -> void
-
-        def self.json_number?: (untyped value) -> bool
+        def self.validate_condition_numbers: (Hash[String, untyped] fields) -> void
       end
     end
   end

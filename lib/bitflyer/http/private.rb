@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'private/parent_order_validator'
+require_relative 'private/request_number_validator'
 
 module Bitflyer
   module HTTP
@@ -56,9 +57,8 @@ module Bitflyer
           raise ArgumentError, 'bank_account_id is required' if bank_account_id.nil?
           raise ArgumentError, 'amount is required' if amount.nil?
           raise ArgumentError, 'currency_code is required' if currency_code.nil?
-          unless ParentOrderValidator.json_number?(amount)
-            raise ArgumentError, 'amount must be an Integer or a finite Float'
-          end
+
+          RequestNumberValidator.validate_json_number(:amount, amount)
 
           body = {
             currency_code: currency_code,
@@ -85,6 +85,9 @@ module Bitflyer
           time_in_force: 'GTC'
         )
           validate_send_child_order_params(product_code, child_order_type, side, size, price)
+          RequestNumberValidator.validate_json_number(:price, price) unless price.nil?
+          RequestNumberValidator.validate_json_number(:size, size)
+          RequestNumberValidator.validate_integer(:minute_to_expire, minute_to_expire) unless minute_to_expire.nil?
 
           body = {
             product_code: product_code,
@@ -95,7 +98,6 @@ module Bitflyer
             minute_to_expire: minute_to_expire,
             time_in_force: time_in_force
           }.delete_if { |_, v| v.nil? }
-          ParentOrderValidator.validate_order_numbers(body)
           @connection.post('/v1/me/sendchildorder', body).body
         end
 
@@ -118,7 +120,7 @@ module Bitflyer
             minute_to_expire: minute_to_expire,
             time_in_force: time_in_force
           }.delete_if { |_, v| v.nil? }
-          ParentOrderValidator.validate_order_numbers(body)
+          RequestNumberValidator.validate_integer(:minute_to_expire, minute_to_expire) unless minute_to_expire.nil?
           normalized_parameters = parameters.map do |condition|
             fields = ParentOrderValidator.normalize_parent_order_condition(condition)
             ParentOrderValidator.validate_parent_order_condition(fields)

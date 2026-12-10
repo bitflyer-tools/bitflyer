@@ -1,0 +1,11 @@
+module Bitflyer
+  module HTTP
+    module Private
+      class RequestNumberValidator
+        def self.validate_json_number: (String | Symbol field, untyped value) -> void
+
+        def self.validate_integer: (String | Symbol field, untyped value) -> void
+      end
+    end
+  end
+end
