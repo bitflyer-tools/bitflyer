@@ -22,6 +22,17 @@ gem install bitflyer
 Use the [v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md)
 for the matching API documentation.
 
+### Install from source
+
+To install a gem built from `master`, use Ruby 3.3 or later and run:
+
+```sh
+git clone --branch master https://github.com/bitflyer-tools/bitflyer.git
+cd bitflyer
+gem build bitflyer.gemspec --output bitflyer-from-source.gem
+gem install ./bitflyer-from-source.gem
+```
+
 ## Quick start
 
 After installing the gem, run this command to print the public BTC/JPY order book snapshot. The public client works without API credentials.
