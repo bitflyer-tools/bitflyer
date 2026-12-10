@@ -47,9 +47,11 @@ describe 'Gem package' do
       driver_shim_paths = %w[sig/websocket-driver.rbs sig-private/websocket-driver.rbs]
       signatures = Dir.glob('sig{,-private}/**/*.rbs', base: source) - driver_shim_paths
 
-      expect(archive.contents).to include('lib/bitflyer.rb', 'exe/bitflyer-console', 'sig/bitflyer.rbs', *signatures)
+      expect(archive.contents).to include(
+        'lib/bitflyer.rb', 'exe/bitflyer-console', 'exe/bitflyer-export', 'sig/bitflyer.rbs', *signatures
+      )
       expect(archive.contents).not_to include(*driver_shim_paths)
-      expect(archive.spec.executables).to eq(['bitflyer-console'])
+      expect(archive.spec.executables).to eq(%w[bitflyer-console bitflyer-export])
       expect(archive.contents.grep(%r{\A(?:test|spec|features)/})).to be_empty
       expect(archive.contents.sort).to eq(checkout.contents.sort)
       expect_readme_screenshot(checkout, File.join(directory, 'checkout'))

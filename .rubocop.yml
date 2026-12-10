@@ -9,6 +9,7 @@ AllCops:
     - 'bitflyer.gemspec'
     - 'lib/**/*.rb'
     - 'exe/bitflyer-console'
+    - 'exe/bitflyer-export'
     - 'script/**/*.rb'
   TargetRubyVersion: 3.3
 Style/Documentation:
