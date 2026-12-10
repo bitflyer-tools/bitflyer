@@ -124,8 +124,9 @@ connection establishment, the full response, and any GET retry. An expired reque
 the active request keeps its connection. If it expires while using the connection, the client closes
 that connection and the next request opens a new one.
 
-HTTP responses outside the 2xx range raise `Bitflyer::HTTP::ResponseError`. The error provides
-the numeric HTTP status in `status` and the raw response body in `body`.
+HTTP responses from the bitFlyer endpoint outside the 2xx range raise
+`Bitflyer::HTTP::ResponseError`. The error provides the numeric HTTP status in `status`
+and the raw response body in `body`.
 
 The HTTP response status line and headers share a 64 KiB (65,536 byte) limit, including
 informational responses and line endings. Exceeding this limit raises
@@ -135,6 +136,8 @@ opens a new connection.
 When an HTTPS connection uses an HTTP proxy, the CONNECT status lines and headers share
 a separate 64 KiB limit across informational replies and the final response. Exceeding
 it raises the same error and closes the proxy socket before the TLS handshake with the origin.
+If the proxy answers CONNECT with `407 Proxy Authentication Required`, the client raises
+`Net::HTTPClientException` during connection setup, with `error.response.code` set to the string `"407"`.
 
 Chunked responses have a separate 64 KiB (65,536 byte) limit shared by the chunk-size lines,
 extensions, and trailer section, including their line endings. Exceeding this limit raises
