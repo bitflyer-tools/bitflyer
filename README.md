@@ -502,6 +502,9 @@ the client drops new notifications and continues handling frames.
 Disconnecting discards pending notifications from that connection and allows the running
 observer to finish. Internal handling, automatic reconnection, and the `:close` observer
 can proceed while an `:open` or `:message` observer is running.
+Each realtime client shares one `:close` observer worker across reconnects. While that
+worker is busy, it holds at most one pending `:close` notification. A new close with a
+registered observer replaces any pending notification.
 If an observer raises a `StandardError`, the transport ignores it and continues processing frames while connected.
 A close observer receives the error, or `nil` when the connection closes without an error.
 
