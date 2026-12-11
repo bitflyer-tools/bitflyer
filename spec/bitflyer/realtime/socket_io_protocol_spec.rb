@@ -3,6 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe Bitflyer::Realtime::SocketIOProtocol do
+  describe '.subscription_sequence' do
+    it 'accepts the latest issued ID when its width increases' do
+      expect(described_class.subscription_sequence('10', 9)).to be_nil
+      expect(described_class.subscription_sequence('10', 10)).to eq(9)
+      expect(described_class.subscription_sequence('11', 10)).to be_nil
+      expect(described_class.subscription_sequence('9', 10)).to eq(8)
+    end
+  end
+
   describe '.decode_setup' do
     it 'defaults both missing heartbeat settings' do
       expect(described_class.decode_setup('{"sid":"session"}')).to eq(interval_ms: 25_000, timeout_ms: 60_000)
