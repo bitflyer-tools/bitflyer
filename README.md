@@ -450,8 +450,9 @@ data messages or subscription errors, respectively. The client drops a new entry
 count limit has already been reached or if adding it would exceed its byte budget.
 Dequeuing or discarding an entry frees its capacity. The limits exclude the running callback.
 Pending entries run in the order they were queued, including `ready` notifications.
-If an event callback raises a `StandardError`, the worker attempts to write a fixed diagnostic to
-standard output and continues delivering queued callbacks even if the write fails.
+If an event callback raises a `StandardError`, a separate worker attempts to write a fixed
+diagnostic to standard output while callback delivery continues. All realtime clients share
+one diagnostic writer, and new diagnostics are dropped while a write is in progress.
 The frame reader discards malformed JSON and skips failed order-book updates without writing
 error diagnostics. A failed update invalidates the book until a valid snapshot arrives, and any
 registered raw callback still receives the original message.

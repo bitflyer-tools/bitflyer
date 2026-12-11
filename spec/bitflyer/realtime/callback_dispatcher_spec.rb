@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require_relative '../../support/blocked_stdout'
 
 RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
+  include BlockedStdout
+
   subject(:dispatcher) do
     described_class.new(lock) { ->(message) { received << message } }
   end
@@ -32,6 +35,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   after do
     lock.synchronize { dispatcher.stop }
     resume.close
+    described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
   end
 
   it 'delivers the next queued callback when stdout is disconnected' do
@@ -55,6 +59,32 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     ensure
       $stdout = original_stdout
     end
+  end
+
+  it 'continues delivery and drops repeated diagnostics while stdout is blocked' do
+    writes = Queue.new
+    worker = nil
+
+    with_blocked_stdout do
+      writer = $stdout
+      allow(writer).to receive(:puts).and_wrap_original do |puts, message|
+        writes << Thread.current
+        puts.call(message)
+      end
+      expect_next_callback_after_failure
+      worker = writes.pop(timeout: 5)
+      expect(worker).to be_a(Thread)
+
+      100.times { dispatcher.enqueue_ready(transport) { raise 'Sensitive callback details' } }
+      dispatcher.enqueue_ready(transport) { received << :done }
+
+      expect(received.pop(timeout: 5)).to eq(:done)
+      expect(worker).to be_alive
+      expect(described_class.instance_variable_get(:@diagnostic_worker)).to equal(worker)
+    end
+
+    expect(worker.join(5)).to eq(worker)
+    expect(writes).to be_empty
   end
 
   it 'delivers a pending disconnect when writing the callback diagnostic fails' do

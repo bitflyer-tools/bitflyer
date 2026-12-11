@@ -2772,11 +2772,20 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
       receive_frame('430[null]')
       receive_frame('431[null]')
 
-      expect do
-        receive_frame('42["child_order_events",{"size":"demo-private-size"}]')
-        receive_frame('42["child_order_events",{"size":2}]')
-        expect(sizes.pop(timeout: 5)).to eq(2)
-      end.to output("Realtime callback failed\n").to_stdout.and output('').to_stderr
+      original_stdout = $stdout
+      IO.pipe do |reader, writer|
+        writer.sync = true
+        $stdout = writer
+        expect do
+          receive_frame('42["child_order_events",{"size":"demo-private-size"}]')
+          receive_frame('42["child_order_events",{"size":2}]')
+          expect(sizes.pop(timeout: 5)).to eq(2)
+          expect(IO.select([reader], nil, nil, 5)).to be_truthy
+          expect(reader.gets).to eq("Realtime callback failed\n")
+        end.to output('').to_stderr
+      ensure
+        $stdout = original_stdout
+      end
     end
 
     it 'requests authentication on handshake and signals readiness on acknowledgement' do
