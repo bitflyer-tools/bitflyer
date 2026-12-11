@@ -34,12 +34,20 @@ module Bitflyer
       end
 
       def self.acknowledge_subscription(subscriptions, id, json, socket)
-        return if id < FIRST_SUBSCRIPTION_ID
-
-        subscriptions.acknowledge_subscription(id - FIRST_SUBSCRIPTION_ID, socket) do
+        subscriptions.acknowledge_subscription(id, socket) do
           arguments = JSON.parse(json)
           [arguments.first] if arguments.is_a?(Array)
         end
+      end
+
+      def self.subscription_sequence(id, next_sequence)
+        if id.is_a?(String)
+          last_id = (next_sequence + FIRST_SUBSCRIPTION_ID - 1).to_s
+          return if id.bytesize > last_id.bytesize || (id.bytesize == last_id.bytesize && id > last_id)
+
+          id = id.to_i
+        end
+        id - FIRST_SUBSCRIPTION_ID if id >= FIRST_SUBSCRIPTION_ID
       end
 
       def self.valid_heartbeat_value?(value, minimum)

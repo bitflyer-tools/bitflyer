@@ -2,6 +2,7 @@
 
 require 'forwardable'
 require_relative 'channels'
+require_relative 'socket_io_protocol'
 require_relative 'subscription_notifications'
 
 module Bitflyer
@@ -96,7 +97,10 @@ module Bitflyer
         result = @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
-          outcome = @registry.acknowledge(id, &decode)
+          sequence = SocketIOProtocol.subscription_sequence(id, @registry.next_subscription_sequence)
+          return unless sequence
+
+          outcome = @registry.acknowledge(sequence, &decode)
           @feeds.invalidate_feed(outcome.first) if outcome.is_a?(Array) && !outcome.last.nil?
           outcome
         end

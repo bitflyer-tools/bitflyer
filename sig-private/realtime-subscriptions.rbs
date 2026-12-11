@@ -11,7 +11,6 @@ module Bitflyer
       @subscription_writer: Mutex
       @channel_callbacks: Hash[Symbol, message_callback?]
       @subscription_tokens: Hash[Symbol, Object]
-      @next_subscription_sequence: Integer
       @setup_subscription_limit: Integer
       @pending_setup_subscription_count: Integer
       @pending_subscription_ids: Hash[Symbol, Integer]
@@ -23,6 +22,7 @@ module Bitflyer
       @subscription_commands: Hash[Object, [Transport?, subscription_command]]
 
       attr_reader lock: Mutex
+      attr_reader next_subscription_sequence: Integer
 
       def initialize: () { (Transport?, subscription_command) -> void } -> void
       def reset: () -> void
@@ -89,7 +89,7 @@ module Bitflyer
       def release_order_book: (product_code: String) -> void
       def unsubscribe: (channel_name: Symbol) -> void
       def subscribe_channels: (?socket: Transport?, ?authenticated: bool) -> void
-      def acknowledge_subscription: (Integer, Transport?) { () -> [untyped]? } -> void
+      def acknowledge_subscription: (Integer | String, Transport?) { () -> [untyped]? } -> void
       def expire: (Transport) -> void
       def subscribed_callback: (Symbol, Object?, Transport?) -> message_callback?
       def deliver: (Symbol, Array[untyped], Transport?) -> void

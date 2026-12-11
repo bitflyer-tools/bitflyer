@@ -10,7 +10,7 @@ module Bitflyer
       RUNTIME_TIMEOUT_ERROR = 'Timed out waiting for subscription acknowledgment'
       private_constant :COMMAND_LIMIT, :ACK_TIMEOUT_MS
 
-      attr_reader :lock
+      attr_reader :lock, :next_subscription_sequence
 
       def initialize(&dispatch)
         @dispatch = dispatch

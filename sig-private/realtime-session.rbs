@@ -144,7 +144,8 @@ module Bitflyer
       def self.decode_setup: (String) -> heartbeat_settings?
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
-      def self.acknowledge_subscription: (SubscriptionSession, Integer, String, Transport?) -> void
+      def self.acknowledge_subscription: (SubscriptionSession, Integer | String, String, Transport?) -> void
+      def self.subscription_sequence: (Integer | String, Integer) -> Integer?
       private def self.valid_heartbeat_value?: (untyped, Integer) -> bool
     end
 
