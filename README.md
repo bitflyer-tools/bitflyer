@@ -468,6 +468,9 @@ The queue holds up to 16 pending notifications in addition to the one being deli
 When the queue is full, the transport drops new notifications and continues handling frames.
 On disconnect, the worker drains queued notifications and then exits. The `:close` observer
 runs independently and can arrive before queued notifications finish.
+Each realtime client shares one `:close` observer worker across reconnects. While that
+worker is busy, it holds at most one pending `:close` notification. A new close with a
+registered observer replaces any pending notification.
 If an observer raises a `StandardError`, the transport ignores it and continues processing frames while connected.
 A close observer receives the error, or `nil` when the connection closes without an error.
 
