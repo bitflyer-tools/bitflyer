@@ -83,6 +83,39 @@ acknowledge it within 10 seconds of the writer starting the request. An
 acknowledgment at or after the deadline also triggers the timeout. Call
 `subscribe` again to retry on the same connection.
 
+## Record live executions
+
+**Requires master** for `bitflyer-record-executions`.
+
+Run the installed command with one product code. It subscribes to public
+executions without API credentials and writes one JSON object per line in
+arrival order. Press Ctrl-C or send SIGTERM to stop the capture. If output is
+blocked when you stop, the final line may be incomplete.
+
+```sh
+bitflyer-record-executions BTC_JPY > btc-jpy.ndjson
+```
+
+From a source checkout, use `bundle exec exe/bitflyer-record-executions` in
+place of the installed command. Use `>>` to append a later capture for the same
+product. Connection and subscription diagnostics go to stderr and include UTC
+timestamps. The client resubscribes on reconnect. Trades can be missing across
+disconnects or when the client's callback queue fills. The recorder does not
+backfill missing trades. A reported subscription error or output failure stops
+the recorder with a nonzero exit status.
+
+Read a finite sample of up to 1,000 executions into one-minute candles:
+
+```ruby
+require 'bitflyer'
+require 'json'
+
+File.open('btc-jpy.ndjson') do |file|
+  executions = file.each_line.lazy.take(1_000).map { |line| JSON.parse(line) }
+  p Bitflyer::MarketData.ohlcv(executions, interval: 60)
+end
+```
+
 ## Track an order book
 
 `order_book(product_code:)` subscribes to snapshots and updates and returns a
