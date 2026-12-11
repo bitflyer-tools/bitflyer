@@ -86,10 +86,10 @@ describe Bitflyer::MarketData do
   end
 
   it 'adds integer, float, and decimal string sizes exactly before converting the volume to a float' do
-    sizes = [0, 0.1, '0.20', '3e-1']
+    sizes = [2**53 + 1, 0.1, '0.20', -(2**53), '3e-1']
     executions = sizes.each_with_index.map { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
 
-    expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(0.6)
+    expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(1.6)
   end
 
   it 'accepts a decimal point without fractional digits with or without an exponent' do
@@ -123,6 +123,26 @@ describe Bitflyer::MarketData do
 
     sizes.each do |size|
       record = JSON.parse(JSON.generate(execution(1, '2026-12-03T00:00:00Z', 100, size)))
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution size/)
+    end
+  end
+
+  it 'accepts integer sizes through the finite float boundary without validating them as strings' do
+    expect(described_class).not_to receive(:validated_size_decimal)
+    max_finite_size = (1 << Float::MAX_EXP) - (1 << (Float::MAX_EXP - Float::MANT_DIG - 1)) - 1
+
+    [0, 1, -1, Float::MAX.to_i, max_finite_size, -max_finite_size].each do |size|
+      record = execution(1, '2026-12-03T00:00:00Z', 100, size)
+      expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eq(size.to_f)
+    end
+  end
+
+  it 'rejects integers at the float overflow threshold before converting them to Rational' do
+    expect(described_class).not_to receive(:Rational)
+    overflow_size = (1 << Float::MAX_EXP) - (1 << (Float::MAX_EXP - Float::MANT_DIG - 1))
+
+    [overflow_size, -overflow_size].each do |size|
+      record = execution(1, '2026-12-03T00:00:00Z', 100, size)
       expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution size/)
     end
   end
