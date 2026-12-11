@@ -6,13 +6,14 @@ require 'timeout'
 require 'uri'
 require 'websocket/driver'
 require_relative 'close_observer_dispatcher'
+require_relative 'observer_dispatcher'
 
 module Bitflyer
   module Realtime
     class Transport # rubocop:disable Metrics/ClassLength
       HANDSHAKE_TIMEOUT = 10
       MAX_MESSAGE_SIZE = 1024 * 1024
-      MAX_PENDING_OBSERVERS = 16
+      MAX_PENDING_OBSERVERS = ObserverDispatcher::MAX_PENDING
       MAX_OUTBOUND_FRAMES = 256
       MAX_OUTBOUND_BYTES = 8 * 1024 * 1024
       READ_SIZE = 16 * 1024
@@ -28,7 +29,8 @@ module Bitflyer
         end
       end
 
-      def initialize(ssl_context: nil, close_observers: CloseObserverDispatcher.new)
+      def initialize(ssl_context: nil, close_observers: CloseObserverDispatcher.new,
+                     observer_dispatcher: ObserverDispatcher.new)
         @ssl_context = ssl_context
         @close_observers = close_observers
         @driver_lock = Mutex.new
@@ -40,7 +42,7 @@ module Bitflyer
         @close_lock = Mutex.new
         @lifecycle_handlers = {}
         @observers = {}
-        @observer_queue = SizedQueue.new(MAX_PENDING_OBSERVERS)
+        @observer_dispatcher = observer_dispatcher
         @close_state = nil
       end
 
@@ -288,15 +290,8 @@ module Bitflyer
         observer = @observers[event]
         return unless observer
 
-        @observer_queue.push([observer, payload], true)
-        @observer_worker ||= Thread.new { deliver_observers }
-      rescue ThreadError, ClosedQueueError
-        nil
-      end
-
-      def deliver_observers
-        while (notification = @observer_queue.pop)
-          call_observer(*notification)
+        @outbound_lock.synchronize do
+          @observer_dispatcher.dispatch(self, observer, payload) unless @close_state
         end
       end
 
@@ -308,8 +303,8 @@ module Bitflyer
 
           closing = true
           @outbound_lock.synchronize do
+            @observer_dispatcher.discard(self)
             @close_state = :closing
-            @observer_queue.close
             @outbound_frames.clear
             @outbound_bytes = 0
             @outbound_ready.signal
@@ -327,12 +322,6 @@ module Bitflyer
         @close_state = :closed
         observer = @observers[:close]
         @close_observers.dispatch(observer, failure) if observer
-      end
-
-      def call_observer(observer, payload)
-        observer&.call(payload)
-      rescue StandardError
-        nil
       end
 
       def close_socket(socket)

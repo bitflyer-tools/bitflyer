@@ -48,6 +48,7 @@ module Bitflyer
       @shutdown_lock: Mutex
       @monitor_wakeup: Thread::ConditionVariable
       @close_observers: CloseObserverDispatcher
+      @observer_dispatcher: ObserverDispatcher
       @stopped: bool
       @authentication_rejected: bool
       @connection: ConnectionAttempt?
