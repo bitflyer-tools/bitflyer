@@ -35,6 +35,21 @@ submission, [check your orders](private-http.md#orders-and-trading) before
 submitting it again. bitFlyer may have received the request before the client
 timed out reading the response.
 
+## An HTTP response exceeds a size limit
+
+The public and private HTTP clients enforce these limits on `master`:
+
+| Error | Limit |
+| --- | --- |
+| `Bitflyer::HTTP::ResponseTooLargeError` | 10 MiB for the response body, measured after decompression when the client decompresses it. |
+| `Bitflyer::HTTP::ResponseHeadersTooLargeError` | 64 KiB for status lines and headers, including informational responses. The proxy CONNECT exchange has its own 64 KiB limit. |
+| `Bitflyer::HTTP::ResponseChunkMetadataTooLargeError` | 64 KiB combined for chunk-size lines (including extensions) and trailers. |
+
+The client discards the response and opens a new connection on the next
+request. If a history response exceeds the body limit, request fewer records
+per page with `count:`. If a header or chunk metadata error recurs through a
+proxy, check whether the proxy is adding headers or rewriting chunk framing.
+
 ## Execution history stops sooner than expected
 
 `each_execution` fetches up to 10 pages per traversal by default. Pass a larger
