@@ -14,7 +14,11 @@ module Bitflyer
       @outbound_lock: Mutex
       @outbound_ready: Thread::ConditionVariable
       @reply_close: [Symbol, untyped]?
-      @outbound_frames: Array[String]
+      type write_guard = ^() -> bool
+      type outbound_frame = [String, write_guard?]
+
+      @frame_write_guard: write_guard?
+      @outbound_frames: Array[outbound_frame]
       @outbound_bytes: Integer
       @outbound_overflow: IOError?
       @close_lock: Mutex
@@ -28,13 +32,14 @@ module Bitflyer
 
       private
 
+      def encode_text: (String, write_guard?) -> bool?
       def check_outbound_limit: (Integer bytes) -> void
       def on_lifecycle: (Symbol event) { (untyped, ?(^() -> void)?) -> void } -> void
       def flush_writes: (?wait: bool) ?{ () -> bool? } -> bool?
-      def next_outbound_frame: () -> String?
+      def next_outbound_frame: () -> outbound_frame?
       def write_outbound_frames: () -> void
       def wait_for_outbound_frames: () -> bool
-      def write_frame: (String) -> void
+      def write_frame: (outbound_frame) -> void
 
       def setup_driver: () -> WebSocket::Driver
 

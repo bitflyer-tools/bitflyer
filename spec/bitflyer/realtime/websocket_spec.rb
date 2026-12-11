@@ -1245,6 +1245,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   def stub_transport(socket, events)
+    allow(socket).to receive(:send) { |_frame, &before_write| before_write ? before_write.call : true }
     allow(socket).to receive(:thread).and_return(nil)
     allow(socket).to receive(:on_lifecycle) { |event, &handler| events[event] = handler }
     allow(socket).to receive(:connect) { events.fetch(:open).call }
@@ -1742,7 +1743,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       ping&.join(5)
     end
 
-    it 'gives a queued subscription the full acknowledgment window after dispatch' do
+    it 'gives a queued subscription the full acknowledgment window after writing' do
       frame = '422["subscribe","lightning_ticker_BTC_JPY"]'
       writer.synchronize do
         client.ticker_btc_jpy = ->(_message) {}
@@ -1822,7 +1823,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       started = Queue.new
       resume = Queue.new
       frames = []
-      allow(transport).to receive(:send) do |frame|
+      allow(transport).to receive(:send) do |frame, &before_write|
+        before_write&.call
         frames << frame
         if frames.one?
           started << frame
@@ -2053,7 +2055,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     unsubscribe_frame = '42["unsubscribe","lightning_ticker_BTC_JPY"]'
     resubscribe_frame = '422["subscribe","lightning_ticker_BTC_JPY"]'
     frames = []
-    allow(transport).to receive(:send) do |frame|
+    allow(transport).to receive(:send) do |frame, &before_write|
+      before_write&.call
       if frame == subscribe_frame
         client.unsubscribe('lightning_ticker_BTC_JPY')
         client.ticker_btc_jpy = ->(message) { events << message }
@@ -2477,6 +2480,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
   before do
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
+    allow(socket).to receive(:send) { |_frame, &before_write| before_write ? before_write.call : true }
     allow(socket).to receive(:on_lifecycle).with(:message) { |&callback| @receive = callback }
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
     client.ready = ready

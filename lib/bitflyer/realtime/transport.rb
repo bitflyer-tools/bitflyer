@@ -79,9 +79,11 @@ module Bitflyer
         @close_state == :closed
       end
 
-      def send(data)
-        sent = flush_writes { @driver_lock.synchronize { @driver&.text(data) if open? } }
-        sent == true && !closed?
+      def send(data, &before_write)
+        allowed = true
+        guard = -> { allowed = before_write.call } if before_write
+        sent = flush_writes { encode_text(data, guard) }
+        sent == true && allowed && !closed?
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
         terminate(e)
         false
@@ -117,13 +119,23 @@ module Bitflyer
 
           bytes = data.bytesize
           check_outbound_limit(bytes)
-          @outbound_frames << data
+          @outbound_frames << [data, @frame_write_guard]
           @outbound_bytes += bytes
           bytes
         end
       end
 
       private
+
+      def encode_text(data, guard)
+        @driver_lock.synchronize do
+          # The driver enqueues the encoded frame synchronously via write.
+          @frame_write_guard = guard
+          @driver&.text(data) if open?
+        ensure
+          @frame_write_guard = nil
+        end
+      end
 
       def check_outbound_limit(bytes)
         return if @outbound_frames.size < MAX_OUTBOUND_FRAMES && @outbound_bytes + bytes <= MAX_OUTBOUND_BYTES
@@ -151,7 +163,7 @@ module Bitflyer
         @driver_lock.synchronize do
           frame = @outbound_lock.synchronize do
             queued = @outbound_frames.shift unless closed?
-            @outbound_bytes -= queued.bytesize if queued
+            @outbound_bytes -= queued.first.bytesize if queued
             queued
           end
           frame
@@ -175,9 +187,11 @@ module Bitflyer
         end
       end
 
-      def write_frame(data)
+      def write_frame(frame)
+        data, guard = frame
         socket = @socket
         raise IOError, 'WebSocket is closed' if closed? || !socket
+        return if guard && !guard.call
 
         Timeout.timeout(WRITE_TIMEOUT) { socket.write(data) }
       rescue Timeout::Error => e
