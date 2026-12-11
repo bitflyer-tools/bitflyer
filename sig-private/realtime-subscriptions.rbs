@@ -173,6 +173,9 @@ module Bitflyer
       CALLBACK_PAYLOAD_LIMIT: Integer
       FAILURE_NOTIFICATION_QUEUE_LIMIT: Integer
       FAILURE_NOTIFICATION_PAYLOAD_LIMIT: Integer
+      DIAGNOSTIC_LOCK: Mutex
+
+      self.@diagnostic_worker: Thread?
 
       type callback_event = [Integer, Symbol?, Object?, untyped, Transport?]
       type callback_kind = :market_data | :ready | :subscription_failed
@@ -203,6 +206,7 @@ module Bitflyer
       def discard_channel_callbacks: (Symbol) -> void
       def notify_authentication_failure: (RuntimeError) -> void
       def dispatch_disconnected: (untyped, ?disconnected_callback?) -> void
+      def self.report_callback_failure: () -> void
 
       private
 
@@ -214,7 +218,6 @@ module Bitflyer
       def unindex_callback: (callback_event) -> void
       def release_callback_capacity: (callback_kind, callback_event) -> void
       def deliver_callback: (Symbol?, Object?, untyped, Transport?) -> void
-      def report_callback_failure: () -> void
       def active_callback_transport?: (Transport?) -> boolish
       def clear_callback_queue: () -> void
       def deliver_disconnects: ([untyped, disconnected_callback]? notification) -> void
