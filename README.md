@@ -468,11 +468,13 @@ The realtime client's `websocket_client` reference and the WebSocket client's tr
 Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
 client handles the event. Registering again for the same event replaces its observer
 for future notifications.
-Each transport delivers `:open` and `:message` notifications in order on a worker thread.
-The queue holds up to 16 pending notifications in addition to the one being delivered.
-When the queue is full, the transport drops new notifications and continues handling frames.
-On disconnect, the worker drains queued notifications and then exits. The `:close` observer
-runs independently and can arrive before queued notifications finish.
+Each realtime client uses one worker for `:open` and `:message` across reconnects.
+The worker delivers notifications in order after internal handling. The shared queue holds
+up to 16 pending notifications in addition to the one being delivered. When the queue is full,
+the client drops new notifications and continues handling frames.
+Disconnecting discards pending notifications from that connection and allows the running
+observer to finish. Internal handling, automatic reconnection, and the `:close` observer
+can proceed while an `:open` or `:message` observer is running.
 If an observer raises a `StandardError`, the transport ignores it and continues processing frames while connected.
 A close observer receives the error, or `nil` when the connection closes without an error.
 

@@ -47,13 +47,19 @@ RSpec.describe Bitflyer::Realtime::Transport do
     pending = []
     allow(socket).to receive(:readpartial).with(16 * 1024) do
       pending = chunks.call(response.pop(true)) unless response.empty?
-      pending.shift || raise(EOFError)
+      pending.shift || begin
+        observer_worker&.join(2)
+        raise EOFError
+      end
     end
     Timeout.timeout(2) do
       transport.connect('wss://example.test')
       transport.thread.join
-      transport.instance_variable_get(:@observer_worker)&.join
     end
+  end
+
+  def observer_worker
+    transport.instance_variable_get(:@observer_dispatcher).instance_variable_get(:@worker)
   end
 
   it 'delivers a 100 KiB payload in seven reads after the upgrade' do
@@ -101,7 +107,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
       transport.thread.join(5)
     end
 
-    it 'drops new notifications when the queue is full and drains the accepted ones in order' do
+    it 'discards queued notifications on EOF while an observer is blocked' do
       release = Queue.new
       internally_handled = Queue.new
       transport.__send__(:on_lifecycle, :message) { |message| internally_handled << message.data }
@@ -120,10 +126,10 @@ RSpec.describe Bitflyer::Realtime::Transport do
       incoming << nil
       expect(disconnects.pop(timeout: 2)).to eq([nil])
 
+      worker = observer_worker
       release.close
-      expect(transport.instance_variable_get(:@observer_worker).join(2)).to be_a(Thread)
-      expect(messages.size).to eq(limit)
-      expect(Array.new(limit) { messages.pop(true) }).to eq(burst.take(limit))
+      expect(worker.join(2)).to be_a(Thread)
+      expect(messages).to be_empty
     ensure
       release.close
     end
@@ -241,7 +247,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     after do
       @client&.shutdown
       transport.thread&.join(5)
-      transport.instance_variable_get(:@observer_worker)&.join(5)
+      observer_worker&.join(5)
     end
 
     def enqueue_frame(first_byte, payload, trailing: ''.b)
