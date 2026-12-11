@@ -300,22 +300,42 @@ enumerator. Request errors propagate to the caller.
 
 Use `each_balance_history` on the private HTTP client to fetch pages on demand and yield one
 balance entry at a time in API response order. Each page's lowest ID becomes the next
-exclusive `before` cursor. To resume an older-history export, pass the last successfully
-processed ID for the same currency as `before`. Use `after` to set an exclusive lower bound.
+exclusive `before` cursor. For a resumable export, process one page at a time with
+`max_pages: 1`. After every entry on the page has been processed successfully, save the
+page's lowest ID as the completed-page cursor for that currency. The last yielded entry
+can have a higher ID than the page minimum.
+
+Resume with the saved completed-page cursor as `before`. If processing stopped partway
+through a page, keep the previous completed-page cursor (or reuse the original `before`,
+including `nil`, if no page was completed) and deduplicate replayed entries by ID for that
+currency. For example, if a page yields IDs 90 and 95 in that order and only 90 was
+processed, replay the page, skip 90, process 95, and then save 90 as the cursor. Use
+`after` to set an exclusive lower bound and keep the same filters when resuming.
 
 ```ruby
 require 'bitflyer'
 
 private_client = Bitflyer.http_private_client('YOUR_API_KEY', 'YOUR_API_SECRET')
-saved_balance_id = Integer(ENV.fetch('BITFLYER_SAVED_BALANCE_ID'), 10)
-private_client.each_balance_history(currency_code: 'JPY', before: saved_balance_id, count: 50, max_pages: 5) do |entry|
-  p entry
-end
+currency_code = 'JPY'
+# These export helpers use your application's durable storage.
+completed_page_cursor = load_completed_page_cursor(currency_code)
+page = private_client.each_balance_history(
+  currency_code: currency_code, before: completed_page_cursor, count: 50, max_pages: 1
+).to_a
+
+page.each { |entry| export_entry_once(currency_code, entry) } # Deduplicate by entry ID.
+page_minimum_id = page.map { |entry| entry.fetch('id') }.min
+save_completed_page_cursor(currency_code, page_minimum_id) if page_minimum_id
 ```
 
 Omit the block to get an enumerator. `max_pages` defaults to 10 and accepts 0 to skip fetching.
 Iteration stops when the budget is reached, a page is empty, the cursor stops moving backward,
 or the caller stops consuming entries. Request errors propagate to the caller.
+
+#### Export account history as CSV
+
+**Requires master**. Use `bitflyer-export` to stream private executions or balance history to CSV.
+See the [CSV export guide](docs/private-http.md#export-account-history-as-csv) for commands and resume options.
 
 ### Realtime API
 
@@ -450,8 +470,9 @@ data messages or subscription errors, respectively. The client drops a new entry
 count limit has already been reached or if adding it would exceed its byte budget.
 Dequeuing or discarding an entry frees its capacity. The limits exclude the running callback.
 Pending entries run in the order they were queued, including `ready` notifications.
-If an event callback raises a `StandardError`, the worker attempts to write a fixed diagnostic to
-standard output and continues delivering queued callbacks even if the write fails.
+If an event callback raises a `StandardError`, a separate worker attempts to write a fixed
+diagnostic to standard output while callback delivery continues. All realtime clients share
+one diagnostic writer, and new diagnostics are dropped while a write is in progress.
 The frame reader discards malformed JSON and skips failed order-book updates without writing
 error diagnostics. A failed update invalidates the book until a valid snapshot arrives, and any
 registered raw callback still receives the original message.
@@ -463,11 +484,13 @@ The realtime client's `websocket_client` reference and the WebSocket client's tr
 Use the transport's `on` method to observe `:open`, `:message`, or `:close` after the
 client handles the event. Registering again for the same event replaces its observer
 for future notifications.
-Each transport delivers `:open` and `:message` notifications in order on a worker thread.
-The queue holds up to 16 pending notifications in addition to the one being delivered.
-When the queue is full, the transport drops new notifications and continues handling frames.
-On disconnect, the worker drains queued notifications and then exits. The `:close` observer
-runs independently and can arrive before queued notifications finish.
+Each realtime client uses one worker for `:open` and `:message` across reconnects.
+The worker delivers notifications in order after internal handling. The shared queue holds
+up to 16 pending notifications in addition to the one being delivered. When the queue is full,
+the client drops new notifications and continues handling frames.
+Disconnecting discards pending notifications from that connection and allows the running
+observer to finish. Internal handling, automatic reconnection, and the `:close` observer
+can proceed while an `:open` or `:message` observer is running.
 Each realtime client shares one `:close` observer worker across reconnects. While that
 worker is busy, it holds at most one pending `:close` notification. A new close with a
 registered observer replaces any pending notification.

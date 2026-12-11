@@ -9,10 +9,25 @@ module Bitflyer
       CALLBACK_PAYLOAD_LIMIT = 8 * 1024 * 1024
       FAILURE_NOTIFICATION_QUEUE_LIMIT = 1_024
       FAILURE_NOTIFICATION_PAYLOAD_LIMIT = 8 * 1024 * 1024
+      DIAGNOSTIC_LOCK = Mutex.new
       private_constant :CALLBACK_QUEUE_LIMIT, :CALLBACK_PAYLOAD_LIMIT, :FAILURE_NOTIFICATION_QUEUE_LIMIT,
-                       :FAILURE_NOTIFICATION_PAYLOAD_LIMIT
+                       :FAILURE_NOTIFICATION_PAYLOAD_LIMIT, :DIAGNOSTIC_LOCK
 
       attr_reader :disconnected
+
+      def self.report_callback_failure
+        DIAGNOSTIC_LOCK.synchronize do
+          return if @diagnostic_worker&.alive?
+
+          @diagnostic_worker = Thread.new($stdout) do |output|
+            output.puts 'Realtime callback failed'
+          rescue StandardError
+            nil
+          end
+        end
+      rescue ThreadError
+        nil
+      end
 
       def initialize(lock, &resolve_callback)
         @lock = lock
@@ -186,13 +201,7 @@ module Bitflyer
         end
         channel ? callback&.call(message) : message.call
       rescue StandardError
-        report_callback_failure
-      end
-
-      def report_callback_failure
-        puts 'Realtime callback failed'
-      rescue IOError, SystemCallError
-        nil
+        CallbackDispatcher.report_callback_failure
       end
 
       def active_callback_transport?(socket)

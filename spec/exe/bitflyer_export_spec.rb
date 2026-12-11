@@ -1,0 +1,134 @@
+# frozen_string_literal: true
+
+require 'csv'
+require 'open3'
+require 'rbconfig'
+
+describe 'exe/bitflyer-export' do
+  let(:exe) { File.expand_path('../../exe/bitflyer-export', __dir__) }
+  let(:credentials) { { 'BITFLYER_API_KEY' => 'key', 'BITFLYER_API_SECRET' => 'secret' } }
+  let(:command_stub) do
+    <<~'RUBY'
+      require 'bitflyer'
+
+      def Bitflyer.http_private_client(key, secret)
+        raise 'Incorrect credentials' unless [key, secret] == %w[key secret]
+
+        stub = Object.new
+        def stub.each_execution(**options)
+          expected = { product_code: 'BTC_JPY', count: 2, before: 100, after: 20, max_pages: 3 }
+          raise 'Incorrect execution arguments' unless options == expected
+
+          Enumerator.new do |rows|
+            rows << { 'id' => 99, 'side' => 'BUY', 'price' => 10, 'size' => 0.5, 'commission' => 0,
+                      'child_order_id' => "order,\"with quotes\"\nand a newline", 'extra' => 'ignored' }
+            if ENV['EXPORT_TEST_FAILURE']
+              raise Bitflyer::HTTP::ResponseError.new(503, 'private response body')
+            end
+
+            rows << { 'id' => 98, 'side' => 'SELL' }
+          end
+        end
+
+        def stub.each_balance_history(**options)
+          raise 'Incorrect balance arguments' unless options[:currency_code] == 'JPY'
+
+          case options
+          when { currency_code: 'JPY', max_pages: 0 }
+            [].each
+          when { currency_code: 'JPY', before: 30 }
+            [{ 'id' => 29, 'trade_type' => 'SELL', 'amount' => 20, 'balance' => 50 }].each
+          else
+            raise 'Incorrect balance arguments'
+          end
+        end
+
+        def stub.close; end
+
+        stub
+      end
+
+      load ARGV.shift
+    RUBY
+  end
+
+  def run_export(*args, env: credentials)
+    Open3.capture3(env, RbConfig.ruby, '-e', command_stub, '--', exe, *args)
+  end
+
+  let(:execution_args) do
+    %w[executions --product-code BTC_JPY --count 2 --before 100 --after 20 --max-pages 3]
+  end
+
+  it 'streams execution rows in API order with stable columns and CSV escaping' do
+    stdout, stderr, status = run_export(*execution_args)
+
+    expect(status.exitstatus).to eq(0), stderr
+    expect(stderr).to be_empty
+    expect(CSV.parse(stdout)).to eq([
+      %w[id product_code exec_date side price size commission child_order_id child_order_acceptance_id],
+      ['99', 'BTC_JPY', nil, 'BUY', '10', '0.5', '0', "order,\"with quotes\"\nand a newline", nil],
+      ['98', 'BTC_JPY', nil, 'SELL', nil, nil, nil, nil, nil]
+    ])
+  end
+
+  it 'exports balance history with a currency and resume cursor' do
+    stdout, stderr, status = run_export('balance-history', '--currency-code', 'JPY', '--before', '30')
+
+    expect(status.exitstatus).to eq(0), stderr
+    expect(CSV.parse(stdout)).to eq([
+      %w[id currency_code trade_date event_date product_code trade_type price amount quantity commission balance order_id],
+      ['29', 'JPY', nil, nil, nil, 'SELL', nil, '20', nil, nil, '50', nil]
+    ])
+  end
+
+  it 'writes the header when the page budget is zero' do
+    stdout, stderr, status = run_export('balance-history', '--currency-code', 'JPY', '--max-pages', '0')
+
+    expect(status.exitstatus).to eq(0), stderr
+    expect(CSV.parse(stdout).length).to eq(1)
+    expect(stdout).to start_with('id,currency_code,')
+  end
+
+  it 'leaves completed rows on stdout and reports an HTTP failure on stderr' do
+    stdout, stderr, status = run_export(*execution_args, env: credentials.merge('EXPORT_TEST_FAILURE' => '1'))
+
+    expect(status.exitstatus).to eq(1)
+    expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['99'])
+    expect(stderr).to eq("bitflyer-export: bitFlyer API returned HTTP 503\n")
+  end
+
+  [
+    %w[unknown],
+    %w[executions],
+    %w[executions --currency-code JPY],
+    %w[executions --product-code BTC_JPY --count 0],
+    %w[executions --product-code BTC_JPY --before 3.5],
+    %w[executions --product-code BTC_JPY --max-pages -1],
+    %w[executions --product-code BTC_JPY extra]
+  ].each do |args|
+    it "rejects invalid arguments (#{args.join(' ')}) before writing CSV" do
+      stdout, stderr, status = run_export(*args)
+
+      expect(status.exitstatus).to eq(2)
+      expect(stdout).to be_empty
+      expect(stderr).to include('Run bitflyer-export --help for usage.')
+    end
+  end
+
+  it 'requires both environment credentials' do
+    stdout, stderr, status = run_export(*execution_args, env: credentials.merge('BITFLYER_API_SECRET' => nil))
+
+    expect(status.exitstatus).to eq(2)
+    expect(stdout).to be_empty
+    expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
+  end
+
+  it 'shows help without credentials' do
+    stdout, stderr, status = run_export('--help', env: credentials.transform_values { nil })
+
+    expect(status.exitstatus).to eq(0), stderr
+    expect(stdout).to include('executions', 'balance-history', '--before', '--max-pages')
+    expect(stderr).to be_empty
+  end
+end

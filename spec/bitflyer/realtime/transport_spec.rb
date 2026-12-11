@@ -47,13 +47,19 @@ RSpec.describe Bitflyer::Realtime::Transport do
     pending = []
     allow(socket).to receive(:readpartial).with(16 * 1024) do
       pending = chunks.call(response.pop(true)) unless response.empty?
-      pending.shift || raise(EOFError)
+      pending.shift || begin
+        observer_worker&.join(2)
+        raise EOFError
+      end
     end
     Timeout.timeout(2) do
       transport.connect('wss://example.test')
       transport.thread.join
-      transport.instance_variable_get(:@observer_worker)&.join
     end
+  end
+
+  def observer_worker
+    transport.instance_variable_get(:@observer_dispatcher).instance_variable_get(:@worker)
   end
 
   it 'delivers a 100 KiB payload in seven reads after the upgrade' do
@@ -101,7 +107,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
       transport.thread.join(5)
     end
 
-    it 'drops new notifications when the queue is full and drains the accepted ones in order' do
+    it 'discards queued notifications on EOF while an observer is blocked' do
       release = Queue.new
       internally_handled = Queue.new
       transport.__send__(:on_lifecycle, :message) { |message| internally_handled << message.data }
@@ -120,10 +126,10 @@ RSpec.describe Bitflyer::Realtime::Transport do
       incoming << nil
       expect(disconnects.pop(timeout: 2)).to eq([nil])
 
+      worker = observer_worker
       release.close
-      expect(transport.instance_variable_get(:@observer_worker).join(2)).to be_a(Thread)
-      expect(messages.size).to eq(limit)
-      expect(Array.new(limit) { messages.pop(true) }).to eq(burst.take(limit))
+      expect(worker.join(2)).to be_a(Thread)
+      expect(messages).to be_empty
     ensure
       release.close
     end
@@ -241,7 +247,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     after do
       @client&.shutdown
       transport.thread&.join(5)
-      transport.instance_variable_get(:@observer_worker)&.join(5)
+      observer_worker&.join(5)
     end
 
     def enqueue_frame(first_byte, payload, trailing: ''.b)
@@ -257,6 +263,90 @@ RSpec.describe Bitflyer::Realtime::Transport do
       snapshot = { 'mid_price' => 10_000, 'bids' => [], 'asks' => [] }
       enqueue_frame(0x81, "42#{JSON.generate([channel, snapshot])}")
       expect(snapshots.pop(timeout: 5)).to eq(snapshot)
+    end
+
+    context 'with a runtime subscription waiting for the socket writer' do
+      let(:packets) { Queue.new }
+      let(:failures) { Queue.new }
+      let(:release_write) { Queue.new }
+      let(:subscriptions) { @client.instance_variable_get(:@subscriptions) }
+      let(:registry) { subscriptions.instance_variable_get(:@registry) }
+      let(:subscribe_packet) { '422["subscribe","ticker"]' }
+
+      before do
+        expect_subscription_ready
+        @now = 100_000
+        allow(registry).to receive(:monotonic_milliseconds) { @now }
+        @client.subscription_failed = ->(*args) { failures << args }
+        started = Queue.new
+        dispatching = Queue.new
+        server.on(:message) { |message| packets << message.data }
+        allow(socket).to receive(:write) do |request|
+          unless release_write.closed?
+            started << true
+            release_write.pop
+          end
+          server.parse(request)
+        end
+        allow(transport).to receive(:send).and_wrap_original do |send, packet, &before_write|
+          dispatching << true if packet == subscribe_packet
+          send.call(packet, &before_write)
+        end
+
+        @unrelated_writer = Thread.new { transport.send('unrelated') }
+        expect(started.pop(timeout: 2)).to be(true)
+        @subscription_writer = Thread.new { @client.subscribe(channel_name: :ticker) {} }
+        expect(dispatching.pop(timeout: 2)).to be(true)
+      end
+
+      after do
+        release_write.close
+        @unrelated_writer&.join(5)
+        @subscription_writer&.join(5)
+      end
+
+      def finish_writes
+        release_write.close
+        expect(@unrelated_writer.join(5)).to eq(@unrelated_writer)
+        expect(@subscription_writer.join(5)).to eq(@subscription_writer)
+        expect(packets.pop(timeout: 2)).to eq('unrelated')
+      end
+
+      def expire_after(milliseconds)
+        @now += milliseconds
+        subscriptions.expire(transport)
+      end
+
+      it 'starts a full timeout window at the socket write and keeps other subscriptions active' do
+        expire_after(11_000)
+        expect(registry).to be_pending(:ticker)
+        expect(failures).to be_empty
+
+        finish_writes
+        expect(packets.pop(timeout: 2)).to eq(subscribe_packet)
+        expire_after(9_999)
+        expect(registry).to be_pending(:ticker)
+        expect(failures).to be_empty
+
+        expire_after(1)
+        error = Bitflyer::Realtime::SubscriptionRegistry::RUNTIME_TIMEOUT_ERROR
+        expect(failures.pop(timeout: 2)).to eq([:ticker, error])
+        expire_after(1)
+        enqueue_frame(0x81, '432[null]')
+        expect_subscription_ready
+        expect(failures).to be_empty
+        expect(transport).to be_open
+      end
+
+      it 'skips a canceled subscribe frame before writing to the socket' do
+        @client.unsubscribe(channel_name: :ticker)
+
+        finish_writes
+        expect(packets).to be_empty
+        expire_after(11_000)
+        expect_subscription_ready
+        expect(failures).to be_empty
+      end
     end
 
     context 'with a blocked open observer' do

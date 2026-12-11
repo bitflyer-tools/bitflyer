@@ -24,6 +24,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   after { client.shutdown }
 
   def stub_transport(socket, handlers)
+    allow(socket).to receive(:send) { |_frame, &before_write| before_write ? before_write.call : true }
     allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
     allow(socket).to receive(:connect) { handlers.fetch(:open).call }
   end
