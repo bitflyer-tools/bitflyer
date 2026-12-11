@@ -7,7 +7,7 @@ module Bitflyer
       ACK_TIMEOUT_MS: Integer
       RUNTIME_TIMEOUT_ERROR: String
 
-      @dispatch: ^(Transport?, subscription_command) -> void
+      @dispatch: ^(Transport?, subscription_command, Transport::write_guard?) -> void
       @subscription_writer: Mutex
       @channel_callbacks: Hash[Symbol, message_callback?]
       @subscription_tokens: Hash[Symbol, Object]
@@ -24,7 +24,7 @@ module Bitflyer
 
       attr_reader lock: Mutex
 
-      def initialize: () { (Transport?, subscription_command) -> void } -> void
+      def initialize: () { (Transport?, subscription_command, Transport::write_guard?) -> void } -> void
       def reset: () -> void
       def channels: () -> Array[Symbol]
       def callbacks: () -> WebSocketClient::_ChannelCallbacks
@@ -55,8 +55,9 @@ module Bitflyer
       def subscribed_or_pending?: (Symbol) -> bool
       def enqueue_subscription: (Symbol, Transport?) -> void
       def setup_deadline_reached?: () -> bool
-      def take_subscription_command: (Mutex) -> [Transport?, subscription_command]?
-      def begin_subscription_dispatch?: (Integer) -> bool
+      def take_subscription_command: (Mutex) -> [Transport?, subscription_command, Transport::write_guard?]?
+      def subscription_write_guard: (Mutex, Integer, [Symbol, (:queued | Integer | nil)]) -> Transport::write_guard?
+      def begin_runtime_write?: (Mutex, Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
       def remove_pending_subscription: (Symbol) -> void
       def setup_subscriptions_pending?: () -> bool

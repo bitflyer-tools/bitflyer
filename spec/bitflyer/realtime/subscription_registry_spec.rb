@@ -3,7 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
-  subject(:registry) { described_class.new { |socket, command| commands << [socket, command] } }
+  subject(:registry) do
+    described_class.new do |socket, command, before_write|
+      commands << [socket, command] if !before_write || before_write.call
+    end
+  end
 
   let(:commands) { [] }
 
@@ -104,7 +108,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     old_writer&.join(5)
   end
 
-  it 'starts the runtime deadline at dispatch and removes canceled requests before they are sent' do
+  it 'starts the runtime deadline when the writer authorizes the frame and removes canceled requests before they are sent' do
     registry.lock.synchronize do
       registry.setup([], transport)
       registry.queue_subscription(:canceled, transport)
