@@ -5,7 +5,7 @@ require_relative 'transport'
 
 module Bitflyer
   module Realtime
-    class ConnectionLifecycle
+    class ConnectionLifecycle # rubocop:disable Metrics/ClassLength
       RECONNECT_BASE_DELAY = 1.0
       RECONNECT_MAX_DELAY = 30.0
       private_constant :RECONNECT_BASE_DELAY, :RECONNECT_MAX_DELAY
@@ -22,6 +22,7 @@ module Bitflyer
         @shutdown_lock = Mutex.new
         @monitor_wakeup = ConditionVariable.new
         @close_observers = CloseObserverDispatcher.new
+        @observer_dispatcher = ObserverDispatcher.new
         @stopped = @authentication_rejected = false
       end
 
@@ -106,7 +107,8 @@ module Bitflyer
 
           @events.reset.call(socket)
           advance_reconnect_delay
-          transport = Transport.new(ssl_context: tls_context, close_observers: @close_observers)
+          transport = Transport.new(ssl_context: tls_context, close_observers: @close_observers,
+                                    observer_dispatcher: @observer_dispatcher)
           register_transport_handlers(transport)
           @connection = ConnectionAttempt.new(transport, "#{@host}/socket.io/?transport=websocket")
         end

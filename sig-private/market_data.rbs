@@ -2,6 +2,7 @@ module Bitflyer
   module MarketData
     SIZE_PATTERN: Regexp
     SIZE_ERROR: String
+    INTEGER_SIZE_LIMIT: Integer
 
     private def self.execution_time: (untyped) -> Time
     private def self.execution_price: (untyped) -> price

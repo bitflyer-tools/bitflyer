@@ -10,7 +10,7 @@ module Bitflyer
       RUNTIME_TIMEOUT_ERROR = 'Timed out waiting for subscription acknowledgment'
       private_constant :COMMAND_LIMIT, :ACK_TIMEOUT_MS
 
-      attr_reader :lock
+      attr_reader :lock, :next_subscription_sequence
 
       def initialize(&dispatch)
         @dispatch = dispatch
@@ -149,8 +149,8 @@ module Bitflyer
         begin
           # Dispatch can invoke the close handler, which also takes the session mutex.
           while (entry = take_subscription_command(writer))
-            socket, command = entry
-            @dispatch.call(socket, command)
+            socket, command, before_write = entry
+            @dispatch.call(socket, command, before_write)
           end
         ensure
           writer.unlock if writer.owned?
@@ -177,7 +177,8 @@ module Bitflyer
       def cancellation(channel)
         id = @pending_subscription_ids[channel]
         queued_id = id if id && @subscription_commands.key?(id)
-        unsubscribe = (pending?(channel) && !queued_id) || acknowledged?(channel) ||
+        pending = @pending_subscriptions[id] if id
+        unsubscribe = (pending && pending.last != :queued) || acknowledged?(channel) ||
                       @timed_out_subscriptions.key?(channel)
         [queued_id, unsubscribe]
       end
@@ -215,22 +216,37 @@ module Bitflyer
           return unless writer.equal?(@subscription_writer)
 
           while (queued = @subscription_commands.shift)
-            entry = queued.last
-            id = entry.last.last
-            return entry if !id || begin_subscription_dispatch?(id)
+            socket, command = queued.last
+            id = command.last
+            return [socket, command, nil] unless id
+            next unless (pending = @pending_subscriptions[id])
+
+            return [socket, command, subscription_write_guard(writer, id, pending)]
           end
           writer.unlock
           nil
         end
       end
 
-      def begin_subscription_dispatch?(id)
-        pending = @pending_subscriptions[id]
-        return false unless pending && pending.last == :queued
+      def subscription_write_guard(writer, id, pending)
+        if id < @setup_subscription_limit
+          pending[1] = nil
+          return
+        end
 
-        deadline = monotonic_milliseconds + ACK_TIMEOUT_MS if id >= @setup_subscription_limit
-        pending[1] = deadline
-        true
+        -> { begin_runtime_write?(writer, id) }
+      end
+
+      def begin_runtime_write?(writer, id)
+        @lock.synchronize do
+          return false unless writer.equal?(@subscription_writer)
+
+          pending = @pending_subscriptions[id]
+          return false unless pending && pending.last == :queued
+
+          pending[1] = monotonic_milliseconds + ACK_TIMEOUT_MS
+          true
+        end
       end
 
       def record_subscription_result(id, channel, error)

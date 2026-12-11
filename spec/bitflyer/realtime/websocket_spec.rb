@@ -1270,6 +1270,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   def stub_transport(socket, events)
+    allow(socket).to receive(:send) { |_frame, &before_write| before_write ? before_write.call : true }
     allow(socket).to receive(:thread).and_return(nil)
     allow(socket).to receive(:on_lifecycle) { |event, &handler| events[event] = handler }
     allow(socket).to receive(:connect) { events.fetch(:open).call }
@@ -1767,7 +1768,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       ping&.join(5)
     end
 
-    it 'gives a queued subscription the full acknowledgment window after dispatch' do
+    it 'gives a queued subscription the full acknowledgment window after writing' do
       frame = '422["subscribe","lightning_ticker_BTC_JPY"]'
       writer.synchronize do
         client.ticker_btc_jpy = ->(_message) {}
@@ -1847,7 +1848,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       started = Queue.new
       resume = Queue.new
       frames = []
-      allow(transport).to receive(:send) do |frame|
+      allow(transport).to receive(:send) do |frame, &before_write|
+        before_write&.call
         frames << frame
         if frames.one?
           started << frame
@@ -2078,7 +2080,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     unsubscribe_frame = '42["unsubscribe","lightning_ticker_BTC_JPY"]'
     resubscribe_frame = '422["subscribe","lightning_ticker_BTC_JPY"]'
     frames = []
-    allow(transport).to receive(:send) do |frame|
+    allow(transport).to receive(:send) do |frame, &before_write|
+      before_write&.call
       if frame == subscribe_frame
         client.unsubscribe('lightning_ticker_BTC_JPY')
         client.ticker_btc_jpy = ->(message) { events << message }
@@ -2502,6 +2505,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
   before do
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
+    allow(socket).to receive(:send) { |_frame, &before_write| before_write ? before_write.call : true }
     allow(socket).to receive(:on_lifecycle).with(:message) { |&callback| @receive = callback }
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
     client.ready = ready
@@ -2539,6 +2543,28 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
     expect { receive_frame('431[') }.not_to output.to_stdout
     client.ready = ready
+    expect(ready_notifications).to be_empty
+    expect(socket).not_to have_received(:close)
+
+    receive_frame('431[null]')
+    expect(ready_notifications.pop(timeout: 5)).to be(true)
+  end
+
+  it 'ignores an oversized acknowledgment ID before integer conversion or JSON decoding' do
+    client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |_message| }
+    receive_frame('0{}')
+    expect(socket).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]')
+
+    id = '9' * 10_000
+    converted = false
+    trace = TracePoint.new(:c_call) do |call|
+      converted = true if call.method_id == :to_i && call.self == id
+    end
+    allow(JSON).to receive(:parse).and_call_original
+    expect(JSON).not_to receive(:parse).with('[false]')
+    trace.enable { receive_frame("43#{id}[false]") }
+
+    expect(converted).to be(false)
     expect(ready_notifications).to be_empty
     expect(socket).not_to have_received(:close)
 
@@ -2797,11 +2823,20 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
       receive_frame('430[null]')
       receive_frame('431[null]')
 
-      expect do
-        receive_frame('42["child_order_events",{"size":"demo-private-size"}]')
-        receive_frame('42["child_order_events",{"size":2}]')
-        expect(sizes.pop(timeout: 5)).to eq(2)
-      end.to output("Realtime callback failed\n").to_stdout.and output('').to_stderr
+      original_stdout = $stdout
+      IO.pipe do |reader, writer|
+        writer.sync = true
+        $stdout = writer
+        expect do
+          receive_frame('42["child_order_events",{"size":"demo-private-size"}]')
+          receive_frame('42["child_order_events",{"size":2}]')
+          expect(sizes.pop(timeout: 5)).to eq(2)
+          expect(IO.select([reader], nil, nil, 5)).to be_truthy
+          expect(reader.gets).to eq("Realtime callback failed\n")
+        end.to output('').to_stderr
+      ensure
+        $stdout = original_stdout
+      end
     end
 
     it 'requests authentication on handshake and signals readiness on acknowledgement' do
