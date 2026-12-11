@@ -202,6 +202,31 @@ describe 'HTTPS connection reuse' do
       )
     end
 
+    it 'resumes the origin TLS session through a new CONNECT tunnel' do
+      context.max_version = OpenSSL::SSL::TLS1_2_VERSION
+      serve do
+        Array.new(2) do
+          with_socket(listener) do |socket|
+            request = read_request(socket)
+            socket.write("#{connect_status}\r\n")
+            tls = OpenSSL::SSL::SSLSocket.new(socket, context)
+            tls.accept
+            origin_request = read_request(tls)
+            tls.write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}")
+            [request, origin_request, tls.session_reused?]
+          ensure
+            tls&.close
+          end
+        end
+      end
+
+      2.times { expect(client.markets).to eq({}) }
+      expect(server_result).to eq([
+        [connect_line, 'GET /v1/markets HTTP/1.1', false],
+        [connect_line, 'GET /v1/markets HTTP/1.1', true]
+      ])
+    end
+
     it 'retries a GET after incomplete CONNECT headers and reads the origin response' do
       serve do
         first_connect = respond_with_incomplete_connect_headers
