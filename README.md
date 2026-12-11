@@ -456,6 +456,11 @@ packet and includes any time the request spends in the outbound WebSocket queue.
 WebSocket writer sends the authentication request while the reader continues processing
 frames. If either deadline expires, the client closes the connection and retries.
 The client ignores invalid Socket.IO setup packets and keeps waiting for a valid packet until the setup deadline.
+The inclusive limits are 120,000 milliseconds for `pingInterval` and 60,000 milliseconds
+for `pingTimeout`. Omitted values still default to 25,000 and 60,000 milliseconds, respectively.
+The two timers give a silent connection at most 180 seconds before the heartbeat
+expires. Under normal scheduling, allow up to two additional seconds for monitor
+polling, plus the time to write the ping.
 
 A `StandardError` raised by `disconnected` is reported to standard error. Automatic reconnection continues when enabled.
 Each client runs one asynchronous `disconnected` callback at a time and retains at most one pending
