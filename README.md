@@ -317,6 +317,11 @@ Omit the block to get an enumerator. `max_pages` defaults to 10 and accepts 0 to
 Iteration stops when the budget is reached, a page is empty, the cursor stops moving backward,
 or the caller stops consuming entries. Request errors propagate to the caller.
 
+#### Export account history as CSV
+
+**Requires master**. Use `bitflyer-export` to stream private executions or balance history to CSV.
+See the [CSV export guide](docs/private-http.md#export-account-history-as-csv) for commands and resume options.
+
 ### Realtime API
 
 #### Public events
