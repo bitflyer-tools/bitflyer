@@ -138,6 +138,8 @@ module Bitflyer
       AUTHENTICATION_ACK: String
       SUBSCRIPTION_ACK: Regexp
       FIRST_SUBSCRIPTION_ID: Integer
+      MAX_PING_INTERVAL_MS: Integer
+      MAX_PING_TIMEOUT_MS: Integer
 
       type heartbeat_settings = { interval_ms: Integer, timeout_ms: Integer }
 
@@ -145,7 +147,7 @@ module Bitflyer
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
       def self.acknowledge_subscription: (SubscriptionSession, Integer, String, Transport?) -> void
-      private def self.valid_heartbeat_value?: (untyped, Integer) -> bool
+      private def self.valid_heartbeat_value?: (untyped, Integer, Integer) -> bool
     end
 
     class SocketIOSession

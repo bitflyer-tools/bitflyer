@@ -20,14 +20,21 @@ RSpec.describe Bitflyer::Realtime::SocketIOProtocol do
       expect(described_class.decode_setup('{"pingInterval":1,"pingTimeout":0}')).to eq(interval_ms: 1, timeout_ms: 0)
     end
 
+    it 'accepts both maximum heartbeat settings' do
+      expect(described_class.decode_setup('{"pingInterval":120000,"pingTimeout":60000}'))
+        .to eq(interval_ms: 120_000, timeout_ms: 60_000)
+    end
+
     [
       '[]',
       '{"pingInterval":"1000"}',
       '{"pingInterval":0.9}',
       '{"pingInterval":1e999}',
+      '{"pingInterval":120000.1}',
       '{"pingTimeout":null}',
       '{"pingTimeout":-0.1}',
-      '{"pingTimeout":1e999}'
+      '{"pingTimeout":1e999}',
+      '{"pingTimeout":60000.1}'
     ].each do |json|
       it "rejects #{json}" do
         expect(described_class.decode_setup(json)).to be_nil

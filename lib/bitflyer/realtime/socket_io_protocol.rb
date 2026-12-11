@@ -9,7 +9,9 @@ module Bitflyer
       AUTHENTICATION_ACK = "43#{AUTHENTICATION_ID}".freeze
       SUBSCRIPTION_ACK = /\A43([1-9]\d*)\z/
       FIRST_SUBSCRIPTION_ID = AUTHENTICATION_ID + 1
-      private_constant :AUTHENTICATION_ID, :FIRST_SUBSCRIPTION_ID
+      MAX_PING_INTERVAL_MS = 120_000
+      MAX_PING_TIMEOUT_MS = 60_000
+      private_constant :AUTHENTICATION_ID, :FIRST_SUBSCRIPTION_ID, :MAX_PING_INTERVAL_MS, :MAX_PING_TIMEOUT_MS
 
       def self.decode_setup(json)
         body = JSON.parse(json)
@@ -17,8 +19,8 @@ module Bitflyer
 
         interval_ms = body.fetch('pingInterval', 25_000)
         timeout_ms = body.fetch('pingTimeout', 60_000)
-        return unless valid_heartbeat_value?(interval_ms, 1)
-        return unless valid_heartbeat_value?(timeout_ms, 0)
+        return unless valid_heartbeat_value?(interval_ms, 1, MAX_PING_INTERVAL_MS)
+        return unless valid_heartbeat_value?(timeout_ms, 0, MAX_PING_TIMEOUT_MS)
 
         { interval_ms: interval_ms.to_i, timeout_ms: timeout_ms.to_i }
       end
@@ -42,8 +44,8 @@ module Bitflyer
         end
       end
 
-      def self.valid_heartbeat_value?(value, minimum)
-        value.is_a?(Numeric) && value.finite? && value >= minimum
+      def self.valid_heartbeat_value?(value, minimum, maximum)
+        value.is_a?(Numeric) && value.finite? && value.between?(minimum, maximum)
       end
       private_class_method :valid_heartbeat_value?
     end

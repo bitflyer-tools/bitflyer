@@ -712,7 +712,9 @@ describe Bitflyer::Realtime::WebSocketClient do
         '0{"pingInterval":0.5}',
         '0{"pingInterval":1e999}',
         '0{"pingInterval":1000,"pingTimeout":null}',
-        '0{"pingTimeout":-1}'
+        '0{"pingTimeout":-1}',
+        '0{"pingInterval":120001}',
+        '0{"pingTimeout":60001}'
       ].each do |frame|
         receive_message(frame)
         expect(socket).not_to have_received(:queue_text)
@@ -729,27 +731,29 @@ describe Bitflyer::Realtime::WebSocketClient do
       expect(socket).to have_received(:send).with('421["subscribe","child_order_events"]').once
     end
 
-    it 'retries an open socket that sends an invalid setup packet' do
-      @client = Bitflyer.realtime_client
-      @client.ready = -> { notifications << :ready }
-      @session_time = 9_000
-      receive_message('0"pingInterval"')
-      expect(socket).not_to have_received(:send)
-      expect(notifications).to be_empty
-      @session_time = 10_000
+    ['0"pingInterval"', '0{"pingInterval":120001}', '0{"pingTimeout":60001}'].each do |frame|
+      it "retries an open socket that sends #{frame}" do
+        @client = Bitflyer.realtime_client
+        @client.ready = -> { notifications << :ready }
+        @session_time = 9_000
+        receive_message(frame)
+        expect(socket).not_to have_received(:send)
+        expect(notifications).to be_empty
+        @session_time = 10_000
 
-      Timeout.timeout(5) { @reconnected.pop }
-      expect(socket).to have_received(:close).once
-      expect(socket).to have_received(:connect).once
-      expect(replacement).to have_received(:connect).once
-      expect(notifications).to be_empty
+        Timeout.timeout(5) { @reconnected.pop }
+        expect(socket).to have_received(:close).once
+        expect(socket).to have_received(:connect).once
+        expect(replacement).to have_received(:connect).once
+        expect(notifications).to be_empty
 
-      receive_message('0{"pingInterval":1000}')
-      expect(notifications.pop(timeout: 5)).to eq(:ready)
-      @session_time += 10_000
-      Timeout.timeout(5) { pongs.pop }
-      expect(socket).to have_received(:close).once
-      expect(replacement).not_to have_received(:close)
+        receive_message('0{"pingInterval":1000}')
+        expect(notifications.pop(timeout: 5)).to eq(:ready)
+        @session_time += 10_000
+        Timeout.timeout(5) { pongs.pop }
+        expect(socket).to have_received(:close).once
+        expect(replacement).not_to have_received(:close)
+      end
     end
 
     it 'retries when authentication stalls despite a current heartbeat' do
@@ -1044,6 +1048,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   let(:key) { nil }
   let(:secret) { nil }
 
+  let(:setup_json) { '{"pingInterval":1500,"pingTimeout":750}' }
+
   before do
     @heartbeat_time = 10_000
     @wall_time = Time.at(1_000)
@@ -1052,7 +1058,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     allow(Time).to receive(:now) { @wall_time }
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
-    client.setup_by_response(json: '{"pingInterval":1500,"pingTimeout":750}')
+    client.setup_by_response(json: setup_json)
   end
 
   it 'sends a ping at each elapsed interval after the previous pong' do
@@ -1071,6 +1077,25 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     @heartbeat_time += 1_500
     client.send_ping
     expect(socket).to have_received(:send).with('2').twice
+  end
+
+  context 'with the maximum heartbeat settings' do
+    let(:setup_json) { '{"pingInterval":120000,"pingTimeout":60000}' }
+
+    it 'closes a stalled socket at the heartbeat bound with both maximum settings' do
+      @heartbeat_time += 120_000
+      ping = client.__send__(:poll_transport)
+      expect(ping.join(5)).to eq(ping)
+      expect(socket).to have_received(:send).with('2').once
+
+      @heartbeat_time += 59_999
+      client.__send__(:poll_transport)
+      expect(socket).not_to have_received(:close)
+
+      @heartbeat_time += 1
+      client.__send__(:poll_transport)
+      expect(socket).to have_received(:close).once
+    end
   end
 
   it 'gives a delayed monitor ping the full timeout despite wall-clock changes' do
