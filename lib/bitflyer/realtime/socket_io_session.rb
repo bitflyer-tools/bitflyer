@@ -47,8 +47,8 @@ module Bitflyer
         when '42' then emit_message(json: prefix.post_match, socket: socket)
         when SocketIOProtocol::AUTHENTICATION_ACK then authenticated(json: prefix.post_match, socket: socket)
         when SocketIOProtocol::SUBSCRIPTION_ACK
-          id = Regexp.last_match(1).to_i
-          SocketIOProtocol.acknowledge_subscription(@subscriptions, id, prefix.post_match, socket)
+          id = Regexp.last_match(1)
+          SocketIOProtocol.acknowledge_subscription(@subscriptions, id, prefix.post_match, socket) if id
         end
       rescue StandardError
         nil

@@ -32,10 +32,10 @@ module Bitflyer
         log = ->(message) { debug_log(message) }
         @connection = ConnectionLifecycle.new(host, log, connection_events)
         @heartbeat = Heartbeat.new(@connection, log)
-        registry = SubscriptionRegistry.new do |socket, command|
+        registry = SubscriptionRegistry.new do |socket, command, before_write|
           frame = SocketIOProtocol.encode_subscription(command)
           log.call(frame)
-          socket&.send(frame)
+          socket&.send(frame, &before_write)
         end
         @dispatcher = CallbackDispatcher.new(@connection.lock) do |channel, token, socket|
           @subscriptions.subscribed_callback(channel, token, socket)

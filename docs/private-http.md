@@ -84,3 +84,42 @@ page as the next exclusive `before` cursor. Omit the block to get an enumerator.
 Set `max_pages: 0` to skip all requests.
 
 See [Troubleshooting](troubleshooting.md) for HTTP errors and authentication problems.
+
+## Export account history as CSV
+
+**Requires master**. The installed gem provides `bitflyer-export`. From a source
+checkout, invoke it as `bundle exec ruby exe/bitflyer-export`. Set
+`BITFLYER_API_KEY` and `BITFLYER_API_SECRET` for an API key with read access to the
+chosen endpoint.
+
+```sh
+bitflyer-export executions --product-code BTC_JPY --count 100 --max-pages 5 > fills.csv
+bitflyer-export balance-history --currency-code JPY --count 100 --max-pages 5 > balance.csv
+```
+
+The command writes a header even if there are no records. Rows follow API response
+order. The product for executions and the currency for balance history come from
+the command line. Missing response fields produce empty cells.
+
+| Dataset | Columns in order |
+| --- | --- |
+| `executions` | `id,product_code,exec_date,side,price,size,commission,child_order_id,child_order_acceptance_id` |
+| `balance-history` | `id,currency_code,trade_date,event_date,product_code,trade_type,price,amount,quantity,commission,balance,order_id` |
+
+Use `--before ID` for an exclusive upper bound and `--after ID` for an exclusive
+lower bound. `--count` sets the page size. `--max-pages` defaults to 10 and accepts
+0 for a header-only export. A successful run can stop at its page budget while
+older records are still available.
+
+Check the exit status before processing a redirected file. The command exits
+with 0 on success, 2 for invalid arguments or missing credentials, and 1 for an
+export failure. Diagnostics go to stderr. If a request fails after earlier pages
+were written, either discard the partial CSV and retry with the original options,
+or import all complete rows from the partial CSV and save the lowest imported ID.
+For pages returned in descending ID order, this is the last imported ID. To
+continue into older history, run the same dataset and product or currency with
+`--before SAVED_ID` and keep the original `--after` bound if supplied. Each run
+writes a fresh header. Save the cursor only after importing all rows from the
+completed pages. If an import stops mid-page or an output write fails, retry from
+the previous saved cursor and deduplicate by ID within the same dataset and
+product or currency.

@@ -14,30 +14,32 @@ module Bitflyer
       @outbound_lock: Mutex
       @outbound_ready: Thread::ConditionVariable
       @reply_close: [Symbol, untyped]?
-      @outbound_frames: Array[String]
+      type write_guard = ^() -> bool
+      type outbound_frame = [String, write_guard?]
+
+      @frame_write_guard: write_guard?
+      @outbound_frames: Array[outbound_frame]
       @outbound_bytes: Integer
       @outbound_overflow: IOError?
       @close_lock: Mutex
       @lifecycle_handlers: Hash[Symbol, ^(untyped, ?(^() -> void)?) -> void]
       @observers: Hash[Symbol, (^(untyped) -> void)?]
-      @observer_queue: Thread::SizedQueue[[observer, untyped]]
-      @observer_worker: Thread?
+      @observer_dispatcher: ObserverDispatcher
       @events: Array[[Symbol, untyped]]
-
-      type observer = ^(untyped) -> void
 
       def reconnectable?: () -> bool
       def queue_text: (String data) -> void
 
       private
 
+      def encode_text: (String, write_guard?) -> bool?
       def check_outbound_limit: (Integer bytes) -> void
       def on_lifecycle: (Symbol event) { (untyped, ?(^() -> void)?) -> void } -> void
       def flush_writes: (?wait: bool) ?{ () -> bool? } -> bool?
-      def next_outbound_frame: () -> String?
+      def next_outbound_frame: () -> outbound_frame?
       def write_outbound_frames: () -> void
       def wait_for_outbound_frames: () -> bool
-      def write_frame: (String) -> void
+      def write_frame: (outbound_frame) -> void
 
       def setup_driver: () -> WebSocket::Driver
 
@@ -58,8 +60,6 @@ module Bitflyer
       def notify_close: (untyped error, StandardError? close_error) -> void
 
       def enqueue_observer: (Symbol event, untyped payload) -> void
-      def deliver_observers: () -> void
-      def call_observer: (observer?, untyped payload) -> void
 
       def close_socket: ((OpenSSL::SSL::SSLSocket | TCPSocket)?) -> StandardError?
     end
@@ -78,6 +78,26 @@ module Bitflyer
       private
 
       def drain: (notification?) -> void
+      def deliver: (observer, untyped) -> void
+    end
+  end
+end
+
+module Bitflyer
+  module Realtime
+    class ObserverDispatcher
+      MAX_PENDING: Integer
+
+      type notification = [Transport, observer, untyped]
+
+      @lock: Mutex
+      @pending: Array[notification]
+      @worker: Thread?
+
+      private
+
+      def drain: () -> void
+      def next_notification: () -> notification?
       def deliver: (observer, untyped) -> void
     end
   end

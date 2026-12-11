@@ -13,7 +13,8 @@ module Bitflyer
 
       def self.default_ssl_context: () -> OpenSSL::SSL::SSLContext
 
-      def initialize: (?ssl_context: OpenSSL::SSL::SSLContext?, ?close_observers: CloseObserverDispatcher) -> void
+      def initialize: (?ssl_context: OpenSSL::SSL::SSLContext?, ?close_observers: CloseObserverDispatcher,
+                       ?observer_dispatcher: ObserverDispatcher) -> void
 
       def connect: (String url) -> void
 
@@ -23,7 +24,7 @@ module Bitflyer
 
       def open?: () -> bool
 
-      def send: (String data) -> bool
+      def send: (String data) ?{ () -> bool } -> bool
 
       def close: () -> void
 

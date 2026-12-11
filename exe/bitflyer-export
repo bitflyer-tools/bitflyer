@@ -1,0 +1,91 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'bitflyer'
+require 'csv'
+require 'optparse'
+
+DATASETS = {
+  'executions' => [:each_execution, :product_code, %w[
+    id product_code exec_date side price size commission child_order_id child_order_acceptance_id
+  ].freeze].freeze,
+  'balance-history' => [:each_balance_history, :currency_code, %w[
+    id currency_code trade_date event_date product_code trade_type price amount quantity commission balance order_id
+  ].freeze].freeze
+}.freeze
+
+def run_export(args)
+  dataset = args.shift unless %w[-h --help].include?(args.first)
+  iterator, code, columns = DATASETS[dataset]
+  options = {}
+  parser = export_parser(code, options)
+  parser.parse!(args)
+  raise OptionParser::InvalidArgument, 'Choose executions or balance-history' unless iterator
+  raise OptionParser::InvalidArgument, "Unexpected arguments: #{args.join(' ')}" unless args.empty?
+  raise OptionParser::MissingArgument, "--#{code.to_s.tr('_', '-')}" if options[code].to_s.strip.empty?
+
+  export_csv(iterator, options, columns, code)
+  0
+rescue OptionParser::ParseError => e
+  warn "bitflyer-export: #{e.message}. Run bitflyer-export --help for usage."
+  2
+rescue Bitflyer::HTTP::ResponseError => e
+  warn "bitflyer-export: #{e.message}"
+  1
+rescue StandardError => e
+  warn "bitflyer-export: Export failed (#{e.class})"
+  1
+end
+
+def export_parser(code, options)
+  OptionParser.new do |parser|
+    parser.program_name = 'bitflyer-export'
+    parser.banner = <<~USAGE
+      Usage: bitflyer-export executions --product-code CODE [options]
+             bitflyer-export balance-history --currency-code CODE [options]
+    USAGE
+    add_code_options(parser, code, options)
+    parser.on('--count N', 'Records per page') { |value| options[:count] = parse_number(value, minimum: 1) }
+    parser.on('--before ID', 'Exclusive upper ID bound') { |value| options[:before] = parse_number(value) }
+    parser.on('--after ID', 'Exclusive lower ID bound') { |value| options[:after] = parse_number(value) }
+    parser.on('--max-pages N', 'Page budget (default: 10)') { |value| options[:max_pages] = parse_number(value) }
+    parser.on('-h', '--help', 'Show usage') do
+      puts parser
+      exit 0
+    end
+  end
+end
+
+def add_code_options(parser, code, options)
+  if code.nil? || code == :product_code
+    parser.on('--product-code CODE', 'Product for executions') { |value| options[:product_code] = value }
+  end
+  return unless code.nil? || code == :currency_code
+
+  parser.on('--currency-code CODE', 'Currency for balance history') { |value| options[:currency_code] = value }
+end
+
+def parse_number(value, minimum: 0)
+  number = Integer(value, 10, exception: false)
+  return number if number && number >= minimum
+
+  raise OptionParser::InvalidArgument, "Expected an integer >= #{minimum}"
+end
+
+def export_csv(iterator, options, columns, code)
+  credentials = ENV.values_at('BITFLYER_API_KEY', 'BITFLYER_API_SECRET')
+  if credentials.any? { |value| value.to_s.strip.empty? }
+    raise OptionParser::MissingArgument, 'Set BITFLYER_API_KEY and BITFLYER_API_SECRET'
+  end
+
+  client = Bitflyer.http_private_client(*credentials)
+  csv = CSV.new($stdout, headers: columns, write_headers: true)
+  client.public_send(iterator, **options).each do |record|
+    csv << columns.map { |column| column == code.to_s ? options.fetch(code) : record[column] }
+  end
+  $stdout.flush
+ensure
+  client&.close
+end
+
+exit run_export(ARGV)
