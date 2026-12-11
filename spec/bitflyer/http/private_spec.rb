@@ -249,6 +249,23 @@ describe Bitflyer::HTTP::Private::Client do
       expect(http).to have_received(:request).with(second_request).once
     end
 
+    it 'replays a partial page before resuming from the completed page minimum' do
+      filters = "#{path}?currency_code=JPY&count=2"
+      allow(http).to receive(:request).with(have_attributes(path: "#{filters}&before=100"))
+                                      .and_return(instance_double(Net::HTTPOK, code: '200', body: '[{"id":90},{"id":95}]'))
+      allow(http).to receive(:request).with(have_attributes(path: "#{filters}&before=90"))
+                                      .and_return(instance_double(Net::HTTPOK, code: '200', body: '[{"id":80}]'))
+      options = { currency_code: 'JPY', count: 2, max_pages: 1 }
+      processed_ids = [client.each_balance_history(**options, before: 100).first.fetch('id')]
+
+      replayed_ids = client.each_balance_history(**options, before: 100).map { |entry| entry.fetch('id') }
+      expect(replayed_ids - processed_ids).to eq([95])
+
+      completed_page_cursor = replayed_ids.min
+      older_entries = client.each_balance_history(**options, before: completed_page_cursor).to_a
+      expect(older_entries).to eq([{ 'id' => 80 }])
+    end
+
     it 'yields to a block and stops when the API returns an empty page' do
       expect(http).to receive(:request).with(have_attributes(path: path)).ordered
                                        .and_return(instance_double(Net::HTTPOK, code: '200', body: '[{"id":90}]'))
