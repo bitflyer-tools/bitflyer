@@ -35,7 +35,9 @@ module Bitflyer
 
     SIZE_PATTERN = /\A[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?\z/i
     SIZE_ERROR = 'execution size must be a finite decimal within the supported precision and exponent limits'
-    private_constant :SIZE_PATTERN, :SIZE_ERROR
+    # At half an ULP above Float::MAX, rounding overflows.
+    INTEGER_SIZE_LIMIT = Float::MAX.to_i + (Float::MAX.to_i - Float::MAX.prev_float.to_i).div(2)
+    private_constant :SIZE_PATTERN, :SIZE_ERROR, :INTEGER_SIZE_LIMIT
 
     def self.execution_price(value)
       return value if value.is_a?(Integer) || (value.is_a?(Float) && value.finite?)
@@ -47,7 +49,9 @@ module Bitflyer
     def self.execution_size(value)
       case value
       when Integer
-        raise ArgumentError, SIZE_ERROR if value.bit_length > Float::MAX_EXP
+        raise ArgumentError, SIZE_ERROR if value.abs >= INTEGER_SIZE_LIMIT
+
+        return Rational(value)
       when Float
         return float_size(value)
       when String
@@ -56,7 +60,7 @@ module Bitflyer
         raise ArgumentError, SIZE_ERROR
       end
 
-      decimal = validated_size_decimal(value.to_s)
+      decimal = validated_size_decimal(value)
       raise ArgumentError, SIZE_ERROR unless decimal
 
       Rational(decimal, exception: false) || raise(ArgumentError, SIZE_ERROR)
