@@ -230,7 +230,12 @@ RSpec.describe Bitflyer::Realtime::Transport do
     before do
       allow(described_class).to receive(:new).and_return(transport, replacement)
       allow(replacement).to receive(:connect) { |url| reconnects << url }
-      allow(socket).to receive(:readpartial).with(described_class::READ_SIZE) { incoming.pop || raise(EOFError) }
+      allow(socket).to receive(:readpartial).with(described_class::READ_SIZE) do
+        chunk = incoming.pop
+        raise chunk if chunk.is_a?(Exception)
+
+        chunk || raise(EOFError)
+      end
       allow(socket).to receive(:close) { incoming << nil }
       allow(JSON).to receive(:parse).and_call_original
       server.on(:message) do |message|
@@ -478,6 +483,17 @@ RSpec.describe Bitflyer::Realtime::Transport do
         expect(transport).to be_open
         expect(disconnects).to be_empty
       end
+    end
+
+    it 'reports a read-side connection reset and reconnects after a live subscription' do
+      expect_subscription_ready
+      error = Errno::ECONNRESET.new
+
+      incoming << error
+
+      expect(disconnects.pop(timeout: 5)).to equal(error)
+      expect(socket).to have_received(:close).once
+      expect(reconnects.pop(timeout: 5)).to eq('wss://example.test/socket.io/?transport=websocket')
     end
 
     it 'bounds queued pongs and reconnects while an application write is blocked' do
