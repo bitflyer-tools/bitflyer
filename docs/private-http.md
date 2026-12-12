@@ -93,9 +93,26 @@ checkout, invoke it as `bundle exec ruby exe/bitflyer-export`. Set
 chosen endpoint.
 
 ```sh
-bitflyer-export executions --product-code BTC_JPY --count 100 --max-pages 5 > fills.csv
-bitflyer-export balance-history --currency-code JPY --count 100 --max-pages 5 > balance.csv
+(
+  umask 077
+  set -C
+  bitflyer-export executions --product-code BTC_JPY --count 100 --max-pages 5 > fills.csv
+)
 ```
+
+```sh
+(
+  umask 077
+  set -C
+  bitflyer-export balance-history --currency-code JPY --count 100 --max-pages 5 > balance.csv
+)
+```
+
+Each example creates a fresh CSV with owner-only read and write permissions
+(`0600`). The shell refuses to overwrite an existing file because `set -C`
+enables noclobber. The subshell keeps both settings local to the example.
+Overwriting an existing CSV with ordinary `>` redirection retains that file's
+current permissions.
 
 The command writes a header even if there are no records. Rows follow API response
 order. The product for executions and the currency for balance history come from
