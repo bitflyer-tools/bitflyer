@@ -15,10 +15,39 @@ describe 'exe/bitflyer-record-executions' do
       { 'id' => 2, 'exec_date' => '2025-01-01T00:00:01.002', 'price' => 110, 'size' => 0.75, 'side' => 'SELL' }
     ]
   end
+  let(:large_batch) { Array.new(1000) { |id| { 'id' => id, 'payload' => 'x' * 11 } } }
 
   let(:stub_client) do
     <<~RUBY
       require 'bitflyer'
+
+      if ENV['COUNT_STDOUT_WRITES']
+        STDOUT.sync = true
+
+        def STDOUT.chunk_sizes
+          @chunk_sizes ||= []
+        end
+
+        def STDOUT.write_nonblock(chunk, exception:)
+          raise 'Expected complete NDJSON lines' unless chunk.end_with?("\\n")
+
+          chunk_sizes << chunk.bytesize
+          write(chunk)
+        end
+      end
+
+      if ENV['PARTIAL_STDOUT_WRITE']
+        STDOUT.sync = true
+
+        def STDOUT.write_nonblock(chunk, exception:)
+          @attempts = @attempts.to_i + 1
+          case @attempts
+          when 1 then write(chunk.byteslice(0, chunk.index('雪') + 1))
+          when 2 then :wait_writable
+          else write(chunk)
+          end
+        end
+      end
 
       class StubClient
         attr_accessor :disconnected, :subscription_failed
@@ -38,6 +67,7 @@ describe 'exe/bitflyer-record-executions' do
               subscription_failed.call(@channel, 'invalid channel')
             else
               @callback.call(execution_batch)
+              warn JSON.generate(STDOUT.chunk_sizes) if ENV['COUNT_STDOUT_WRITES']
               disconnected.call(EOFError.new('connection lost'))
               callback.call
             end
@@ -52,6 +82,8 @@ describe 'exe/bitflyer-record-executions' do
 
         def execution_batch
           return [{ 'payload' => 'x' * (2 * 1024 * 1024) }] if ENV['BLOCK_STDOUT']
+          return #{large_batch.inspect} if ENV['COUNT_STDOUT_WRITES']
+          return [{ 'payload' => '雪' }, { 'id' => 2 }] if ENV['PARTIAL_STDOUT_WRITE']
 
           #{executions.inspect}
         end
@@ -70,6 +102,34 @@ describe 'exe/bitflyer-record-executions' do
       Timeout.timeout(10) { block.call(input, output, error, process) }
     ensure
       Process.kill('KILL', process.pid) if process.alive?
+    end
+  end
+
+  it 'writes 1000 executions in at most three bounded chunks' do
+    run_recorder(env: { 'COUNT_STDOUT_WRITES' => '1' }) do |input, output, error, process|
+      input.puts
+      expected = large_batch.map { |execution| "#{JSON.generate(execution)}\n" }.join
+      expect(output.read(expected.bytesize)).to eq(expected)
+
+      2.times { error.gets }
+      sizes = JSON.parse(error.gets)
+      expect(sizes.size).to be <= 3
+      expect(sizes).to all(be <= 16 * 1024)
+      expect(sizes.sum).to eq(expected.bytesize)
+      Process.kill('TERM', process.pid)
+      expect(process.value).to be_success
+      expect(output.read).to be_empty
+    end
+  end
+
+  it 'preserves the bytes after a partial write and a wait for stdout' do
+    run_recorder(env: { 'PARTIAL_STDOUT_WRITE' => '1' }) do |input, output, _error, process|
+      input.puts
+      expect(output.gets).to eq("{\"payload\":\"雪\"}\n")
+      expect(output.gets).to eq("{\"id\":2}\n")
+      Process.kill('TERM', process.pid)
+      expect(process.value).to be_success
+      expect(output.read).to be_empty
     end
   end
 

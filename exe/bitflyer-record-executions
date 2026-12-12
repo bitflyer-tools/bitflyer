@@ -7,6 +7,9 @@ require 'json'
 require 'time'
 
 class ExecutionRecorder
+  CHUNK_BYTES = 16 * 1024
+  private_constant :CHUNK_BYTES
+
   def initialize(product_code)
     @channel = :"lightning_executions_#{product_code}"
     @stop = Queue.new
@@ -52,20 +55,28 @@ class ExecutionRecorder
   end
 
   def write(executions)
+    chunk = +''
     executions.each do |execution|
       break if @stopped
 
-      write_line("#{JSON.generate(execution)}\n")
+      line = "#{JSON.generate(execution)}\n"
+      if chunk.bytesize + line.bytesize > CHUNK_BYTES
+        write_chunk(chunk)
+        chunk = line
+      else
+        chunk << line
+      end
     end
+    write_chunk(chunk)
   end
 
-  def write_line(line)
-    until line.empty? || @stopped
-      written = $stdout.write_nonblock(line, exception: false)
+  def write_chunk(chunk)
+    until chunk.empty? || @stopped
+      written = $stdout.write_nonblock(chunk, exception: false)
       if written == :wait_writable
         $stdout.wait_writable(0.1)
       else
-        line = line.byteslice(written..)
+        chunk = chunk.byteslice(written..)
       end
     end
   end
