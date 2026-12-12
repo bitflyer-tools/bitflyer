@@ -519,6 +519,7 @@ describe Bitflyer::Realtime::WebSocketClient do
 
     @client = Bitflyer.realtime_client
     allow(ConditionVariable).to receive(:new).and_call_original
+    yield @client if block_given?
     Timeout.timeout(5) { waiting.pop }
     Timeout.timeout(5) { @client.shutdown }
     delays
@@ -561,6 +562,36 @@ describe Bitflyer::Realtime::WebSocketClient do
 
     expect(measure_retries(random: 0.5, ticks: 4)).to eq([0.75, 1.5, 0.75, 1.5])
     expect(socket).to have_received(:connect).exactly(4).times
+  end
+
+  { 'rejected' => 22.5, 'recovered' => 0.75 }.each do |status, delay|
+    it "uses a reconnect delay of #{delay} when the setup subscription is #{status}" do
+      configured = Queue.new
+      readiness = Queue.new
+      @attempts = Array.new(6) { Errno::ECONNREFUSED.new }
+      allow(socket).to receive(:send) { |_, &before_write| before_write&.call }
+      allow(socket).to receive(:connect) do
+        connect_socket
+        client = configured.pop(timeout: 5)
+        receive_message('0{}')
+        receive_message('431["rejected"]')
+        if status == 'recovered'
+          client.subscribe(:ticker) {}
+          receive_message('432[null]')
+        end
+        client.ready = -> { readiness << true }
+        allow(socket).to receive_messages(open?: false, closed?: true, reconnectable?: true)
+        handlers.fetch(:close).call(nil)
+      end
+
+      delays = measure_retries(random: 0.5, ticks: 7) do |client|
+        client.subscribe(:ticker) {}
+        configured << client
+      end
+
+      expect(delays).to eq([0.75, 1.5, 3, 6, 12, 22.5, delay])
+      expect(readiness).to be_empty
+    end
   end
 
   [false, true].each do |debug|
