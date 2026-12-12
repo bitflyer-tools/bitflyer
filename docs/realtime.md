@@ -97,12 +97,11 @@ bitflyer-record-executions BTC_JPY > btc-jpy.ndjson
 ```
 
 From a source checkout, use `bundle exec exe/bitflyer-record-executions` in
-place of the installed command. Use `>>` to append a later capture for the same
-product. Connection and subscription diagnostics go to stderr and include UTC
-timestamps. The client resubscribes on reconnect. Trades can be missing across
-disconnects or when the client's callback queue fills. The recorder does not
-backfill missing trades. A reported subscription error or output failure stops
-the recorder with a nonzero exit status.
+place of the installed command. Connection and subscription diagnostics go to
+stderr and include UTC timestamps. The client resubscribes on reconnect. Trades
+can be missing across disconnects or when the client's callback queue fills.
+The recorder does not backfill missing trades. A reported subscription error or
+output failure stops the recorder with a nonzero exit status.
 
 Read a finite sample of up to 1,000 executions into one-minute candles:
 
@@ -114,6 +113,34 @@ File.open('btc-jpy.ndjson') do |file|
   executions = file.each_line.lazy.take(1_000).map { |line| JSON.parse(line) }
   p Bitflyer::MarketData.ohlcv(executions, interval: 60)
 end
+```
+
+### Resume a capture
+
+Use `>>` for the same product only if the file is empty or ends with a
+complete, newline-terminated JSON record. After the previous recorder has
+stopped, run the following to remove any bytes after the last newline before
+appending. If there is no newline, the file contains no complete NDJSON lines
+and the command removes the entire fragment.
+
+```sh
+ruby -e '
+  File.open(ARGV.fetch(0), "r+b") do |capture|
+    complete_bytes = 0
+    capture.each_line do |line|
+      complete_bytes += line.bytesize if line.end_with?("\n")
+    end
+    capture.truncate(complete_bytes)
+  end
+' btc-jpy.ndjson &&
+  bitflyer-record-executions BTC_JPY >> btc-jpy.ndjson
+```
+
+To keep the interrupted file as-is, start the next capture in a new file.
+Choose a filename that does not already exist.
+
+```sh
+bitflyer-record-executions BTC_JPY > btc-jpy-next.ndjson
 ```
 
 ## Track an order book
