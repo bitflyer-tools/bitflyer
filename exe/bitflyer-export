@@ -58,11 +58,21 @@ end
 
 def add_code_options(parser, code, options)
   if code.nil? || code == :product_code
-    parser.on('--product-code CODE', 'Product for executions') { |value| options[:product_code] = value }
+    parser.on('--product-code CODE', 'Product for executions') do |value|
+      options[:product_code] = parse_code(value, '--product-code')
+    end
   end
   return unless code.nil? || code == :currency_code
 
-  parser.on('--currency-code CODE', 'Currency for balance history') { |value| options[:currency_code] = value }
+  parser.on('--currency-code CODE', 'Currency for balance history') do |value|
+    options[:currency_code] = parse_code(value, '--currency-code')
+  end
+end
+
+def parse_code(value, option)
+  return value unless value.lstrip.start_with?('-')
+
+  raise OptionParser::InvalidArgument, "#{option} requires a code that does not start with '-'"
 end
 
 def parse_number(value, minimum: 0)

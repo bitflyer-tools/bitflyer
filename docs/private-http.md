@@ -99,7 +99,8 @@ bitflyer-export balance-history --currency-code JPY --count 100 --max-pages 5 > 
 
 The command writes a header even if there are no records. Rows follow API response
 order. The product for executions and the currency for balance history come from
-the command line. Missing response fields produce empty cells.
+the command line. Values for `--product-code` and `--currency-code` must start
+with a character other than `-`. Missing response fields produce empty cells.
 
 | Dataset | Columns in order |
 | --- | --- |
