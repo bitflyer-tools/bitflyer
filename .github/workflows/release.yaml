@@ -38,6 +38,8 @@ jobs:
             abort "Release tag #{tag.inspect} must match the gem's stable version (v#{version})"
           end
           File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |output| output.puts("tag=#{tag}") }
+      - name: Validate gem build
+        run: gem build --strict bitflyer.gemspec --output "$RUNNER_TEMP/bitflyer.gem"
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
 
   github-release:
