@@ -18,6 +18,8 @@ module Bitflyer
       @acknowledged_subscriptions: Hash[Symbol, bool]
       @timed_out_subscriptions: Hash[Symbol, bool]
       @subscription_rejected: bool
+      @rejected_setup_channels: Hash[Symbol, bool]
+      @setup_expired: bool
       @subscription_ack_deadline: Integer?
       @subscription_commands: Hash[Object, [Transport?, subscription_command]]
 
@@ -46,6 +48,7 @@ module Bitflyer
       def flush: (?Mutex) -> void
       def expire_setup_subscriptions: () -> boolish
       def setup_acknowledged?: () -> bool
+      def setup_recovered?: () -> bool
 
       private
 
@@ -77,6 +80,7 @@ module Bitflyer
       @notifications: SubscriptionNotifications
       @session_authenticated: bool
       @session_ready: bool
+      @backoff_reset: bool
 
       attr_accessor ready: ready_callback?
       attr_accessor subscription_failed: subscription_failed_callback?
@@ -109,7 +113,7 @@ module Bitflyer
       def callback_channel_ready?: (Symbol) -> bool
       def replay_scheduled?: (Transport?, Array[Symbol]) -> bool
       def close_subscription_timeout: (Transport?) -> void
-      def notify_ready: (Transport?) -> void
+      def finish_setup: (Transport?) -> void
     end
 
     class SubscriptionNotifications
@@ -122,7 +126,7 @@ module Bitflyer
       def initialize: (CallbackDispatcher) -> void
       def reset: () -> void
       def register_ready: (ready_callback?, Transport?) -> ready_callback?
-      def mark_ready: (Transport?) { () -> void } -> ready_callback?
+      def mark_ready: (Transport?) -> ready_callback?
       def enqueue_ready: (Transport?, ready_callback?) -> void
       def failure: (Transport?, Symbol, untyped) -> void
 
