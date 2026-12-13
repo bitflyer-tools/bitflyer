@@ -16,6 +16,10 @@ describe 'exe/bitflyer-export' do
 
         stub = Object.new
         def stub.each_execution(**options)
+          if options == { product_code: '=1+1' }
+            return [{ 'child_order_id' => '+1+1', 'child_order_acceptance_id' => " \t@SUM(1,2)" }].each
+          end
+
           expected = { product_code: 'BTC_JPY', count: 2, before: 100, after: 20, max_pages: 3 }
           raise 'Incorrect execution arguments' unless options == expected
 
@@ -31,13 +35,13 @@ describe 'exe/bitflyer-export' do
         end
 
         def stub.each_balance_history(**options)
-          raise 'Incorrect balance arguments' unless options[:currency_code] == 'JPY'
-
           case options
+          when { currency_code: '-1+1' }
+            [{ 'product_code' => "\tBTC_JPY", 'trade_type' => '＝1+1', 'order_id' => " \r=1+1" }].each
           when { currency_code: 'JPY', max_pages: 0 }
             [].each
           when { currency_code: 'JPY', before: 30 }
-            [{ 'id' => 29, 'trade_type' => 'SELL', 'amount' => 20, 'balance' => 50 }].each
+            [{ 'id' => 29, 'trade_type' => 'SELL', 'amount' => -20.5, 'balance' => 50, 'order_id' => '' }].each
           else
             raise 'Incorrect balance arguments'
           end
@@ -78,8 +82,28 @@ describe 'exe/bitflyer-export' do
     expect(status.exitstatus).to eq(0), stderr
     expect(CSV.parse(stdout)).to eq([
       %w[id currency_code trade_date event_date product_code trade_type price amount quantity commission balance order_id],
-      ['29', 'JPY', nil, nil, nil, 'SELL', nil, '20', nil, nil, '50', nil]
+      ['29', 'JPY', nil, nil, nil, 'SELL', nil, '-20.5', nil, nil, '50', '']
     ])
+  end
+
+  it 'escapes formula-like product codes and execution record fields as text' do
+    stdout, stderr, status = run_export('executions', '--product-code==1+1')
+
+    expect(status.exitstatus).to eq(0), stderr
+    row = CSV.parse(stdout, headers: true).first
+    expect(row.values_at('product_code', 'child_order_id', 'child_order_acceptance_id')).to eq(
+      ["'=1+1", "'+1+1", "' \t@SUM(1,2)"]
+    )
+  end
+
+  it 'escapes formula-like currency codes and balance record fields as text' do
+    stdout, stderr, status = run_export('balance-history', '--currency-code=-1+1')
+
+    expect(status.exitstatus).to eq(0), stderr
+    row = CSV.parse(stdout, headers: true).first
+    expect(row.values_at('currency_code', 'product_code', 'trade_type', 'order_id')).to eq(
+      ["'-1+1", "'\tBTC_JPY", "'＝1+1", "' \r=1+1"]
+    )
   end
 
   it 'writes the header when the page budget is zero' do

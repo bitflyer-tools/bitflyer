@@ -79,13 +79,19 @@ def export_csv(iterator, options, columns, code)
   end
 
   client = Bitflyer.http_private_client(*credentials)
-  csv = CSV.new($stdout, headers: columns, write_headers: true)
+  csv = CSV.new($stdout, headers: columns, write_headers: true, write_converters: method(:escape_formula).to_proc)
   client.public_send(iterator, **options).each do |record|
     csv << columns.map { |column| column == code.to_s ? options.fetch(code) : record[column] }
   end
   $stdout.flush
 ensure
   client&.close
+end
+
+def escape_formula(value)
+  return value unless value.is_a?(String) && value.match?(/\A[[:space:]]*(?:[=+\-@＝＋－＠]|[\t\r\n])/)
+
+  "'#{value}"
 end
 
 exit run_export(ARGV)
