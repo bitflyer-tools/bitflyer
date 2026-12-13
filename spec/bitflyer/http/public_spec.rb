@@ -149,6 +149,15 @@ describe Bitflyer::HTTP::Public::Client do
 
       expect { client.each_execution.to_a }.to raise_error { |raised| expect(raised).to equal(error) }
     end
+
+    [{}, ''].each do |body|
+      it "rejects #{body.inspect} as a history page" do
+        expect(connection).to receive(:get).with('/v1/executions', latest_page_params)
+                                           .and_return(Bitflyer::HTTP::Response.new(body))
+
+        expect { client.each_execution.to_a }.to raise_error(TypeError, /Array, got #{body.class}/)
+      end
+    end
   end
 
   describe '#chats' do

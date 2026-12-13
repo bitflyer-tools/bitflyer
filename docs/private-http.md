@@ -131,7 +131,8 @@ older records are still available.
 
 Check the exit status before processing a redirected file. The command exits
 with 0 on success, 2 for invalid arguments or missing credentials, and 1 for an
-export failure. Diagnostics go to stderr. If a request fails after earlier pages
+export failure. A history response that is not an array also causes an export
+failure. Diagnostics go to stderr. If an export fails after earlier pages
 were written, either discard the partial CSV and retry with the original options,
 or import all complete rows from the partial CSV and save the lowest imported ID.
 For pages returned in descending ID order, this is the last imported ID. To

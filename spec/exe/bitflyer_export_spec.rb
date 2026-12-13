@@ -57,6 +57,22 @@ describe 'exe/bitflyer-export' do
     Open3.capture3(env, RbConfig.ruby, '-e', command_stub, '--', exe, *args)
   end
 
+  let(:history_page_stub) do
+    <<~'RUBY'
+      require 'bitflyer'
+
+      def Bitflyer.http_private_client(key, secret)
+        client = Bitflyer::HTTP::Private::Client.new(key, secret)
+        def client.executions(before:, **)
+          before == 42 ? JSON.parse(ENV.fetch('EXPORT_TEST_NEXT_PAGE')) : [{ 'id' => 42 }]
+        end
+        client
+      end
+
+      load ARGV.shift
+    RUBY
+  end
+
   let(:execution_args) do
     %w[executions --product-code BTC_JPY --count 2 --before 100 --after 20 --max-pages 3]
   end
@@ -97,6 +113,18 @@ describe 'exe/bitflyer-export' do
     expect(status.exitstatus).to eq(1)
     expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['99'])
     expect(stderr).to eq("bitflyer-export: bitFlyer API returned HTTP 503\n")
+  end
+
+  { '[]' => [0, ''], '{}' => [1, "bitflyer-export: Export failed (TypeError)\n"],
+    '""' => [1, "bitflyer-export: Export failed (TypeError)\n"] }.each do |page, (exit_code, diagnostic)|
+    it "exits #{exit_code} when the next history page is #{page}" do
+      env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => page)
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *execution_args)
+
+      expect(status.exitstatus).to eq(exit_code), stderr
+      expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
+      expect(stderr).to eq(diagnostic)
+    end
   end
 
   [
