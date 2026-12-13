@@ -34,6 +34,8 @@ module Bitflyer
         @timed_out_subscriptions = {}
         @subscription_ack_deadline = nil
         @subscription_rejected = false
+        @rejected_setup_channels = {}
+        @setup_expired = false
       end
 
       def channels = @channel_callbacks.keys
@@ -127,6 +129,7 @@ module Bitflyer
         queued_id, unsubscribe = cancellation(channel)
         remove_pending_subscription(channel)
         @acknowledged_subscriptions.delete(channel)
+        @rejected_setup_channels.delete(channel)
         @timed_out_subscriptions.delete(channel)
         @subscription_commands.delete(queued_id) if queued_id
         return unless session_ready && unsubscribe
@@ -162,7 +165,7 @@ module Bitflyer
         return unless setup_deadline_reached?
 
         @subscription_ack_deadline = nil
-        @subscription_rejected = true
+        @setup_expired = true
         @pending_setup_subscription_count = 0
         @pending_subscriptions.clear
         @pending_subscription_ids.clear
@@ -171,7 +174,11 @@ module Bitflyer
       end
 
       def setup_acknowledged?
-        !@subscription_rejected && !setup_subscriptions_pending?
+        !@subscription_rejected && setup_recovered?
+      end
+
+      def setup_recovered?
+        !@setup_expired && !setup_subscriptions_pending? && @rejected_setup_channels.empty?
       end
 
       private
@@ -255,8 +262,10 @@ module Bitflyer
       def record_subscription_result(id, channel, error)
         if error.nil?
           @acknowledged_subscriptions[channel] = true
+          @rejected_setup_channels.delete(channel)
         elsif id < @setup_subscription_limit
           @subscription_rejected = true
+          @rejected_setup_channels[channel] = true
         end
       end
 

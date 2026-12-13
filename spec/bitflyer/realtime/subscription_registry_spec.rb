@@ -49,6 +49,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     registry.lock.synchronize do
       expect(registry.acknowledge(0) { [nil] }).to eq(:expired)
       expect(registry).not_to be_setup_acknowledged
+      expect(registry).not_to be_setup_recovered
       expect(registry).not_to be_acknowledged(:ticker)
       expect(registry.acknowledge(0) { [nil] }).to be_nil
     end
@@ -68,6 +69,28 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
 
     registry.flush
     expect(commands).to eq([[transport, [:subscribe, :ticker, 0]], [transport, [:unsubscribe, :ticker, nil]]])
+  end
+
+  it 'waits for every rejected setup channel to recover or be canceled' do
+    registry.lock.synchronize { registry.setup(%i[ticker executions], transport) }
+    registry.flush
+
+    registry.lock.synchronize do
+      registry.acknowledge(0) { ['rejected'] }
+      registry.acknowledge(1) { ['rejected'] }
+      registry.queue_subscriptions(%i[ticker unrelated], transport)
+    end
+    registry.flush
+
+    registry.lock.synchronize do
+      registry.acknowledge(3) { [nil] }
+      expect(registry).not_to be_setup_recovered
+      registry.acknowledge(2) { [nil] }
+      expect(registry).not_to be_setup_recovered
+      registry.cancel_subscription(:executions, transport, true)
+      expect(registry).to be_setup_recovered
+      expect(registry).not_to be_setup_acknowledged
+    end
   end
 
   it 'replays on the replacement while the old session writer is still blocked' do

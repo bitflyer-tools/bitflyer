@@ -90,7 +90,7 @@ module Bitflyer
         end
         @registry.flush unless background
         rejected.each { |channel| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED) }
-        notify_ready(socket)
+        finish_setup(socket)
       end
 
       def acknowledge_subscription(id, socket, &decode)
@@ -109,7 +109,7 @@ module Bitflyer
 
         channel, error = result
         @notifications.failure(socket, channel, error)
-        notify_ready(socket)
+        finish_setup(socket)
       end
 
       def expire(socket)
@@ -200,7 +200,7 @@ module Bitflyer
         return close_subscription_timeout(socket) if expired
 
         @registry.flush
-        notify_ready(socket)
+        finish_setup(socket)
       end
 
       def reset
@@ -208,6 +208,7 @@ module Bitflyer
         @registry.reset
         @session_authenticated = false
         @session_ready = false
+        @backoff_reset = false
         @notifications.reset
       end
 
@@ -234,16 +235,18 @@ module Bitflyer
         !private_channel?(channel) || (@session_authenticated && @registry.acknowledged?(channel))
       end
 
-      def notify_ready(socket)
+      def finish_setup(socket)
         notification = @connection.synchronize do
           return if @connection.inactive?
 
           @registry.lock.synchronize do
             return unless @session_ready && @connection.transport.equal?(socket)
 
-            return unless @registry.setup_acknowledged?
-
-            @notifications.mark_ready(socket) { @connection.reset_backoff }
+            if !@backoff_reset && @registry.setup_recovered?
+              @connection.reset_backoff
+              @backoff_reset = true
+            end
+            @notifications.mark_ready(socket) if @registry.setup_acknowledged?
           end
         end
         @notifications.enqueue_ready(socket, notification)
