@@ -29,6 +29,7 @@ module Bitflyer
         @pending_setup_subscription_count = 0
         @pending_subscriptions = {}
         @pending_subscription_ids = {}
+        @runtime_subscription_deadlines = {}
         @acknowledged_subscriptions = {}
         @timed_out_subscriptions = {}
         @subscription_ack_deadline = nil
@@ -77,8 +78,8 @@ module Bitflyer
         return unless pending && pending.last != :queued
         return :expired if expire_setup_subscriptions
 
-        channel, deadline = pending
-        if deadline.is_a?(Integer) && monotonic_milliseconds >= deadline
+        channel = pending.first
+        if (deadline = @runtime_subscription_deadlines[channel]) && monotonic_milliseconds >= deadline
           timeout_subscription(channel)
           return [channel, RUNTIME_TIMEOUT_ERROR]
         end
@@ -94,8 +95,8 @@ module Bitflyer
 
       def expire_runtime_subscriptions
         now = monotonic_milliseconds
-        expired = @pending_subscriptions.values.filter_map do |channel, deadline|
-          channel if deadline.is_a?(Integer) && now >= deadline
+        expired = @runtime_subscription_deadlines.filter_map do |channel, deadline|
+          channel if now >= deadline
         end
         expired.each { |channel| timeout_subscription(channel) }
         expired
@@ -165,6 +166,7 @@ module Bitflyer
         @pending_setup_subscription_count = 0
         @pending_subscriptions.clear
         @pending_subscription_ids.clear
+        @runtime_subscription_deadlines.clear
         true
       end
 
@@ -244,7 +246,8 @@ module Bitflyer
           pending = @pending_subscriptions[id]
           return false unless pending && pending.last == :queued
 
-          pending[1] = monotonic_milliseconds + ACK_TIMEOUT_MS
+          @runtime_subscription_deadlines[pending.first] = monotonic_milliseconds + ACK_TIMEOUT_MS
+          pending[1] = nil
           true
         end
       end
@@ -262,6 +265,7 @@ module Bitflyer
         return unless id
 
         @pending_subscriptions.delete(id)
+        @runtime_subscription_deadlines.delete(channel)
         @pending_setup_subscription_count -= 1 if id < @setup_subscription_limit
       end
 

@@ -14,7 +14,8 @@ module Bitflyer
       @setup_subscription_limit: Integer
       @pending_setup_subscription_count: Integer
       @pending_subscription_ids: Hash[Symbol, Integer]
-      @pending_subscriptions: Hash[Integer, [Symbol, (:queued | Integer | nil)]]
+      @pending_subscriptions: Hash[Integer, [Symbol, (:queued | nil)]]
+      @runtime_subscription_deadlines: Hash[Symbol, Integer]
       @acknowledged_subscriptions: Hash[Symbol, bool]
       @timed_out_subscriptions: Hash[Symbol, bool]
       @subscription_rejected: bool
@@ -56,7 +57,7 @@ module Bitflyer
       def enqueue_subscription: (Symbol, Transport?) -> void
       def setup_deadline_reached?: () -> bool
       def take_subscription_command: (Mutex) -> [Transport?, subscription_command, Transport::write_guard?]?
-      def subscription_write_guard: (Mutex, Integer, [Symbol, (:queued | Integer | nil)]) -> Transport::write_guard?
+      def subscription_write_guard: (Mutex, Integer, [Symbol, (:queued | nil)]) -> Transport::write_guard?
       def begin_runtime_write?: (Mutex, Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
       def remove_pending_subscription: (Symbol) -> void
