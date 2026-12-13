@@ -92,7 +92,7 @@ module Bitflyer
         end
         await_replay(writer, socket)
         rejected.each { |channel| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED) }
-        notify_ready(socket)
+        finish_setup(socket)
       end
 
       def acknowledge_subscription(id, socket, &decode)
@@ -103,7 +103,7 @@ module Bitflyer
           return unless sequence
 
           outcome = @registry.acknowledge(sequence, &decode)
-          @feeds.invalidate_feed(outcome.first) if outcome.is_a?(Array) && !outcome.last.nil?
+          update_order_book_subscription(*outcome) if outcome.is_a?(Array)
           outcome
         end
         return unless result
@@ -111,7 +111,7 @@ module Bitflyer
 
         channel, error = result
         @notifications.failure(socket, channel, error)
-        notify_ready(socket)
+        finish_setup(socket)
       end
 
       def expire(socket)
@@ -204,7 +204,7 @@ module Bitflyer
         end
         return close_subscription_timeout(socket) if expired
 
-        notify_ready(socket)
+        finish_setup(socket)
       end
 
       def reset
@@ -212,6 +212,7 @@ module Bitflyer
         @registry.reset
         @session_authenticated = false
         @session_ready = false
+        @backoff_reset = false
         @notifications.reset
       end
 
@@ -221,13 +222,27 @@ module Bitflyer
         @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
-          @feeds.route(channel, messages) do |delta|
-            @registry.acknowledged?(delta) && (@registry.acknowledged?(channel) || @registry.pending?(channel))
-          end
+          @feeds.route(channel, messages) { |delta| order_book_feed_state(channel, delta) }
           return unless callback_channel_ready?(channel)
 
           @registry.token(channel)
         end
+      end
+
+      def update_order_book_subscription(channel, error)
+        if error.nil?
+          @feeds.acknowledge_feed(channel)
+        else
+          @feeds.invalidate_feed(channel)
+        end
+      end
+
+      def order_book_feed_state(channel, delta)
+        acknowledged = @registry.acknowledged?(channel)
+        return unless acknowledged || @registry.pending?(channel)
+        return :ready if @registry.acknowledged?(delta)
+
+        :staged if @registry.pending?(delta) && (channel == delta || acknowledged)
       end
 
       def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.to_s)
@@ -238,16 +253,18 @@ module Bitflyer
         !private_channel?(channel) || (@session_authenticated && @registry.acknowledged?(channel))
       end
 
-      def notify_ready(socket)
+      def finish_setup(socket)
         notification = @connection.synchronize do
           return if @connection.inactive?
 
           @registry.lock.synchronize do
             return unless @session_ready && @connection.transport.equal?(socket)
 
-            return unless @registry.setup_acknowledged?
-
-            @notifications.mark_ready(socket) { @connection.reset_backoff }
+            if !@backoff_reset && @registry.setup_recovered?
+              @connection.reset_backoff
+              @backoff_reset = true
+            end
+            @notifications.mark_ready(socket) if @registry.setup_acknowledged?
           end
         end
         @notifications.enqueue_ready(socket, notification)

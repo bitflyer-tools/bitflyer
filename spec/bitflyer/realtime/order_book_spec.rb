@@ -569,6 +569,31 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current).to be_nil
   end
 
+  it 'discards a staged snapshot and delta on reconnect' do
+    book
+    frame('0{}')
+    frame('432[null]')
+    board(snapshot, bids: [[8, 1]])
+    board(delta, bids: [[8, 2]])
+
+    replacement = instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, close_for_shutdown: nil)
+    replacement_events = {}
+    stub_transport(replacement, replacement_events)
+    allow(transport).to receive(:reconnectable?).and_return(true)
+    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    client.websocket_client.reconnect
+    frame('0{}', replacement_events)
+    frame('431[null]')
+    frame('431[null]', replacement_events)
+    frame('432[null]', replacement_events)
+    board(delta, bids: [[8, 3]], handlers: replacement_events)
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
+
+    board(snapshot, bids: [[9, 1]], handlers: replacement_events)
+    expect(book.current.bids.map(&:price)).to eq([9])
+  end
+
   it 'waits for the delta acknowledgement while an existing snapshot callback keeps receiving updates' do
     frame('0{}')
     raw = Queue.new
@@ -581,9 +606,16 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
 
     board(snapshot, bids: [[8, 1]])
     expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 8, 'size' => 1 }])
+    board(delta, bids: [[8, 4], [7, 2]])
+    board(delta, bids: [[8, 0], [7, 3]])
+    expect(book).not_to be_ready
     expect(book.current).to be_nil
+    expect(book.top_of_book).to be_nil
     frame('432[null]')
-    expect(book.current).to be_nil
+    expect(book).to be_ready
+    expect(book.current.bids.map { |level| [level.price, level.size] }).to eq([[7, 3]])
+    board(delta, asks: [[10, 2]])
+    expect(book.current.best_ask).to have_attributes(price: 10, size: 2)
 
     board(snapshot, bids: [[9, 1]])
     board(delta, bids: [[9, 4]])
@@ -919,6 +951,10 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
           expect(book.current.best_bid.price).to eq(7)
           expect(book.top_of_book.best_bid.price).to eq(7)
           expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 7, 'size' => 1 }])
+        else
+          board(snapshot, bids: [[7, 1]])
+          board(delta, bids: [[7, 2]])
+          expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 7, 'size' => 2 }])
         end
 
         if failure == :rejected

@@ -54,6 +54,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     registry.lock.synchronize do
       expect(registry.acknowledge(0) { [nil] }).to eq(:expired)
       expect(registry).not_to be_setup_acknowledged
+      expect(registry).not_to be_setup_recovered
       expect(registry).not_to be_acknowledged(:ticker)
       expect(registry.acknowledge(0) { [nil] }).to be_nil
     end
@@ -73,6 +74,28 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
 
     drain(registry)
     expect(commands).to eq([[transport, [:subscribe, :ticker, 0]], [transport, [:unsubscribe, :ticker, nil]]])
+  end
+
+  it 'waits for every rejected setup channel to recover or be canceled' do
+    registry.lock.synchronize { registry.setup(%i[ticker executions], transport) }
+    drain(registry)
+
+    registry.lock.synchronize do
+      registry.acknowledge(0) { ['rejected'] }
+      registry.acknowledge(1) { ['rejected'] }
+      registry.queue_subscriptions(%i[ticker unrelated], transport)
+    end
+    drain(registry)
+
+    registry.lock.synchronize do
+      registry.acknowledge(3) { [nil] }
+      expect(registry).not_to be_setup_recovered
+      registry.acknowledge(2) { [nil] }
+      expect(registry).not_to be_setup_recovered
+      registry.cancel_subscription(:executions, transport, true)
+      expect(registry).to be_setup_recovered
+      expect(registry).not_to be_setup_acknowledged
+    end
   end
 
   it 'replays on the replacement while the old session writer is still blocked' do
@@ -167,5 +190,65 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       [transport, [:subscribe, :last, 4]],
       [transport, [:unsubscribe, :other_active, nil]]
     ])
+  end
+
+  it 'polls runtime deadlines without enumerating pending setup or queued runtime subscriptions' do
+    registry.lock.synchronize { registry.setup(%i[setup_first setup_second], transport) }
+    drain(registry)
+
+    pending = registry.instance_variable_get(:@pending_subscriptions)
+    expect(pending).not_to receive(:values)
+    registry.lock.synchronize do
+      registry.queue_subscription(:unsent, transport)
+      @now += 10_000
+      expect(registry.expire_runtime_subscriptions).to be_empty
+      expect(registry.expire_setup_subscriptions).to be(true)
+    end
+  end
+
+  it 'removes runtime deadlines after responses, cancellation, and timeout' do
+    registry.lock.synchronize do
+      registry.queue_subscriptions(%i[accepted rejected canceled polled late], transport)
+    end
+    drain(registry)
+
+    registry.lock.synchronize do
+      expect(registry.acknowledge(0) { [nil] }).to eq([:accepted, nil])
+      expect(registry.acknowledge(1) { ['Rejected'] }).to eq([:rejected, 'Rejected'])
+      registry.cancel_subscription(:canceled, transport, true)
+
+      @now += 10_000
+      error = described_class::RUNTIME_TIMEOUT_ERROR
+      expect(registry.acknowledge(4) { raise 'Decoded an expired acknowledgment' }).to eq([:late, error])
+      expect(registry.expire_runtime_subscriptions).to eq([:polled])
+      expect(registry.expire_runtime_subscriptions).to be_empty
+    end
+  end
+
+  it 'clears started runtime deadlines when the setup deadline invalidates pending subscriptions' do
+    registry.lock.synchronize { registry.setup([:setup], transport) }
+    @now += 1
+    registry.lock.synchronize { registry.queue_subscription(:runtime, transport) }
+    drain(registry)
+
+    registry.lock.synchronize do
+      @now += 9_999
+      expect(registry.expire_setup_subscriptions).to be(true)
+      @now += 1
+      expect(registry.expire_runtime_subscriptions).to be_empty
+    end
+  end
+
+  it 'clears started runtime deadlines on session reset' do
+    registry.lock.synchronize { registry.queue_subscription(:ticker, transport) }
+    drain(registry)
+
+    registry.lock.synchronize do
+      registry.reset
+      registry.queue_subscription(:ticker, transport)
+      @now += 10_000
+      expect(registry.expire_runtime_subscriptions).to be_empty
+      expect(registry).to be_pending(:ticker)
+    end
   end
 end

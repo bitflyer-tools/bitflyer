@@ -79,10 +79,10 @@ module Bitflyer
         @close_state == :closed
       end
 
-      def send(data, &before_write)
+      def send(data, after_write: nil, &before_write)
         allowed = true
         guard = -> { allowed = before_write.call } if before_write
-        sent = flush_writes { encode_text(data, guard) }
+        sent = flush_writes { encode_text(data, guard, after_write) }
         sent == true && allowed && !closed?
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
         terminate(e)
@@ -119,7 +119,7 @@ module Bitflyer
 
           bytes = data.bytesize
           check_outbound_limit(bytes)
-          @outbound_frames << [data, @frame_write_guard]
+          @outbound_frames << [data, @frame_write_guard, @frame_write_completion]
           @outbound_bytes += bytes
           bytes
         end
@@ -127,13 +127,14 @@ module Bitflyer
 
       private
 
-      def encode_text(data, guard)
+      def encode_text(data, guard, after_write)
         @driver_lock.synchronize do
           # The driver enqueues the encoded frame synchronously via write.
           @frame_write_guard = guard
+          @frame_write_completion = after_write
           @driver&.text(data) if open?
         ensure
-          @frame_write_guard = nil
+          @frame_write_guard = @frame_write_completion = nil
         end
       end
 
@@ -188,12 +189,13 @@ module Bitflyer
       end
 
       def write_frame(frame)
-        data, guard = frame
+        data, guard, completion = frame
         socket = @socket
         raise IOError, 'WebSocket is closed' if closed? || !socket
         return if guard && !guard.call
 
         Timeout.timeout(WRITE_TIMEOUT) { socket.write(data) }
+        completion&.call
       rescue Timeout::Error => e
         @write_timeout = e
         raise
