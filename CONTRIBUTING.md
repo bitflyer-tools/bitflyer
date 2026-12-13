@@ -60,11 +60,16 @@ site, and they do so automatically when the publishing source is GitHub Actions.
 
 ## Release a gem
 
-Update `Bitflyer::VERSION` in `lib/bitflyer/version.rb` and refresh
-`Gemfile.lock` with `bundle lock`. After the version update is merged and CI
-passes, push an annotated `vMAJOR.MINOR.PATCH` tag on that commit. The release
-workflow checks that the tag matches the gem version, publishes to RubyGems.org,
-and creates a GitHub release with generated notes.
+Update `Bitflyer::VERSION` in `lib/bitflyer/version.rb` to a stable
+`MAJOR.MINOR.PATCH` version and refresh `Gemfile.lock` with `bundle lock`.
+Run `gem build --strict bitflyer.gemspec` to catch gemspec warnings before
+tagging. After the version update is merged and CI passes, push an annotated
+`vMAJOR.MINOR.PATCH` tag on that commit.
+
+The [release workflow](.github/workflows/release.yaml) checks that the tag
+matches the stable gem version and requires the strict gem build to pass
+before publishing to RubyGems.org. It then creates a GitHub release with
+generated notes.
 
 If gem publication succeeds and the GitHub release job fails, select
 **Re-run failed jobs** in the workflow run to retry GitHub release creation.
