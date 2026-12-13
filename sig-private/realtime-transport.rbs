@@ -15,9 +15,11 @@ module Bitflyer
       @outbound_ready: Thread::ConditionVariable
       @reply_close: [Symbol, untyped]?
       type write_guard = ^() -> bool
-      type outbound_frame = [String, write_guard?]
+      type write_completion = ^() -> void
+      type outbound_frame = [String, write_guard?, write_completion?]
 
       @frame_write_guard: write_guard?
+      @frame_write_completion: write_completion?
       @outbound_frames: Array[outbound_frame]
       @outbound_bytes: Integer
       @outbound_overflow: IOError?
@@ -32,7 +34,7 @@ module Bitflyer
 
       private
 
-      def encode_text: (String, write_guard?) -> bool?
+      def encode_text: (String, write_guard?, write_completion?) -> bool?
       def check_outbound_limit: (Integer bytes) -> void
       def on_lifecycle: (Symbol event) { (untyped, ?(^() -> void)?) -> void } -> void
       def flush_writes: (?wait: bool) ?{ () -> bool? } -> bool?

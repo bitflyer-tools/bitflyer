@@ -71,6 +71,11 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'pong timeout recovery' do
       allow(WebSocket::Driver).to receive(:client).with(transport, max_length: kind_of(Integer)).and_return(driver)
       allow(transport).to receive(:read_messages)
     end
+    allow(driver).to receive(:text).with('2') do
+      original.write('2')
+      true
+    end
+    allow(socket).to receive(:write).with('2').and_return(1)
     allow(original).to receive(:connect_tls).and_return(socket)
     allow(replacement).to receive(:connect_tls).and_return(replacement_socket)
     allow(replacement).to receive(:connect).and_wrap_original do |connect, url|
@@ -126,6 +131,11 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'blocked close notifications
         raise close_error if close_error
       end
       allow(WebSocket::Driver).to receive(:client).with(original, max_length: kind_of(Integer)).and_return(driver)
+      allow(driver).to receive(:text).with('2') do
+        original.write('2')
+        true
+      end
+      allow(socket).to receive(:write).with('2').and_return(1)
       allow(original).to receive(:connect_tls).and_return(socket)
       allow(replacement).to receive_messages(connect: nil, closed?: false, send: true)
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(original, replacement)
@@ -519,6 +529,7 @@ describe Bitflyer::Realtime::WebSocketClient do
 
     @client = Bitflyer.realtime_client
     allow(ConditionVariable).to receive(:new).and_call_original
+    yield @client if block_given?
     Timeout.timeout(5) { waiting.pop }
     Timeout.timeout(5) { @client.shutdown }
     delays
@@ -561,6 +572,36 @@ describe Bitflyer::Realtime::WebSocketClient do
 
     expect(measure_retries(random: 0.5, ticks: 4)).to eq([0.75, 1.5, 0.75, 1.5])
     expect(socket).to have_received(:connect).exactly(4).times
+  end
+
+  { 'rejected' => 22.5, 'recovered' => 0.75 }.each do |status, delay|
+    it "uses a reconnect delay of #{delay} when the setup subscription is #{status}" do
+      configured = Queue.new
+      readiness = Queue.new
+      @attempts = Array.new(6) { Errno::ECONNREFUSED.new }
+      allow(socket).to receive(:send) { |_, &before_write| before_write&.call }
+      allow(socket).to receive(:connect) do
+        connect_socket
+        client = configured.pop(timeout: 5)
+        receive_message('0{}')
+        receive_message('431["rejected"]')
+        if status == 'recovered'
+          client.subscribe(:ticker) {}
+          receive_message('432[null]')
+        end
+        client.ready = -> { readiness << true }
+        allow(socket).to receive_messages(open?: false, closed?: true, reconnectable?: true)
+        handlers.fetch(:close).call(nil)
+      end
+
+      delays = measure_retries(random: 0.5, ticks: 7) do |client|
+        client.subscribe(:ticker) {}
+        configured << client
+      end
+
+      expect(delays).to eq([0.75, 1.5, 3, 6, 12, 22.5, delay])
+      expect(readiness).to be_empty
+    end
   end
 
   [false, true].each do |debug|
@@ -655,8 +696,9 @@ describe Bitflyer::Realtime::WebSocketClient do
       end
       allow(socket).to receive(:connect) { handlers.fetch(:open).call }
       [socket, replacement].each do |transport|
-        allow(transport).to receive(:send).with('2') do
+        allow(transport).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
           receive_message('3')
+          after_write.call
           pongs << true
           true
         end
@@ -926,7 +968,11 @@ describe Bitflyer::Realtime::WebSocketClient, 'when replacing a socket' do
 
   before do
     [original_socket, replacement_socket].each do |socket|
-      allow(socket).to receive_messages(connect: nil, send: true)
+      allow(socket).to receive(:connect)
+      allow(socket).to receive(:send) do |_, after_write: nil|
+        after_write&.call
+        true
+      end
       allow(socket).to receive(:on_lifecycle) do |event, &handler|
         message_handlers[socket] = handler if event == :message
       end
@@ -983,9 +1029,11 @@ describe Bitflyer::Realtime::WebSocketClient, 'when replacing a socket' do
     release = Queue.new
     allow(Time).to receive(:now) { Time.at(@heartbeat_time / 1_000) }
     allow(original_socket).to receive(:open?).and_return(true)
-    allow(original_socket).to receive(:send).with('2') do
+    allow(original_socket).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
       started << true
       release.pop
+      after_write.call
+      true
     end
     client = described_class.new(host: 'wss://example.test', key: nil, secret: nil)
     setup = Struct.new(:data).new('0{"pingInterval":1000,"pingTimeout":1000}')
@@ -1058,6 +1106,10 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     allow(Time).to receive(:now) { @wall_time }
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
+    allow(socket).to receive(:send) do |_, after_write: nil|
+      after_write&.call
+      true
+    end
     client.setup_by_response(json: setup_json)
   end
 
@@ -1071,12 +1123,12 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     @heartbeat_time += 1
     client.send_ping
     client.send_ping
-    expect(socket).to have_received(:send).with('2').once
+    expect(socket).to have_received(:send).with('2', after_write: kind_of(Proc)).once
 
     client.receive_pong
     @heartbeat_time += 1_500
     client.send_ping
-    expect(socket).to have_received(:send).with('2').twice
+    expect(socket).to have_received(:send).with('2', after_write: kind_of(Proc)).twice
   end
 
   context 'with the maximum heartbeat settings' do
@@ -1086,7 +1138,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       @heartbeat_time += 120_000
       ping = client.__send__(:poll_transport)
       expect(ping.join(5)).to eq(ping)
-      expect(socket).to have_received(:send).with('2').once
+      expect(socket).to have_received(:send).with('2', after_write: kind_of(Proc)).once
 
       @heartbeat_time += 59_999
       client.__send__(:poll_transport)
@@ -1101,9 +1153,11 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   it 'gives a delayed monitor ping the full timeout despite wall-clock changes' do
     started = Queue.new
     release = Queue.new
-    allow(socket).to receive(:send).with('2') do
+    allow(socket).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
       started << true
       release.pop
+      after_write.call
+      true
     end
     @wall_time += 60
     @heartbeat_time += 2_250
@@ -1112,7 +1166,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     @heartbeat_time += 750
     expect(client.__send__(:poll_transport)).to be_nil
-    expect(socket).to have_received(:send).with('2').once
+    expect(socket).to have_received(:send).with('2', after_write: kind_of(Proc)).once
     expect(socket).not_to have_received(:close)
     release << true
     expect(ping.join(5)).to eq(ping)
@@ -1141,11 +1195,11 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     @heartbeat_time += 1
     client.__send__(:poll_transport)&.join(5)
     expect(socket).not_to have_received(:close)
-    expect(socket).to have_received(:send).with('2').once
+    expect(socket).to have_received(:send).with('2', after_write: kind_of(Proc)).once
   end
 
   it 'does not start a pong timeout when a ping write fails' do
-    allow(socket).to receive(:send).with('2').and_return(false)
+    allow(socket).to receive(:send).with('2', after_write: kind_of(Proc)).and_return(false)
     @heartbeat_time += 1_500
     client.send_ping
 
@@ -1170,8 +1224,9 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   it 'accepts a pong dispatched before the ping write returns' do
-    allow(socket).to receive(:send).with('2') do
+    allow(socket).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
       client.receive_pong
+      after_write.call
       true
     end
     @heartbeat_time += 1_500
@@ -1210,7 +1265,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     @heartbeat_time += 1
     client.send_ping
-    expect(socket).to have_received(:send).with('2').once
+    expect(socket).to have_received(:send).with('2', after_write: kind_of(Proc)).once
 
     @wall_time -= 160
     @heartbeat_time += 750
@@ -1349,8 +1404,9 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       stub_transport(replacement, replacement_handlers)
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
       allow(transport).to receive(:open?) { !transport.closed? }
-      allow(transport).to receive(:send).with('2') do
+      allow(transport).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
         receive_frame('3')
+        after_write.call
         true
       end
       expect(transport).to receive(:close) do
@@ -1369,7 +1425,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       end
       allow(connection).to receive(:start_monitoring).and_call_original
       expect(connection.start_monitoring.join(5)).to be_a(Thread)
-      expect(transport).to have_received(:send).with('2').once
+      expect(transport).to have_received(:send).with('2', after_write: kind_of(Proc)).once
       expect(websocket.websocket_client).to equal(replacement)
       expect(ready).not_to have_received(:call)
 
@@ -1730,8 +1786,9 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       allow(Process).to receive(:clock_gettime).and_call_original
       allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { @now }
       allow(transport).to receive(:open?).and_return(true)
-      allow(transport).to receive(:send).with('2') do
+      allow(transport).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
         receive_frame('3')
+        after_write.call
         true
       end
       client.executions_btc_jpy = ->(message) { events << message }
@@ -1748,9 +1805,11 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     it 'expires a runtime subscription while a heartbeat write is blocked' do
       started = Queue.new
       release = Queue.new
-      allow(transport).to receive(:send).with('2') do
+      allow(transport).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
         started << true
         release.pop
+        after_write.call
+        true
       end
       client.ticker_btc_jpy = ->(_message) {}
       registry.flush
@@ -1762,7 +1821,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(failure_notifications.pop(timeout: 5))
         .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
       expect(ping).to be_alive
-      expect(transport).to have_received(:send).with('2').once
+      expect(transport).to have_received(:send).with('2', after_write: kind_of(Proc)).once
     ensure
       release << true
       ping&.join(5)
@@ -1986,7 +2045,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(failure_notifications.pop(timeout: 5))
         .to eq([:lightning_ticker_SOL_JPY, 'Timed out waiting for subscription acknowledgment'])
       expect(subscription_failed).to have_received(:call).twice
-      expect(transport).to have_received(:send).with('2').exactly(15).times
+      expect(transport).to have_received(:send).with('2', after_write: kind_of(Proc)).exactly(15).times
       expect(ready).to have_received(:call).once
     end
 
@@ -2022,7 +2081,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(failure_notifications.pop(timeout: 5)).to eq(:lightning_ticker_BTC_JPY)
       expect(poll.join(5)).to eq(poll)
       poll_after(1_000)
-      expect(transport).to have_received(:send).with('2').twice
+      expect(transport).to have_received(:send).with('2', after_write: kind_of(Proc)).twice
 
       handlers.fetch(:close).call(nil)
       allow(transport).to receive(:reconnectable?).and_return(true)

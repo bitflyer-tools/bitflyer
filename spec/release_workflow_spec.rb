@@ -46,6 +46,14 @@ describe 'RubyGems release workflow' do
     expect(checkout.fetch('with').fetch('persist-credentials')).to be(false)
   end
 
+  it 'requires a strict gem build between tag validation and publication' do
+    steps = job.fetch('steps')
+    build = steps.fetch(steps.index(tag_check) + 1)
+
+    expect(build.fetch('run')).to eq('gem build --strict bitflyer.gemspec --output "$RUNNER_TEMP/bitflyer.gem"')
+    expect(steps.fetch(steps.index(build) + 1).fetch('uses')).to start_with('rubygems/release-gem@')
+  end
+
   it 'gates release creation on successful gem publication and passes the validated tag' do
     expect(release_job.fetch('needs')).to eq('push')
     expect(release_job.keys).not_to include('if')

@@ -7,13 +7,14 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   include BlockedStdout
 
   subject(:dispatcher) do
-    described_class.new(lock) { ->(message) { received << message } }
+    described_class.new(lock, &resolve_callback)
   end
 
   let(:lock) { Mutex.new }
   let(:transport) { instance_double(Bitflyer::Realtime::Transport, closed?: false) }
   let(:token) { Object.new }
   let(:received) { Queue.new }
+  let(:resolve_callback) { ->(*) { ->(message) { received << message } } }
   let(:started) { Queue.new }
   let(:resume) { Queue.new }
   let(:notifications) do
@@ -279,6 +280,61 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     resume << true
 
     expect(Array.new(2) { received.pop(timeout: 5) }).to eq([:running, 'fresh'])
+  end
+
+  context 'when a subscription callback exits the worker' do
+    let(:resolve_callback) do
+      lambda do |channel, *|
+        next ->(message) { received << message } unless channel == :exiting
+
+        lambda do |_message|
+          started << Thread.current
+          resume.pop
+          Thread.exit
+        end
+      end
+    end
+
+    def start_exiting_callback
+      dispatcher.enqueue_callback(:exiting, token, 'exit', transport)
+      resume << true
+      worker = started.pop(timeout: 5)
+      expect(worker).to be_a(Thread)
+      expect(received.pop(timeout: 5)).to eq(:running)
+      worker
+    end
+
+    it 'drains pending callbacks in order without another enqueue' do
+      worker = start_exiting_callback
+      dispatcher.enqueue_callback(:ticker, token, 'pending', transport)
+      dispatcher.enqueue_ready(transport) { received << :ready }
+      expect(received).to be_empty
+      resume << true
+
+      expect(worker.join(5)).to eq(worker)
+      expect(Array.new(2) { received.pop(timeout: 5) }).to eq(['pending', :ready])
+    end
+
+    it 'delivers callbacks enqueued after the worker finishes with an empty queue' do
+      worker = start_exiting_callback
+      resume << true
+      expect(worker.join(5)).to eq(worker)
+
+      dispatcher.enqueue_callback(:ticker, token, 'later', transport)
+      expect(received.pop(timeout: 5)).to eq('later')
+    end
+
+    it 'discards pending callbacks and rejects later callbacks after shutdown' do
+      worker = start_exiting_callback
+      dispatcher.enqueue_callback(:ticker, token, 'pending', transport)
+      lock.synchronize { dispatcher.stop }
+      resume << true
+      expect(worker.join(5)).to eq(worker)
+
+      dispatcher.enqueue_callback(:ticker, token, 'later', transport)
+      expect(dispatcher.instance_variable_get(:@callback_worker)).to be_nil
+      expect(received).to be_empty
+    end
   end
 
   def expect_next_callback_after_failure
