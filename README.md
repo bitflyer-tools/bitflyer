@@ -397,8 +397,10 @@ ensure
 end
 ```
 
-`book.ready?` reports whether the book has received a snapshot after the server acknowledged
-the delta subscription on the current connection.
+`book.ready?` reports whether the book has a valid snapshot and the server has acknowledged
+the delta subscription on the current connection. If an acknowledged snapshot feed delivers
+a snapshot before the delta acknowledgment, the client applies subsequent deltas in arrival
+order and exposes the resulting book when the delta acknowledgment arrives.
 `book.top_of_book` returns an immutable view of the best bid and ask from the same book state
 without copying or sorting the full depth. Each best level has a `price` and `size`, and is
 `nil` when its side is empty. `spread` is the best ask price minus the best bid price when
@@ -432,7 +434,8 @@ their subscription on the current connection. Both steps are required again afte
 #### Connection status monitoring
 
 The `ready` callback is called when the `realtime_client` is ready to receive events (after the socket connection is established, the optional authentication has succeeded, and the channels have been subscribed). If connection is lost, the client invalidates the session and delivers `disconnected` on a separate thread. Automatic reconnection can proceed while that callback runs. When the connection is restored and the server acknowledges all subscriptions for that setup, `ready` is called again. If the server rejects a setup subscription, `subscription_failed` receives the channel name as a symbol and the server error. That setup skips `ready`.
-During an outage, retry delays increase exponentially, with jitter and a 30-second cap. When the session becomes ready, the retry delay resets.
+During an outage, retry delays increase exponentially, with jitter and a 30-second cap. The retry delay resets once the server acknowledges all remaining setup subscriptions,
+including any rejected setup channels that are retried successfully on the same connection.
 If setup finishes before registration, assigning `ready` delivers the pending notification synchronously, once per connection.
 If any setup subscription acknowledgment is missing when the 10-second deadline is reached, the client closes the connection and retries the registered subscriptions on a new connection. Acknowledgments at or after the deadline cannot make the connection ready.
 Canceling a channel subscription before the deadline can let setup finish if no other setup

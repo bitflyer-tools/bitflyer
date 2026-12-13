@@ -41,6 +41,7 @@ module Bitflyer
 
       def self.advance_page(yielder, cursor)
         page = yield
+        raise TypeError, "Expected a bitFlyer history page to be an Array, got #{page.class}" unless page.is_a?(Array)
         return nil if page.empty?
 
         next_cursor = page.map { |entry| entry.fetch('id') }.min

@@ -14,10 +14,13 @@ module Bitflyer
       @setup_subscription_limit: Integer
       @pending_setup_subscription_count: Integer
       @pending_subscription_ids: Hash[Symbol, Integer]
-      @pending_subscriptions: Hash[Integer, [Symbol, (:queued | Integer | nil)]]
+      @pending_subscriptions: Hash[Integer, [Symbol, (:queued | nil)]]
+      @runtime_subscription_deadlines: Hash[Symbol, Integer]
       @acknowledged_subscriptions: Hash[Symbol, bool]
       @timed_out_subscriptions: Hash[Symbol, bool]
       @subscription_rejected: bool
+      @rejected_setup_channels: Hash[Symbol, bool]
+      @setup_expired: bool
       @subscription_ack_deadline: Integer?
       @subscription_commands: Hash[Object, [Transport?, subscription_command]]
 
@@ -46,6 +49,7 @@ module Bitflyer
       def flush: (?Mutex) -> void
       def expire_setup_subscriptions: () -> boolish
       def setup_acknowledged?: () -> bool
+      def setup_recovered?: () -> bool
 
       private
 
@@ -56,7 +60,7 @@ module Bitflyer
       def enqueue_subscription: (Symbol, Transport?) -> void
       def setup_deadline_reached?: () -> bool
       def take_subscription_command: (Mutex) -> [Transport?, subscription_command, Transport::write_guard?]?
-      def subscription_write_guard: (Mutex, Integer, [Symbol, (:queued | Integer | nil)]) -> Transport::write_guard?
+      def subscription_write_guard: (Mutex, Integer, [Symbol, (:queued | nil)]) -> Transport::write_guard?
       def begin_runtime_write?: (Mutex, Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
       def remove_pending_subscription: (Symbol) -> void
@@ -77,6 +81,7 @@ module Bitflyer
       @notifications: SubscriptionNotifications
       @session_authenticated: bool
       @session_ready: bool
+      @backoff_reset: bool
 
       attr_accessor ready: ready_callback?
       attr_accessor subscription_failed: subscription_failed_callback?
@@ -104,12 +109,14 @@ module Bitflyer
       def reset: () -> void
       def registered_channels: () -> Array[Symbol]
       def message_token: (Symbol, Array[untyped], Transport?) -> Object?
+      def update_order_book_subscription: (Symbol, untyped) -> void
+      def order_book_feed_state: (Symbol, Symbol) -> (:ready | :staged)?
       def private_channel?: (Symbol) -> bool
       def subscription_allowed?: (Symbol) -> bool
       def callback_channel_ready?: (Symbol) -> bool
       def replay_scheduled?: (Transport?, Array[Symbol]) -> bool
       def close_subscription_timeout: (Transport?) -> void
-      def notify_ready: (Transport?) -> void
+      def finish_setup: (Transport?) -> void
     end
 
     class SubscriptionNotifications
@@ -122,7 +129,7 @@ module Bitflyer
       def initialize: (CallbackDispatcher) -> void
       def reset: () -> void
       def register_ready: (ready_callback?, Transport?) -> ready_callback?
-      def mark_ready: (Transport?) { () -> void } -> ready_callback?
+      def mark_ready: (Transport?) -> ready_callback?
       def enqueue_ready: (Transport?, ready_callback?) -> void
       def failure: (Transport?, Symbol, untyped) -> void
 
@@ -134,17 +141,18 @@ module Bitflyer
     class OrderBookFeeds
       @books: Hash[String, OrderBook]
       @handles: Hash[String, OrderBook::Handle]
-      @feeds: Hash[Symbol, [Method, Symbol, OrderBook]]
+      @feeds: Hash[Symbol, [OrderBook, Symbol]]
 
       def initialize: () -> void
       def channels: () -> Array[Symbol]
       def include?: (Symbol) -> bool
       def invalidate: () -> void
       def invalidate_feed: (Symbol) -> void
+      def acknowledge_feed: (Symbol) -> void
       def register: (String) { (Symbol, Symbol) -> void } -> OrderBook::Handle
       def channels_for: (String) -> [Symbol, Symbol]?
       def release: (String) -> [Symbol, Symbol]?
-      def route: (Symbol, Array[untyped]) { (Symbol) -> bool } -> void
+      def route: (Symbol, Array[untyped]) { (Symbol) -> (:ready | :staged)? } -> void
 
       private
 

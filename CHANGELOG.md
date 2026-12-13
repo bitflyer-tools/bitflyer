@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 See the [tags](https://github.com/bitflyer-tools/bitflyer/tags) for releases before 2.0.0.
 
+## [Unreleased]
+
+### Added
+
+- `bitflyer-console` opens an interactive Ruby session with a public HTTP client
+  and an authenticated client when API credentials are set.
+- `bitflyer-export` streams authenticated execution and balance history as CSV.
+  `bitflyer-record-executions` captures live public executions as newline-delimited JSON.
+- The public HTTP client exposes board state and current and historical Crypto CFD
+  funding rates. The authenticated HTTP client exposes Crypto CFD margin change history.
+- Both HTTP clients can iterate over execution history page by page. The authenticated
+  client can also iterate over account balance history.
+- The realtime client supports subscribing and unsubscribing on an open connection
+  and maintaining live order books with best bid, best ask, and spread.
+- `Bitflyer::MarketData.ohlcv` aggregates executions into open, high, low, close,
+  and volume candles.
+
 ## [2.1.0] - 2026-11-07
 
 ### Added
@@ -46,6 +63,7 @@ See the [tags](https://github.com/bitflyer-tools/bitflyer/tags) for releases bef
 - Use the default realtime heartbeat interval and timeout when the server omits
   those values during setup.
 
+[Unreleased]: https://github.com/bitflyer-tools/bitflyer/compare/v2.1.0...master
 [2.1.0]: https://github.com/bitflyer-tools/bitflyer/tree/v2.1.0
 [2.0.3]: https://github.com/bitflyer-tools/bitflyer/tree/v2.0.3
 [2.0.2]: https://github.com/bitflyer-tools/bitflyer/tree/v2.0.2

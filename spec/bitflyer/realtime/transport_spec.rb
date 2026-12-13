@@ -88,6 +88,28 @@ RSpec.describe Bitflyer::Realtime::Transport do
     expect(close_events.pop(timeout: 2)).to eq([nil])
   end
 
+  it 'delivers later messages after failing to start the open observer worker' do
+    reader = nil
+    worker_start_failed = false
+    allow(Thread).to receive(:new).and_wrap_original do |start, *args, &block|
+      if Thread.current.equal?(reader) && !worker_start_failed
+        worker_start_failed = true
+        raise ThreadError, 'cannot start observer worker'
+      end
+
+      start.call(*args, &block)
+    end
+
+    receive_chunks do |upgrade|
+      reader = Thread.current
+      [upgrade, frame('first') + frame('second')]
+    end
+
+    expect(worker_start_failed).to be(true)
+    expect(events).to eq(%w[first second])
+    expect(close_events.pop(timeout: 2)).to eq([nil])
+  end
+
   context 'with a live reader' do
     let(:incoming) { Queue.new }
     let(:messages) { Queue.new }

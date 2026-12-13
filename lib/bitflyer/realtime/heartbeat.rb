@@ -84,12 +84,11 @@ module Bitflyer
       private
 
       def write_ping(socket, ping)
-        # @type var sent_at: Integer?
-        sent = socket.send('2')
-        sent_at = monotonic_milliseconds if sent
+        completion = -> { finish_ping(ping, monotonic_milliseconds) }
+        sent = socket.send('2', after_write: completion)
         @log.call 'Sent ping' if sent
       ensure
-        finish_ping(ping, sent_at)
+        finish_ping(ping, nil)
       end
 
       def begin_ping(socket)
