@@ -12,6 +12,7 @@ describe 'exe/bitflyer-export' do
       require 'bitflyer'
 
       def Bitflyer.http_private_client(key, secret)
+        abort 'Unexpected client creation' if ENV['EXPORT_TEST_NO_CLIENT']
         raise 'Incorrect credentials' unless [key, secret] == %w[key secret]
 
         stub = Object.new
@@ -113,6 +114,22 @@ describe 'exe/bitflyer-export' do
       expect(status.exitstatus).to eq(2)
       expect(stdout).to be_empty
       expect(stderr).to include('Run bitflyer-export --help for usage.')
+    end
+  end
+
+  [
+    %w[executions --product-code --max-pages],
+    %w[balance-history --currency-code --count],
+    %w[executions --product-code=-h],
+    %w[balance-history --currency-code --count --currency-code JPY]
+  ].each do |dataset, code_argument, *rest|
+    it "rejects a flag-like code (#{[dataset, code_argument, *rest].join(' ')}) before creating the client" do
+      stdout, stderr, status = run_export(dataset, code_argument, *rest,
+                                          env: credentials.merge('EXPORT_TEST_NO_CLIENT' => '1'))
+
+      expect(status.exitstatus).to eq(2), stderr
+      expect(stdout).to be_empty
+      expect(stderr).to include("invalid argument: #{code_argument.split('=').first}")
     end
   end
 
