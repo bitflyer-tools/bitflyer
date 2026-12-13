@@ -3,6 +3,7 @@
 require 'spec_helper'
 require 'timeout'
 require_relative '../../support/blocked_stdout'
+require_relative '../../support/subscription_writes'
 
 RSpec.describe Bitflyer::Realtime::WebSocketClient, 'transport observers' do
   let(:transport) { Bitflyer::Realtime::Transport.new }
@@ -361,6 +362,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'WebSocket handshakes' do
 end
 
 describe Bitflyer::Realtime::WebSocketClient do
+  include SubscriptionWrites
+
   let(:socket) do
     instance_double(Bitflyer::Realtime::Transport, thread: nil, open?: true, closed?: false, reconnectable?: false, send: nil,
                     queue_text: nil, close: nil, close_for_shutdown: nil)
@@ -587,6 +590,7 @@ describe Bitflyer::Realtime::WebSocketClient do
         receive_message('431["rejected"]')
         if status == 'recovered'
           client.subscribe(:ticker) {}
+          wait_for_subscription_writes(client.websocket_client)
           receive_message('432[null]')
         end
         client.ready = -> { readiness << true }
@@ -1300,6 +1304,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 end
 
 RSpec.describe Bitflyer::Realtime::WebSocketClient do
+  include SubscriptionWrites
+
   let(:transport) do
     instance_double(Bitflyer::Realtime::Transport, send: nil, queue_text: nil, closed?: false, reconnectable?: false,
                     close_for_shutdown: nil)
@@ -1472,6 +1478,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('431[null]')
 
     10.times { |index| client.subscribe("runtime_#{index}") { |_message| } }
+    wait_for_subscription_writes(client.websocket_client)
     pending = client.websocket_client.instance_variable_get(:@subscriptions).instance_variable_get(:@registry)
                     .instance_variable_get(:@pending_subscriptions)
     expect(pending).not_to receive(:each_key)
@@ -1521,6 +1528,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('0{}')
     expect(transport).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]').once
     client.unsubscribe(channel)
+    wait_for_subscription_writes(client.websocket_client)
     expect(transport).to have_received(:send).with('42["unsubscribe","lightning_ticker_BTC_JPY"]').once
     expect(websocket.channel_names).to be_empty
     expect(websocket.channel_callbacks).to be_empty
@@ -1653,6 +1661,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(ready_notifications.pop(timeout: 5)).to be(true)
 
     client.subscribe('lightning_ticker_SOL_JPY') { |message| events << [:ticker, message] }
+    wait_for_subscription_writes(client.websocket_client)
     expect(transport).to have_received(:send).with('422["subscribe","lightning_ticker_SOL_JPY"]').once
     receive_frame('432[null]')
     receive_frame('42["lightning_ticker_SOL_JPY",1]')
@@ -1660,6 +1669,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     client.unsubscribe(:lightning_ticker_SOL_JPY)
     client.unsubscribe('lightning_ticker_SOL_JPY')
+    wait_for_subscription_writes(client.websocket_client)
     expect(transport).to have_received(:send).with('42["unsubscribe","lightning_ticker_SOL_JPY"]').once
     receive_frame('42["lightning_ticker_SOL_JPY",2]')
     receive_frame('42["child_order_events",3]')
@@ -1740,6 +1750,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(ready_notifications.pop(timeout: 5)).to be(true)
     expect(ready).to have_received(:call).once
     client.subscribe('lightning_ticker_BTC_JPY') { |_message| }
+    wait_for_subscription_writes(client.websocket_client)
     expect(transport).to have_received(:send).with('422["subscribe","lightning_ticker_BTC_JPY"]')
 
     receive_frame('431["stale rejection"]')
@@ -1750,6 +1761,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(ready).to have_received(:call).once
 
     client.ticker_btc_jpy = ->(_message) {}
+    wait_for_subscription_writes(client.websocket_client)
     expect(transport).to have_received(:send).with('423["subscribe","lightning_ticker_BTC_JPY"]').once
   end
 
@@ -1762,6 +1774,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('0{}')
     now += 1_000
     client.subscribe('lightning_executions_BTC_JPY') { |_message| }
+    wait_for_subscription_writes(client.websocket_client)
     receive_frame('431[null]')
 
     now = 110_000
@@ -1778,8 +1791,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     let(:client) { realtime_client }
     let(:events) { Queue.new }
     let(:websocket) { client.websocket_client }
-    let(:registry) { websocket.instance_variable_get(:@subscriptions).instance_variable_get(:@registry) }
-    let(:writer) { registry.instance_variable_get(:@subscription_writer) }
+    let(:registry) { subscription_registry(client.websocket_client) }
 
     before do
       @now = 100_000
@@ -1797,6 +1809,44 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(ready_notifications.pop(timeout: 5)).to be(true)
     end
 
+    def pause_subscription_writer
+      release = Queue.new
+      allow(registry).to receive(:flush).and_wrap_original do |flush, generation|
+        release.pop
+        flush.call(generation)
+      end
+      yield
+    ensure
+      release.close
+      wait_for_subscription_writes(client.websocket_client)
+    end
+
+    it 'continues delivering callbacks while a callback-initiated subscription write is blocked' do
+      started = Queue.new
+      release = Queue.new
+      allow(transport).to receive(:send).with('422["subscribe","watchlist"]') do |_, &before_write|
+        before_write.call
+        started << Thread.current
+        release.pop
+        true
+      end
+      client.executions_btc_jpy = lambda do |message|
+        client.subscribe(:watchlist) if message == 1
+        events << message
+      end
+
+      receive_frame('42["lightning_executions_BTC_JPY",1]')
+      writer = started.pop(timeout: 5)
+      expect(writer).to be_a(Thread)
+      expect(events.pop(timeout: 5)).to eq(1)
+      receive_frame('42["lightning_executions_BTC_JPY",2]')
+      expect(events.pop(timeout: 5)).to eq(2)
+      expect(writer).to be_alive
+    ensure
+      release.close
+      wait_for_subscription_writes(client.websocket_client)
+    end
+
     def poll_after(milliseconds)
       @now += milliseconds
       websocket.send(:poll_transport)&.join(5)
@@ -1812,7 +1862,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         true
       end
       client.ticker_btc_jpy = ->(_message) {}
-      registry.flush
+      wait_for_subscription_writes(client.websocket_client)
       @now += 1_000
       ping = Timeout.timeout(5) { websocket.send(:poll_transport) }
       expect(started.pop(timeout: 5)).to be(true)
@@ -1829,13 +1879,12 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     it 'gives a queued subscription the full acknowledgment window after writing' do
       frame = '422["subscribe","lightning_ticker_BTC_JPY"]'
-      writer.synchronize do
+      pause_subscription_writer do
         client.ticker_btc_jpy = ->(_message) {}
         11.times { poll_after(1_000) }
         expect(transport).not_to have_received(:send).with(frame)
       end
 
-      registry.flush
       expect(transport).to have_received(:send).with(frame).once
       9.times { poll_after(1_000) }
       poll_after(999)
@@ -1854,6 +1903,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     [10_000, 10_001].each do |elapsed|
       it "reports one timeout when an acknowledgment arrives after #{elapsed} ms before polling" do
         client.ticker_btc_jpy = ->(_message) {}
+        wait_for_subscription_writes(client.websocket_client)
         @now += elapsed
         receive_frame('432[null]')
 
@@ -1865,6 +1915,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         expect(events.pop(timeout: 5)).to eq(1)
 
         client.ticker_btc_jpy = ->(_message) {}
+        wait_for_subscription_writes(client.websocket_client)
         expect(transport).to have_received(:send).with('423["subscribe","lightning_ticker_BTC_JPY"]').once
         receive_frame('433[null]')
         expect(registry).to be_acknowledged(:lightning_ticker_BTC_JPY)
@@ -1875,6 +1926,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     it 'accepts a runtime acknowledgment just before its deadline' do
       client.ticker_btc_jpy = ->(_message) {}
+      wait_for_subscription_writes(client.websocket_client)
       @now += 9_999
       receive_frame('432[null]')
 
@@ -1886,13 +1938,12 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
 
     it 'skips a canceled queued request even when the same channel is registered again' do
-      writer.synchronize do
+      pause_subscription_writer do
         client.ticker_btc_jpy = ->(_message) {}
         client.unsubscribe('lightning_ticker_BTC_JPY')
         client.ticker_btc_jpy = ->(message) { events << message }
       end
 
-      registry.flush
       expect(transport).not_to have_received(:send).with('422["subscribe","lightning_ticker_BTC_JPY"]')
       expect(transport).to have_received(:send).with('423["subscribe","lightning_ticker_BTC_JPY"]').once
       receive_frame('433[null]')
@@ -1917,8 +1968,9 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         true
       end
 
-      dispatch = Thread.new { client.subscribe(:first) {} }
+      client.subscribe(:first) {}
       expect(started.pop(timeout: 5)).to eq('422["subscribe","first"]')
+      dispatch = subscription_writer(client.websocket_client)
       client.subscribe(:canceled) {}
       expect { client.order_book(product_code: 'BTC_JPY') }.to raise_error(error)
       client.subscribe(:second) {}
@@ -1949,6 +2001,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect { client.subscribe(:after_dispatch) {} }.to raise_error(error)
       receive_frame('432[null]')
       client.subscribe(:after_dispatch) {}
+      wait_for_subscription_writes(client.websocket_client)
       expect(frames.last).to eq('426["subscribe","after_dispatch"]')
     ensure
       resume&.close
@@ -1958,19 +2011,20 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     it 'removes a rejected subscription while the writer queue is full and skips it on reconnect' do
       stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 1)
       client.subscribe(:rejected) {}
+      wait_for_subscription_writes(client.websocket_client)
       receive_frame('432["rejected"]')
       expect(failure_notifications.pop(timeout: 5)).to eq([:rejected, 'rejected'])
       client.subscribe(:retained) {}
+      wait_for_subscription_writes(client.websocket_client)
       receive_frame('433[null]')
 
-      writer.synchronize do
+      pause_subscription_writer do
         client.unsubscribe(:lightning_executions_BTC_JPY)
         expect(registry.instance_variable_get(:@subscription_commands).size).to eq(1)
         client.unsubscribe(:rejected)
         expect(websocket.channel_callbacks).not_to have_key(:rejected)
         expect(websocket.channel_names).not_to include(:rejected)
       end
-      registry.flush
       expect(transport).to have_received(:send).with('42["unsubscribe","lightning_executions_BTC_JPY"]').once
       expect(transport).not_to have_received(:send).with('42["unsubscribe","rejected"]')
 
@@ -1990,9 +2044,10 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       delta = :lightning_board_BTC_JPY
       snapshot = :lightning_board_snapshot_BTC_JPY
       client.subscribe(delta) {}
+      wait_for_subscription_writes(client.websocket_client)
       receive_frame('432[null]')
 
-      writer.synchronize do
+      pause_subscription_writer do
         client.order_book(product_code: 'BTC_JPY')
         client.unsubscribe(delta)
         client.subscribe(:other) {}
@@ -2003,14 +2058,13 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         expect(websocket.channel_names).not_to include(delta, snapshot)
       end
 
-      registry.flush
       expect(transport).not_to have_received(:send).with('423["subscribe","lightning_board_snapshot_BTC_JPY"]')
       expect(transport).to have_received(:send).with('424["subscribe","other"]').ordered
       expect(transport).to have_received(:send).with('42["unsubscribe","lightning_board_BTC_JPY"]').once.ordered
     end
 
     it 'leaves no queued commands after repeated subscribe and unsubscribe pairs while dispatch is stalled' do
-      writer.synchronize do
+      pause_subscription_writer do
         100.times do
           client.ticker_btc_jpy = ->(_message) {}
           client.unsubscribe('lightning_ticker_BTC_JPY')
@@ -2026,8 +2080,10 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     it 'expires each missing acknowledgment on its own deadline while pongs and other events continue' do
       client.subscribe('lightning_ticker_BTC_JPY') { |_message| }
+      wait_for_subscription_writes(client.websocket_client)
       5.times { poll_after(1_000) }
       client.subscribe('lightning_ticker_SOL_JPY') { |_message| }
+      wait_for_subscription_writes(client.websocket_client)
       4.times { poll_after(1_000) }
       expect(subscription_failed).not_to have_received(:call)
 
@@ -2035,6 +2091,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(failure_notifications.pop(timeout: 5))
         .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
       client.unsubscribe(:lightning_ticker_BTC_JPY)
+      wait_for_subscription_writes(client.websocket_client)
       expect(transport).to have_received(:send).with('42["unsubscribe","lightning_ticker_BTC_JPY"]').once
       expect(subscription_failed).to have_received(:call).once
       receive_frame('432["late rejection"]')
@@ -2051,11 +2108,13 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     it 'resubscribes a timed-out channel with a fresh acknowledgment ID' do
       client.ticker_btc_jpy = ->(_message) {}
+      wait_for_subscription_writes(client.websocket_client)
       10.times { poll_after(1_000) }
       expect(failure_notifications.pop(timeout: 5))
         .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
 
       client.ticker_btc_jpy = ->(message) { events << message }
+      wait_for_subscription_writes(client.websocket_client)
       expect(transport).to have_received(:send).with('423["subscribe","lightning_ticker_BTC_JPY"]').once
       receive_frame('432["late rejection"]')
       receive_frame('433[null]')
@@ -2076,6 +2135,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       end
       client.subscribe('lightning_ticker_BTC_JPY') { |_message| }
       client.subscribe('lightning_ticker_SOL_JPY') { |_message| }
+      wait_for_subscription_writes(client.websocket_client)
 
       poll = Thread.new { poll_after(10_000) }
       expect(failure_notifications.pop(timeout: 5)).to eq(:lightning_ticker_BTC_JPY)
@@ -2101,6 +2161,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     it 'clears deadlines for acknowledged and unsubscribed requests' do
       client.subscribe('lightning_ticker_BTC_JPY') { |_message| }
       client.subscribe('lightning_ticker_SOL_JPY') { |_message| }
+      wait_for_subscription_writes(client.websocket_client)
       receive_frame('432[null]')
       receive_frame('432["duplicate rejection"]')
       client.unsubscribe('lightning_ticker_SOL_JPY')
@@ -2420,8 +2481,10 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
     receive_frame('0{}')
     client.ticker_btc_jpy = ->(message) { ticks << message }
+    wait_for_subscription_writes(client.websocket_client)
     receive_frame('431[null]')
     client.executions_btc_jpy = ->(_message) {}
+    wait_for_subscription_writes(client.websocket_client)
     receive_frame('432["first"]')
     expect(failures.pop(timeout: 5)).to eq('first')
 
@@ -2431,6 +2494,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     reader = Thread.new do
       (limit + 2).times do |index|
         client.executions_btc_jpy = ->(_message) {}
+        wait_for_subscription_writes(client.websocket_client)
         receive_frame("43#{index + 3}#{[index].to_json}")
       end
       receive_frame('3')
@@ -2446,6 +2510,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(Array.new(failures.size) { failures.pop }).to eq((0...limit).to_a)
 
     client.executions_btc_jpy = ->(_message) {}
+    wait_for_subscription_writes(client.websocket_client)
     receive_frame("43#{limit + 5}#{['after drain'].to_json}")
     expect(failures.pop(timeout: 5)).to eq('after drain')
     expect(ticks).to be_empty
@@ -2551,6 +2616,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 end
 
 describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
+  include SubscriptionWrites
+
   let(:socket) do
     instance_double(Bitflyer::Realtime::Transport, thread: nil, on_lifecycle: nil, send: nil, queue_text: nil, close: nil, connect: nil,
                     open?: true, closed?: false, close_for_shutdown: nil)
@@ -2696,6 +2763,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
     # Three multibyte characters and their JSON quotes fill the budget.
     receive_frame('42["lightning_ticker_BTC_JPY","ééé","x"]')
+    wait_for_subscription_writes(client)
     receive_frame('433["rejected"]')
     allow(Time).to receive(:now).and_return(Time.at(123))
     receive_frame('3')
@@ -2734,6 +2802,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     client.subscribe(channel_name: :lightning_ticker_ETH_JPY) { |_message| }
     client.subscribe(channel_name: :lightning_executions_BTC_JPY) { |_message| }
 
+    wait_for_subscription_writes(client)
     receive_frame('431["x"]')
     expect(started.pop(timeout: 5)).to be(true)
 

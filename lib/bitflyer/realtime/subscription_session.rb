@@ -38,20 +38,22 @@ module Bitflyer
         rejected_socket = @registry.lock.synchronize do
           rejected = queue_or_reject_subscription(channel_name) if @session_ready
           @registry.register(channel_name, block)
+          schedule_writer(@connection.transport) if @session_ready
           rejected
         end
-        @registry.flush
         @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED) if rejected_socket
       end
 
       def order_book(product_code:)
-        handle = @registry.lock.synchronize do
+        @registry.lock.synchronize do
           @feeds.register(product_code) do |delta, snapshot|
-            @registry.queue_subscriptions([delta, snapshot], @connection.transport) if @session_ready
+            next unless @session_ready
+
+            socket = @connection.transport
+            @registry.queue_subscriptions([delta, snapshot], socket)
+            schedule_writer(socket)
           end
         end
-        @registry.flush
-        handle
       end
 
       def unsubscribe(channel_name:)
@@ -79,16 +81,16 @@ module Bitflyer
       end
 
       def subscribe_channels(socket: @connection.transport, authenticated: false)
-        rejected, background = @registry.lock.synchronize do
+        rejected, writer = @registry.lock.synchronize do
           return if !@connection.transport.equal?(socket) || @session_ready
 
           @session_authenticated = authenticated
           @session_ready = true
           allowed, rejected_channels = registered_channels.partition { |channel| subscription_allowed?(channel) }
           @registry.setup(allowed, socket)
-          [rejected_channels, replay_scheduled?(socket, allowed)]
+          [rejected_channels, schedule_writer(socket)]
         end
-        @registry.flush unless background
+        await_replay(writer, socket)
         rejected.each { |channel| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED) }
         finish_setup(socket)
       end
@@ -166,15 +168,15 @@ module Bitflyer
 
       private
 
-      def replay_scheduled?(socket, channels)
-        return true if channels.empty?
-        return false unless Thread.current.equal?(socket&.thread)
+      def await_replay(writer, socket)
+        writer.join if writer && !Thread.current.equal?(socket&.thread)
+      end
 
+      def schedule_writer(socket)
         @registry.flush_in_background do |error|
           @log.call(error)
           socket&.close
         end
-        true
       end
 
       def queue_or_reject_subscription(channel_name)
@@ -193,13 +195,15 @@ module Bitflyer
 
             transport = @connection.transport
             expired = @registry.expire_setup_subscriptions
-            channels.each { |channel| @registry.cancel_subscription(channel, transport, @session_ready) } unless expired
+            unless expired
+              channels.each { |channel| @registry.cancel_subscription(channel, transport, @session_ready) }
+              schedule_writer(transport)
+            end
             [transport, expired]
           end
         end
         return close_subscription_timeout(socket) if expired
 
-        @registry.flush
         finish_setup(socket)
       end
 

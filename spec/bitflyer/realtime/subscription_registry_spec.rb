@@ -13,6 +13,11 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
 
   let(:transport) { instance_double(Bitflyer::Realtime::Transport) }
 
+  def drain(registry)
+    writer = registry.lock.synchronize { registry.flush_in_background { |error| raise error } }
+    expect(writer.join(5)).to eq(writer) if writer
+  end
+
   before do
     @now = 100_000
     allow(Process).to receive(:clock_gettime).and_call_original
@@ -43,7 +48,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       registry.setup([:ticker], transport)
       expect(registry.acknowledge(0) { [nil] }).to be_nil
     end
-    registry.flush
+    drain(registry)
 
     @now += 10_000
     registry.lock.synchronize do
@@ -57,7 +62,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
 
   it 'records a successful acknowledgment and queues cancellation of an active subscription' do
     registry.lock.synchronize { registry.setup([:ticker], transport) }
-    registry.flush
+    drain(registry)
 
     registry.lock.synchronize do
       expect(registry.acknowledge(0) { [nil] }).to eq([:ticker, nil])
@@ -67,20 +72,20 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       expect(registry).not_to be_acknowledged(:ticker)
     end
 
-    registry.flush
+    drain(registry)
     expect(commands).to eq([[transport, [:subscribe, :ticker, 0]], [transport, [:unsubscribe, :ticker, nil]]])
   end
 
   it 'waits for every rejected setup channel to recover or be canceled' do
     registry.lock.synchronize { registry.setup(%i[ticker executions], transport) }
-    registry.flush
+    drain(registry)
 
     registry.lock.synchronize do
       registry.acknowledge(0) { ['rejected'] }
       registry.acknowledge(1) { ['rejected'] }
       registry.queue_subscriptions(%i[ticker unrelated], transport)
     end
-    registry.flush
+    drain(registry)
 
     registry.lock.synchronize do
       registry.acknowledge(3) { [nil] }
@@ -120,7 +125,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       expect(registry.instance_variable_get(:@pending_subscription_ids)).to be_empty
       registry.setup(%i[first second], replacement)
     end
-    registry.flush
+    drain(registry)
     expect(commands).to eq([[replacement, [:subscribe, :first, 0]], [replacement, [:subscribe, :second, 1]]])
     resume.close
     expect(old_writer.join(5)).to eq(old_writer)
@@ -140,7 +145,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       @now += 20_000
       expect(registry.expire_runtime_subscriptions).to be_empty
     end
-    registry.flush
+    drain(registry)
 
     expect(commands).to eq([[transport, [:subscribe, :ticker, 1]]])
 
@@ -155,14 +160,14 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       registry.cancel_subscription(:ticker, transport, true)
     end
 
-    registry.flush
+    drain(registry)
     expect(commands.last).to eq([transport, [:unsubscribe, :ticker, nil]])
     expect(commands.size).to eq(2)
   end
 
   it 'removes queued subscriptions immediately and dispatches surviving frames in FIFO order' do
     registry.lock.synchronize { registry.setup(%i[active other_active], transport) }
-    registry.flush
+    drain(registry)
     commands.clear
 
     registry.lock.synchronize do
@@ -177,7 +182,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     end
 
     expect(registry.instance_variable_get(:@subscription_commands).size).to eq(4)
-    registry.flush
+    drain(registry)
 
     expect(commands).to eq([
       [transport, [:subscribe, :first, 2]],
@@ -189,7 +194,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
 
   it 'polls runtime deadlines without enumerating pending setup or queued runtime subscriptions' do
     registry.lock.synchronize { registry.setup(%i[setup_first setup_second], transport) }
-    registry.flush
+    drain(registry)
 
     pending = registry.instance_variable_get(:@pending_subscriptions)
     expect(pending).not_to receive(:values)
@@ -205,7 +210,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     registry.lock.synchronize do
       registry.queue_subscriptions(%i[accepted rejected canceled polled late], transport)
     end
-    registry.flush
+    drain(registry)
 
     registry.lock.synchronize do
       expect(registry.acknowledge(0) { [nil] }).to eq([:accepted, nil])
@@ -224,7 +229,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     registry.lock.synchronize { registry.setup([:setup], transport) }
     @now += 1
     registry.lock.synchronize { registry.queue_subscription(:runtime, transport) }
-    registry.flush
+    drain(registry)
 
     registry.lock.synchronize do
       @now += 9_999
@@ -236,7 +241,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
 
   it 'clears started runtime deadlines on session reset' do
     registry.lock.synchronize { registry.queue_subscription(:ticker, transport) }
-    registry.flush
+    drain(registry)
 
     registry.lock.synchronize do
       registry.reset
