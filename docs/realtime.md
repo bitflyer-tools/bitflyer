@@ -77,6 +77,9 @@ encoded frame data, including automatic pong replies. If either limit would
 be exceeded, the client discards the queued frames, closes the connection,
 and reconnects through its normal retry flow.
 
+After setup, subscription and order book changes queue their commands for the
+session writer. Callbacks can update their watchlists while a write is in progress.
+
 For subscriptions added after setup, `subscription_failed` receives the channel
 as a symbol and the error if the server rejects the request or fails to
 acknowledge it within 10 seconds of the writer starting the request. An

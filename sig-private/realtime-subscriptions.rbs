@@ -8,7 +8,8 @@ module Bitflyer
       RUNTIME_TIMEOUT_ERROR: String
 
       @dispatch: ^(Transport?, subscription_command, Transport::write_guard?) -> void
-      @subscription_writer: Mutex
+      @writer_generation: Object
+      @subscription_writer: Thread?
       @channel_callbacks: Hash[Symbol, message_callback?]
       @subscription_tokens: Hash[Symbol, Object]
       @setup_subscription_limit: Integer
@@ -42,8 +43,7 @@ module Bitflyer
       def queue_subscriptions: (Array[Symbol], Transport?) -> void
       def check_cancellation_capacity: (Array[Symbol]) -> void
       def cancel_subscription: (Symbol, Transport?, bool) -> void
-      def flush_in_background: () { (StandardError) -> void } -> Thread
-      def flush: (?Mutex) -> void
+      def flush_in_background: () { (StandardError) -> void } -> Thread?
       def expire_setup_subscriptions: () -> boolish
       def setup_acknowledged?: () -> bool
 
@@ -55,9 +55,10 @@ module Bitflyer
       def subscribed_or_pending?: (Symbol) -> bool
       def enqueue_subscription: (Symbol, Transport?) -> void
       def setup_deadline_reached?: () -> bool
-      def take_subscription_command: (Mutex) -> [Transport?, subscription_command, Transport::write_guard?]?
-      def subscription_write_guard: (Mutex, Integer, [Symbol, (:queued | Integer | nil)]) -> Transport::write_guard?
-      def begin_runtime_write?: (Mutex, Integer) -> bool
+      def flush: (Object) -> void
+      def take_subscription_command: (Object) -> [Transport?, subscription_command, Transport::write_guard?]?
+      def subscription_write_guard: (Object, Integer, [Symbol, (:queued | Integer | nil)]) -> Transport::write_guard?
+      def begin_runtime_write?: (Object, Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
       def remove_pending_subscription: (Symbol) -> void
       def setup_subscriptions_pending?: () -> bool
@@ -107,7 +108,8 @@ module Bitflyer
       def private_channel?: (Symbol) -> bool
       def subscription_allowed?: (Symbol) -> bool
       def callback_channel_ready?: (Symbol) -> bool
-      def replay_scheduled?: (Transport?, Array[Symbol]) -> bool
+      def await_replay: (Thread?, Transport?) -> void
+      def schedule_writer: (Transport?) -> Thread?
       def close_subscription_timeout: (Transport?) -> void
       def notify_ready: (Transport?) -> void
     end

@@ -22,7 +22,8 @@ module Bitflyer
 
       # The session lock covers registry updates and changes to the associated transport.
       def reset
-        @subscription_writer = Mutex.new
+        @writer_generation = Object.new
+        @subscription_writer = nil
         @subscription_commands = {}
         @next_subscription_sequence = 0
         @setup_subscription_limit = 0
@@ -133,27 +134,15 @@ module Bitflyer
         @subscription_commands[Object.new] = [socket, [:unsubscribe, channel, nil]]
       end
 
+      # Called under the session lock so enqueueing and scheduling are atomic.
       def flush_in_background(&on_error)
-        # Capture the writer while the caller holds the session lock.
-        writer = @subscription_writer
-        Thread.new do
-          flush(writer)
+        return if @subscription_writer || @subscription_commands.empty?
+
+        generation = @writer_generation
+        @subscription_writer = Thread.new do
+          flush(generation)
         rescue StandardError => e
           on_error.call(e)
-        end
-      end
-
-      def flush(writer = @subscription_writer)
-        return unless writer.try_lock
-
-        begin
-          # Dispatch can invoke the close handler, which also takes the session mutex.
-          while (entry = take_subscription_command(writer))
-            socket, command, before_write = entry
-            @dispatch.call(socket, command, before_write)
-          end
-        ensure
-          writer.unlock if writer.owned?
         end
       end
 
@@ -211,9 +200,20 @@ module Bitflyer
         !!(deadline && monotonic_milliseconds >= deadline && setup_subscriptions_pending?)
       end
 
-      def take_subscription_command(writer)
+      def flush(generation)
+        # Dispatch can invoke the close handler, which also takes the session mutex.
+        while (entry = take_subscription_command(generation))
+          socket, command, before_write = entry
+          @dispatch.call(socket, command, before_write)
+        end
+      rescue StandardError
+        @lock.synchronize { @subscription_writer = nil if generation.equal?(@writer_generation) }
+        raise
+      end
+
+      def take_subscription_command(generation)
         @lock.synchronize do
-          return unless writer.equal?(@subscription_writer)
+          return unless generation.equal?(@writer_generation)
 
           while (queued = @subscription_commands.shift)
             socket, command = queued.last
@@ -221,25 +221,25 @@ module Bitflyer
             return [socket, command, nil] unless id
             next unless (pending = @pending_subscriptions[id])
 
-            return [socket, command, subscription_write_guard(writer, id, pending)]
+            return [socket, command, subscription_write_guard(generation, id, pending)]
           end
-          writer.unlock
+          @subscription_writer = nil
           nil
         end
       end
 
-      def subscription_write_guard(writer, id, pending)
+      def subscription_write_guard(generation, id, pending)
         if id < @setup_subscription_limit
           pending[1] = nil
           return
         end
 
-        -> { begin_runtime_write?(writer, id) }
+        -> { begin_runtime_write?(generation, id) }
       end
 
-      def begin_runtime_write?(writer, id)
+      def begin_runtime_write?(generation, id)
         @lock.synchronize do
-          return false unless writer.equal?(@subscription_writer)
+          return false unless generation.equal?(@writer_generation)
 
           pending = @pending_subscriptions[id]
           return false unless pending && pending.last == :queued

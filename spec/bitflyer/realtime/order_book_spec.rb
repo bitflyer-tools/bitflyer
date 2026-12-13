@@ -3,9 +3,11 @@
 require 'spec_helper'
 require 'timeout'
 require_relative '../../support/blocked_stdout'
+require_relative '../../support/subscription_writes'
 
 RSpec.describe Bitflyer::Realtime::OrderBook do
   include BlockedStdout
+  include SubscriptionWrites
 
   let(:transport) { instance_double(Bitflyer::Realtime::Transport, thread: nil, send: nil, closed?: false, reconnectable?: false, close_for_shutdown: nil) }
   let(:events) { {} }
@@ -30,6 +32,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   end
 
   def frame(data, handlers = events)
+    wait_for_subscription_writes(client.websocket_client) if data.start_with?('43')
     client
     handlers.fetch(:message).call(double(data: data))
   end
@@ -572,6 +575,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     client.board_snapshot_btc_jpy = ->(message) { raw << message }
     book
     eth = client.order_book(product_code: 'ETH_JPY')
+    wait_for_subscription_writes(client.websocket_client)
     expect(transport).to have_received(:send).with('421["subscribe","lightning_board_snapshot_BTC_JPY"]').once
     frame('431[null]')
 
@@ -613,6 +617,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(raw.pop(timeout: 5)).not_to be_nil
 
     2.times { client.release_order_book(product_code: 'BTC_JPY') }
+    wait_for_subscription_writes(client.websocket_client)
     expect(client.websocket_client.channel_names).to eq([snapshot.to_sym])
     expect(transport).to have_received(:send).with('42["unsubscribe","lightning_board_BTC_JPY"]').once
     expect(transport).not_to have_received(:send).with('42["unsubscribe","lightning_board_snapshot_BTC_JPY"]')
@@ -626,6 +631,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book).not_to be_ready
 
     fresh = client.order_book(product_code: 'BTC_JPY')
+    wait_for_subscription_writes(client.websocket_client)
     expect(fresh).not_to equal(book)
     expect(transport).to have_received(:send).with('423["subscribe","lightning_board_BTC_JPY"]').once
     expect(transport).to have_received(:send).with('422["subscribe","lightning_board_snapshot_BTC_JPY"]').once
@@ -647,6 +653,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book).to be_ready
 
     client.release_order_book(product_code: 'BTC_JPY')
+    wait_for_subscription_writes(client.websocket_client)
     expect(book).not_to be_ready
     expect(client.websocket_client.channel_names).to eq([delta.to_sym])
     expect(client.websocket_client.channel_callbacks).to eq(delta.to_sym => nil)
@@ -655,6 +662,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
 
     client.unsubscribe(snapshot)
     client.unsubscribe(delta)
+    wait_for_subscription_writes(client.websocket_client)
     expect(client.websocket_client.channel_names).to be_empty
     expect(client.websocket_client.channel_callbacks).to be_empty
     expect(transport).to have_received(:send).with('42["unsubscribe","lightning_board_snapshot_BTC_JPY"]').once
@@ -666,8 +674,10 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     20.times do |index|
       product = "PRODUCT_#{index}"
       client.order_book(product_code: product)
+      wait_for_subscription_writes(client.websocket_client)
       client.release_order_book(product_code: product)
     end
+    wait_for_subscription_writes(client.websocket_client)
     expect(transport).to have_received(:send).with(/"unsubscribe","lightning_board_(snapshot_)?PRODUCT_/).exactly(40).times
     book
     expect(client.websocket_client.channel_names).to eq([delta.to_sym, snapshot.to_sym])
@@ -932,6 +942,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
 
         expect(client.order_book(product_code: 'BTC_JPY')).to equal(book)
         expect(client.order_book(product_code: 'BTC_JPY')).to equal(book)
+        wait_for_subscription_writes(client.websocket_client)
         expect(transport).to have_received(:send).with("423#{['subscribe', failed_channel].to_json}").once
         frame('433[null]')
         expect(client.order_book(product_code: 'BTC_JPY')).to equal(book)
