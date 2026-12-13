@@ -117,7 +117,11 @@ current permissions.
 The command writes a header even if there are no records. Rows follow API response
 order. The product for executions and the currency for balance history come from
 the command line. Values for `--product-code` and `--currency-code` must start
-with a character other than `-`. Missing response fields produce empty cells.
+with a character other than `-` after leading whitespace. Missing response fields
+produce empty cells.
+Formula-like text from the API or command line gets a leading apostrophe so
+spreadsheet imports can treat it as literal text. Numeric values such as negative
+balance adjustments retain their original representation.
 
 | Dataset | Columns in order |
 | --- | --- |
