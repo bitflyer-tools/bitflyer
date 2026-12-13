@@ -12,6 +12,7 @@ AllCops:
     - 'exe/bitflyer-export'
     - 'exe/bitflyer-record-executions'
     - 'script/**/*.rb'
+    - 'spec/*_workflow_spec.rb'
   TargetRubyVersion: 3.3
 Style/Documentation:
   Enabled: false
@@ -22,6 +23,10 @@ Naming/FileName:
     - 'Steepfile'
 Layout/LineLength:
   Max: 120
+
+Metrics/BlockLength:
+  AllowedMethods:
+    - 'describe'
 
 # Keep dependency declarations and publishing requirements as defined by the project.
 Gemspec/DevelopmentDependencies:

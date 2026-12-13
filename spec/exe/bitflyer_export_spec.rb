@@ -12,6 +12,7 @@ describe 'exe/bitflyer-export' do
       require 'bitflyer'
 
       def Bitflyer.http_private_client(key, secret)
+        abort 'Unexpected client creation' if ENV['EXPORT_TEST_NO_CLIENT']
         raise 'Incorrect credentials' unless [key, secret] == %w[key secret]
 
         stub = Object.new
@@ -36,8 +37,9 @@ describe 'exe/bitflyer-export' do
 
         def stub.each_balance_history(**options)
           case options
-          when { currency_code: '-1+1' }
-            [{ 'product_code' => "\tBTC_JPY", 'trade_type' => '＝1+1', 'order_id' => " \r=1+1" }].each
+          when { currency_code: '+1+1' }
+            [{ 'product_code' => "\tBTC_JPY", 'trade_type' => '＝1+1',
+               'order_id' => " \r=1+1", 'balance' => '-1+1' }].each
           when { currency_code: 'JPY', max_pages: 0 }
             [].each
           when { currency_code: 'JPY', before: 30 }
@@ -58,6 +60,22 @@ describe 'exe/bitflyer-export' do
 
   def run_export(*args, env: credentials)
     Open3.capture3(env, RbConfig.ruby, '-e', command_stub, '--', exe, *args)
+  end
+
+  let(:history_page_stub) do
+    <<~'RUBY'
+      require 'bitflyer'
+
+      def Bitflyer.http_private_client(key, secret)
+        client = Bitflyer::HTTP::Private::Client.new(key, secret)
+        def client.executions(before:, **)
+          before == 42 ? JSON.parse(ENV.fetch('EXPORT_TEST_NEXT_PAGE')) : [{ 'id' => 42 }]
+        end
+        client
+      end
+
+      load ARGV.shift
+    RUBY
   end
 
   let(:execution_args) do
@@ -97,12 +115,12 @@ describe 'exe/bitflyer-export' do
   end
 
   it 'escapes formula-like currency codes and balance record fields as text' do
-    stdout, stderr, status = run_export('balance-history', '--currency-code=-1+1')
+    stdout, stderr, status = run_export('balance-history', '--currency-code=+1+1')
 
     expect(status.exitstatus).to eq(0), stderr
     row = CSV.parse(stdout, headers: true).first
-    expect(row.values_at('currency_code', 'product_code', 'trade_type', 'order_id')).to eq(
-      ["'-1+1", "'\tBTC_JPY", "'＝1+1", "' \r=1+1"]
+    expect(row.values_at('currency_code', 'product_code', 'trade_type', 'order_id', 'balance')).to eq(
+      ["'+1+1", "'\tBTC_JPY", "'＝1+1", "' \r=1+1", "'-1+1"]
     )
   end
 
@@ -122,6 +140,18 @@ describe 'exe/bitflyer-export' do
     expect(stderr).to eq("bitflyer-export: bitFlyer API returned HTTP 503\n")
   end
 
+  { '[]' => [0, ''], '{}' => [1, "bitflyer-export: Export failed (TypeError)\n"],
+    '""' => [1, "bitflyer-export: Export failed (TypeError)\n"] }.each do |page, (exit_code, diagnostic)|
+    it "exits #{exit_code} when the next history page is #{page}" do
+      env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => page)
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *execution_args)
+
+      expect(status.exitstatus).to eq(exit_code), stderr
+      expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
+      expect(stderr).to eq(diagnostic)
+    end
+  end
+
   [
     %w[unknown],
     %w[executions],
@@ -137,6 +167,22 @@ describe 'exe/bitflyer-export' do
       expect(status.exitstatus).to eq(2)
       expect(stdout).to be_empty
       expect(stderr).to include('Run bitflyer-export --help for usage.')
+    end
+  end
+
+  [
+    %w[executions --product-code --max-pages],
+    %w[balance-history --currency-code --count],
+    %w[executions --product-code=-h],
+    %w[balance-history --currency-code --count --currency-code JPY]
+  ].each do |dataset, code_argument, *rest|
+    it "rejects a flag-like code (#{[dataset, code_argument, *rest].join(' ')}) before creating the client" do
+      stdout, stderr, status = run_export(dataset, code_argument, *rest,
+                                          env: credentials.merge('EXPORT_TEST_NO_CLIENT' => '1'))
+
+      expect(status.exitstatus).to eq(2), stderr
+      expect(stdout).to be_empty
+      expect(stderr).to include("invalid argument: #{code_argument.split('=').first}")
     end
   end
 
