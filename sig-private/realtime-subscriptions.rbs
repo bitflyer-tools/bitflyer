@@ -104,6 +104,8 @@ module Bitflyer
       def reset: () -> void
       def registered_channels: () -> Array[Symbol]
       def message_token: (Symbol, Array[untyped], Transport?) -> Object?
+      def update_order_book_subscription: (Symbol, untyped) -> void
+      def order_book_feed_state: (Symbol, Symbol) -> (:ready | :staged)?
       def private_channel?: (Symbol) -> bool
       def subscription_allowed?: (Symbol) -> bool
       def callback_channel_ready?: (Symbol) -> bool
@@ -134,17 +136,18 @@ module Bitflyer
     class OrderBookFeeds
       @books: Hash[String, OrderBook]
       @handles: Hash[String, OrderBook::Handle]
-      @feeds: Hash[Symbol, [Method, Symbol, OrderBook]]
+      @feeds: Hash[Symbol, [OrderBook, Symbol]]
 
       def initialize: () -> void
       def channels: () -> Array[Symbol]
       def include?: (Symbol) -> bool
       def invalidate: () -> void
       def invalidate_feed: (Symbol) -> void
+      def acknowledge_feed: (Symbol) -> void
       def register: (String) { (Symbol, Symbol) -> void } -> OrderBook::Handle
       def channels_for: (String) -> [Symbol, Symbol]?
       def release: (String) -> [Symbol, Symbol]?
-      def route: (Symbol, Array[untyped]) { (Symbol) -> bool } -> void
+      def route: (Symbol, Array[untyped]) { (Symbol) -> (:ready | :staged)? } -> void
 
       private
 

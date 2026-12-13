@@ -101,7 +101,7 @@ module Bitflyer
           return unless sequence
 
           outcome = @registry.acknowledge(sequence, &decode)
-          @feeds.invalidate_feed(outcome.first) if outcome.is_a?(Array) && !outcome.last.nil?
+          update_order_book_subscription(*outcome) if outcome.is_a?(Array)
           outcome
         end
         return unless result
@@ -217,13 +217,27 @@ module Bitflyer
         @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
-          @feeds.route(channel, messages) do |delta|
-            @registry.acknowledged?(delta) && (@registry.acknowledged?(channel) || @registry.pending?(channel))
-          end
+          @feeds.route(channel, messages) { |delta| order_book_feed_state(channel, delta) }
           return unless callback_channel_ready?(channel)
 
           @registry.token(channel)
         end
+      end
+
+      def update_order_book_subscription(channel, error)
+        if error.nil?
+          @feeds.acknowledge_feed(channel)
+        else
+          @feeds.invalidate_feed(channel)
+        end
+      end
+
+      def order_book_feed_state(channel, delta)
+        acknowledged = @registry.acknowledged?(channel)
+        return unless acknowledged || @registry.pending?(channel)
+        return :ready if @registry.acknowledged?(delta)
+
+        :staged if @registry.pending?(delta) && (channel == delta || acknowledged)
       end
 
       def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.to_s)

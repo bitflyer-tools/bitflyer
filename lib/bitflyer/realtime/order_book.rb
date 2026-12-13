@@ -85,7 +85,7 @@ module Bitflyer
 
       def current
         @lock.synchronize do
-          next unless @ready
+          next unless @state == :ready
 
           @current ||= View.new(
             bids: (@sorted_bids ||= @bid_index.ordered_levels(@bids).freeze),
@@ -96,18 +96,18 @@ module Bitflyer
 
       def top_of_book
         @lock.synchronize do
-          next unless @ready
+          next unless @state == :ready
 
           @top_of_book ||= TopOfBook.new(best_bid: @best_bid, best_ask: @best_ask)
         end
       end
 
       def ready?
-        @lock.synchronize { @ready }
+        @lock.synchronize { @state == :ready }
       end
 
       # @api private
-      def replace(message)
+      def replace(message, staged: false)
         @lock.synchronize do
           reset
           bids, asks = message_sides(message)
@@ -116,18 +116,23 @@ module Bitflyer
           @asks = snapshot_side(asks)
           @ask_index = PriceIndex.new(descending: false, keys: @asks.keys)
           refresh_best_levels
-          @ready = true
+          @state = staged ? :staged : :ready
         end
       end
 
       # @api private
       def update(message)
         @lock.synchronize do
-          merge(message) if @ready
+          merge(message) unless @state == :empty
         rescue StandardError
           reset
           raise
         end
+      end
+
+      # @api private
+      def publish_snapshot
+        @lock.synchronize { @state = :ready if @state == :staged }
       end
 
       # @api private
@@ -148,7 +153,7 @@ module Bitflyer
         @sorted_asks = nil
         @current = nil
         @top_of_book = nil
-        @ready = false
+        @state = :empty
       end
 
       def merge(message)
