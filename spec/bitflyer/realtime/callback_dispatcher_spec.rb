@@ -308,11 +308,12 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
       worker = start_exiting_callback
       dispatcher.enqueue_callback(:ticker, token, 'pending', transport)
       dispatcher.enqueue_ready(transport) { received << :ready }
+      dispatcher.enqueue_callback(:ticker, token, 'last', transport)
       expect(received).to be_empty
       resume << true
 
       expect(worker.join(5)).to eq(worker)
-      expect(Array.new(2) { received.pop(timeout: 5) }).to eq(['pending', :ready])
+      expect(Array.new(3) { received.pop(timeout: 5) }).to eq(['pending', :ready, 'last'])
     end
 
     it 'delivers callbacks enqueued after the worker finishes with an empty queue' do

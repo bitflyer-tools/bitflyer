@@ -172,8 +172,10 @@ module Bitflyer
         end
       ensure
         @lock.synchronize do
-          @callback_worker = nil
-          start_callback_worker unless @stopped || @callback_queue.empty?
+          if @callback_worker.equal?(Thread.current)
+            @callback_worker = nil
+            start_callback_worker unless @stopped || @callback_queue.empty?
+          end
         end
       end
 
