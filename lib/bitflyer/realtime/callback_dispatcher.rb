@@ -144,13 +144,19 @@ module Bitflyer
       end
 
       def push_callback(kind, event)
-        @callback_worker ||= Thread.new { deliver_callbacks }
+        start_callback_worker
         @callback_queue[event] = kind
         channel = event[1]
         (@pending_callbacks_by_channel[channel] ||= []) << event if channel
         @pending_callback_counts[kind] += 1
         adjust_payload_bytes(kind, event.first)
         @callback_wakeup.signal
+      end
+
+      def start_callback_worker
+        return if @callback_worker&.alive?
+
+        @callback_worker = Thread.new { deliver_callbacks }
       end
 
       def adjust_payload_bytes(kind, delta)
@@ -163,6 +169,11 @@ module Bitflyer
         while (event = next_callback_event)
           _bytes, channel, token, message, socket = event
           deliver_callback(channel, token, message, socket)
+        end
+      ensure
+        @lock.synchronize do
+          @callback_worker = nil
+          start_callback_worker unless @stopped || @callback_queue.empty?
         end
       end
 

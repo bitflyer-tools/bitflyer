@@ -278,7 +278,11 @@ describe Bitflyer do
       end
       allow(raw_socket).to receive(:close) { write_released << true }
 
-      allow(driver).to receive(:text).with('2').and_return(true)
+      allow(driver).to receive(:text).with('2') do
+        transport.write('2')
+        true
+      end
+      allow(raw_socket).to receive(:write).with('2').and_return(1)
       session.setup_by_response(json: '{"pingInterval":1,"pingTimeout":0}')
       session.last_ping_at = connected_at.to_i - 1
       monitor = session.instance_variable_get(:@connection).instance_variable_get(:@monitor)
@@ -676,7 +680,10 @@ describe Bitflyer do
 
       allow(Time).to receive(:now).and_return(connected_at + 6)
       allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(16_000)
-      expect(socket).to receive(:send).with('2').and_return(true)
+      expect(socket).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
+        after_write.call
+        true
+      end
       session.send_ping
       session.receive_pong
 
@@ -691,7 +698,10 @@ describe Bitflyer do
       client.last_ping_at = connected_at.to_i - 3
       client.last_pong_at = connected_at.to_i - 4
 
-      expect(socket).to receive(:send).with('2').and_return(true)
+      expect(socket).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
+        after_write.call
+        true
+      end
       expect(socket).to receive(:close)
       session.send_ping
       allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(11_000)

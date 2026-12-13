@@ -12,6 +12,7 @@ describe 'exe/bitflyer-export' do
       require 'bitflyer'
 
       def Bitflyer.http_private_client(key, secret)
+        abort 'Unexpected client creation' if ENV['EXPORT_TEST_NO_CLIENT']
         raise 'Incorrect credentials' unless [key, secret] == %w[key secret]
 
         stub = Object.new
@@ -56,6 +57,22 @@ describe 'exe/bitflyer-export' do
     Open3.capture3(env, RbConfig.ruby, '-e', command_stub, '--', exe, *args)
   end
 
+  let(:history_page_stub) do
+    <<~'RUBY'
+      require 'bitflyer'
+
+      def Bitflyer.http_private_client(key, secret)
+        client = Bitflyer::HTTP::Private::Client.new(key, secret)
+        def client.executions(before:, **)
+          before == 42 ? JSON.parse(ENV.fetch('EXPORT_TEST_NEXT_PAGE')) : [{ 'id' => 42 }]
+        end
+        client
+      end
+
+      load ARGV.shift
+    RUBY
+  end
+
   let(:execution_args) do
     %w[executions --product-code BTC_JPY --count 2 --before 100 --after 20 --max-pages 3]
   end
@@ -98,6 +115,18 @@ describe 'exe/bitflyer-export' do
     expect(stderr).to eq("bitflyer-export: bitFlyer API returned HTTP 503\n")
   end
 
+  { '[]' => [0, ''], '{}' => [1, "bitflyer-export: Export failed (TypeError)\n"],
+    '""' => [1, "bitflyer-export: Export failed (TypeError)\n"] }.each do |page, (exit_code, diagnostic)|
+    it "exits #{exit_code} when the next history page is #{page}" do
+      env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => page)
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *execution_args)
+
+      expect(status.exitstatus).to eq(exit_code), stderr
+      expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
+      expect(stderr).to eq(diagnostic)
+    end
+  end
+
   [
     %w[unknown],
     %w[executions],
@@ -113,6 +142,22 @@ describe 'exe/bitflyer-export' do
       expect(status.exitstatus).to eq(2)
       expect(stdout).to be_empty
       expect(stderr).to include('Run bitflyer-export --help for usage.')
+    end
+  end
+
+  [
+    %w[executions --product-code --max-pages],
+    %w[balance-history --currency-code --count],
+    %w[executions --product-code=-h],
+    %w[balance-history --currency-code --count --currency-code JPY]
+  ].each do |dataset, code_argument, *rest|
+    it "rejects a flag-like code (#{[dataset, code_argument, *rest].join(' ')}) before creating the client" do
+      stdout, stderr, status = run_export(dataset, code_argument, *rest,
+                                          env: credentials.merge('EXPORT_TEST_NO_CLIENT' => '1'))
+
+      expect(status.exitstatus).to eq(2), stderr
+      expect(stdout).to be_empty
+      expect(stderr).to include("invalid argument: #{code_argument.split('=').first}")
     end
   end
 

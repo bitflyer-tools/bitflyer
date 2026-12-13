@@ -19,10 +19,7 @@ module Bitflyer
       end
 
       def mark_ready(socket)
-        if @state == :pending
-          yield
-          @state = :ready
-        end
+        @state = :ready if @state == :pending
         take_ready(socket)
       end
 

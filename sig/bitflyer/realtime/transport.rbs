@@ -24,7 +24,7 @@ module Bitflyer
 
       def open?: () -> bool
 
-      def send: (String data) ?{ () -> bool } -> bool
+      def send: (String data, ?after_write: (^() -> void)?) ?{ () -> bool } -> bool
 
       def close: () -> void
 

@@ -20,6 +20,7 @@ describe 'exe/bitflyer-record-executions' do
   let(:stub_client) do
     <<~RUBY
       require 'bitflyer'
+      require 'io/nonblock'
 
       if ENV['COUNT_STDOUT_WRITES']
         STDOUT.sync = true
@@ -75,7 +76,7 @@ describe 'exe/bitflyer-record-executions' do
         end
 
         def shutdown
-          warn 'Stub client shut down'
+          warn 'Stub client shut down' unless ENV['BLOCK_STDERR_AT']
         end
 
         private
@@ -91,6 +92,23 @@ describe 'exe/bitflyer-record-executions' do
 
       def Bitflyer.realtime_client
         StubClient.new
+      end
+
+      if (blocked_diagnostic = ENV['BLOCK_STDERR_AT'])
+        TracePoint.trace(:call) do |event|
+          next unless event.method_id == :log && event.defined_class == ExecutionRecorder
+          next unless event.binding.local_variable_get(:message).start_with?(blocked_diagnostic)
+
+          event.disable
+          STDERR.nonblock do
+            ['x' * 4096, 'x'].each do |padding|
+              loop do
+                break if STDERR.write_nonblock(padding, exception: false) == :wait_writable
+              end
+            end
+          end
+          STDOUT.syswrite("Stderr pipe full\\n")
+        end
       end
 
       load ARGV.shift
@@ -134,6 +152,19 @@ describe 'exe/bitflyer-record-executions' do
   end
 
   %w[INT TERM].each do |signal|
+    { 'startup' => 'Connecting', 'reconnect' => 'Disconnected' }.each do |phase, diagnostic|
+      it "shuts down on SIG#{signal} with a full stderr pipe at #{phase}" do
+        run_recorder(env: { 'BLOCK_STDERR_AT' => diagnostic }) do |input, output, _error, process|
+          input.puts
+          expect(output.each_line.find { |line| line == "Stderr pipe full\n" }).to eq("Stderr pipe full\n")
+
+          Process.kill(signal, process.pid)
+          expect(process.join(2)).not_to be_nil, 'Recorder did not exit within 2 seconds'
+          expect(process.value).to be_success
+        end
+      end
+    end
+
     it "preserves the batch and shuts down on SIG#{signal}" do
       run_recorder do |input, output, error, process|
         input.puts

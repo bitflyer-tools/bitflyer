@@ -10,6 +10,12 @@ class ExecutionRecorder
   CHUNK_BYTES = 16 * 1024
   private_constant :CHUNK_BYTES
 
+  def self.write_diagnostic(message)
+    $stderr.write_nonblock("#{message}\n", exception: false)
+  rescue IOError, SystemCallError
+    nil
+  end
+
   def initialize(product_code)
     @channel = :"lightning_executions_#{product_code}"
     @stop = Queue.new
@@ -82,7 +88,7 @@ class ExecutionRecorder
   end
 
   def log(message)
-    warn "#{Time.now.utc.iso8601} #{message}"
+    self.class.write_diagnostic("#{Time.now.utc.iso8601} #{message}")
   end
 end
 
@@ -93,13 +99,13 @@ if ARGV == ['--help'] || ARGV == ['-h']
 end
 
 unless ARGV.size == 1 && ARGV.first.match?(/\A[A-Z0-9]+(?:_[A-Z0-9]+)*\z/)
-  warn usage
+  ExecutionRecorder.write_diagnostic(usage)
   exit 1
 end
 
 begin
   ExecutionRecorder.new(ARGV.first).run
 rescue StandardError => e
-  warn "#{Time.now.utc.iso8601} Recording failed (#{e.class}): #{e.message}"
+  ExecutionRecorder.write_diagnostic("#{Time.now.utc.iso8601} Recording failed (#{e.class}): #{e.message}")
   exit 1
 end
