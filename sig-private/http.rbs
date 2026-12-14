@@ -8,7 +8,9 @@ module Bitflyer
 
       def each_response_chunk: (Net::HTTPResponse response) { (String) -> void } -> untyped
 
-      def read_gzip_chunks: (Net::HTTPResponse response) { (String) -> void } -> untyped
+      def inflate_deflate_chunk: (Zlib::Inflate inflater, String chunk) { (String) -> void } -> void
+
+      def read_compressed_chunks: (Net::HTTPResponse response, String encoding) { (String) -> void } -> untyped
 
       def inflate_members: (Zlib::Inflate inflater, String chunk) { (String) -> void } -> void
     end
@@ -19,6 +21,8 @@ module Bitflyer
       def self.stream: (Integer? before, Integer max_pages, ?on_each: (^(untyped) -> void)?) { (Integer?) -> untyped } -> (Enumerator[untyped, untyped] | nil)
 
       private def self.advance_page: (Enumerator::Yielder yielder, Integer? cursor) { () -> untyped } -> Integer?
+
+      private def self.fetch_id: (untyped entry) -> untyped
 
       private def self.validate_page_budget: (Integer max_pages) -> void
     end

@@ -622,10 +622,66 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with a deflate response' do
+    let(:compressed) { Zlib.deflate('{"status":"ok"}') }
+
+    it 'parses JSON when the stream spans HTTP chunks' do
+      chunks = compressed.bytes.map(&:chr)
+      serve do
+        with_socket do |socket|
+          write_deflate_chunks(socket, chunks)
+          socket.write("0\r\n\r\n")
+        end
+      end
+
+      expect(client.ticker).to eq('status' => 'ok')
+      server_result
+    end
+
+    [false, true].each do |separate_chunk|
+      it "rejects trailing bytes in #{separate_chunk ? 'a later' : 'the same'} read and reconnects" do
+        chunks = separate_chunk ? [compressed, 'trailing'] : [compressed + 'trailing']
+        serve do
+          disconnected = with_socket do |socket|
+            write_deflate_chunks(socket, chunks)
+            socket.gets.nil?
+          end
+          with_socket { |socket| respond(socket) }
+          disconnected
+        end
+
+        expect { client.ticker }.to raise_error(Zlib::DataError, 'Trailing bytes after deflate stream')
+        expect(client.ticker).to eq('status' => 'ok')
+        expect(server_result).to be(true)
+      end
+    end
+
+    it 'rejects a truncated stream' do
+      serve do
+        with_socket do |socket|
+          write_deflate_chunks(socket, [compressed.byteslice(0...-1)])
+          socket.write("0\r\n\r\n")
+        end
+      end
+
+      expect { client.ticker }.to raise_error(Zlib::BufError)
+      server_result
+    end
+  end
+
   context 'with a response body limit' do
     let(:limit) { 32 * 1024 }
 
     before { stub_const('Bitflyer::HTTP::MAX_RESPONSE_BODY_BYTES', limit) }
+
+    it 'rejects deflate output above the decoded byte limit' do
+      serve do
+        with_socket { |socket| write_deflate_chunks(socket, [Zlib.deflate('a' * (limit + 1))]) }
+      end
+
+      expect { client.ticker }.to raise_error(Bitflyer::HTTP::ResponseTooLargeError)
+      server_result
+    end
 
     ['200 OK', '503 Service Unavailable'].product(%i[chunked gzip]).each do |status, encoding|
       it "rejects an unfinished #{encoding} response with status #{status} and reconnects" do
@@ -715,6 +771,12 @@ describe 'HTTPS connection reuse' do
       buffer.string.dup
     end
     "#{headers}Content-Encoding: gzip\r\nContent-Length: #{buffer.string.bytesize}\r\n\r\n#{prefix}"
+  end
+
+  def write_deflate_chunks(socket, chunks)
+    read_request(socket)
+    socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: deflate\r\nTransfer-Encoding: chunked\r\n\r\n")
+    chunks.each { |chunk| socket.write("#{chunk.bytesize.to_s(16)}\r\n#{chunk}\r\n") }
   end
 
   def respond_with_gzip(socket, compressed)

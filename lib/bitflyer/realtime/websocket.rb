@@ -3,6 +3,7 @@
 require 'forwardable'
 require_relative 'callback_dispatcher'
 require_relative 'connection_lifecycle'
+require_relative 'debug_logger'
 require_relative 'heartbeat'
 require_relative 'order_book_feeds'
 require_relative 'socket_io_protocol'
@@ -15,7 +16,7 @@ module Bitflyer
     class WebSocketClient
       extend Forwardable
 
-      def_delegators :@connection, :connect, :reconnect, :shutdown, :handle_close, :disconnect
+      def_delegators :@connection, :connect, :reconnect, :handle_close, :disconnect
       def_delegator :@connection, :transport, :websocket_client
       def_delegators :@protocol, :handle_message, :setup_by_response, :authenticate, :authenticated,
                      :authentication_succeeded?, :emit_message
@@ -28,7 +29,6 @@ module Bitflyer
       def_delegators :@dispatcher, :disconnected, :disconnected=
 
       def initialize(host:, key:, secret:, debug: false)
-        @debug = debug
         log = ->(message) { debug_log(message) }
         @connection = ConnectionLifecycle.new(host, log, connection_events)
         @heartbeat = Heartbeat.new(@connection, log)
@@ -42,8 +42,18 @@ module Bitflyer
         end
         @subscriptions = SubscriptionSession.new(@connection, registry, OrderBookFeeds.new, @dispatcher, log)
         @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret], log)
+        @debug_logger = DebugLogger.new if debug
         connect
         @connection.start_monitoring
+      rescue StandardError
+        @debug_logger&.stop
+        raise
+      end
+
+      def shutdown
+        @connection.shutdown
+      ensure
+        @debug_logger&.stop
       end
 
       def acknowledge_subscription(id:, json:, socket: @connection.transport)
@@ -57,9 +67,7 @@ module Bitflyer
       end
 
       def debug_log(message)
-        p message if @debug
-      rescue IOError, SystemCallError
-        nil
+        @debug_logger&.enqueue(message)
       end
 
       private

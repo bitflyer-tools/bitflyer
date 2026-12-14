@@ -20,6 +20,8 @@ module Bitflyer
 
     Response = Struct.new(:body)
 
+    class NullHistoryIdError < TypeError; end
+
     module IdPagination
       DEFAULT_MAX_PAGES = 10
 
@@ -44,13 +46,21 @@ module Bitflyer
         raise TypeError, "Expected a bitFlyer history page to be an Array, got #{page.class}" unless page.is_a?(Array)
         return nil if page.empty?
 
-        next_cursor = page.map { |entry| entry.fetch('id') }.min
+        next_cursor = page.map { |entry| fetch_id(entry) }.min
         return nil if cursor && next_cursor >= cursor
 
         page.each { |entry| yielder << entry }
         next_cursor
       end
       private_class_method :advance_page
+
+      def self.fetch_id(entry)
+        id = entry.fetch('id')
+        raise NullHistoryIdError, 'bitFlyer history page contains a null ID' if id.nil?
+
+        id
+      end
+      private_class_method :fetch_id
 
       def self.validate_page_budget(max_pages)
         return if max_pages.is_a?(Integer) && max_pages >= 0
@@ -195,20 +205,40 @@ module Bitflyer
       end
 
       def each_response_chunk(response, &)
-        encoding = response['content-encoding']&.downcase
-        if Net::HTTP::HAVE_ZLIB && response.decode_content && !response['content-range'] &&
-           %w[gzip x-gzip].include?(encoding)
-          return read_gzip_chunks(response, &)
-        end
+        decode = Net::HTTP::HAVE_ZLIB && response.decode_content && !response['content-range']
+        return response.read_body(&) unless decode
 
-        response.read_body(&)
+        encoding = response['content-encoding']&.downcase
+        case encoding
+        when 'gzip', 'x-gzip', 'deflate' then read_compressed_chunks(response, encoding, &)
+        else response.read_body(&)
+        end
       end
 
-      def read_gzip_chunks(response, &block)
+      def inflate_deflate_chunk(inflater, chunk)
+        raise Zlib::DataError, 'Trailing bytes after deflate stream' if inflater.finished?
+
+        end_offset = inflater.total_in + chunk.bytesize
+        inflater.inflate(chunk) do |output|
+          yield output
+          nil
+        end
+        return unless inflater.finished? && inflater.total_in < end_offset
+
+        raise Zlib::DataError, 'Trailing bytes after deflate stream'
+      end
+
+      def read_compressed_chunks(response, encoding, &block)
         inflater = Zlib::Inflate.new(32 + Zlib::MAX_WBITS)
         begin
           response.decode_content = false
-          result = response.read_body { |chunk| inflate_members(inflater, chunk, &block) }
+          result = response.read_body do |chunk|
+            if encoding == 'deflate'
+              inflate_deflate_chunk(inflater, chunk, &block)
+            else
+              inflate_members(inflater, chunk, &block)
+            end
+          end
           inflater.finish if inflater.total_in.positive? && !inflater.finished?
           result
         ensure

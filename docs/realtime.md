@@ -72,6 +72,10 @@ after internal close handling. Each realtime client shares one observer worker
 across reconnects and retains one pending notification. A new close with an
 observer replaces any pending notification and carries its own close reason.
 
+If an open observer, message observer, close observer, or `disconnected`
+callback exits its worker thread, a replacement worker resumes pending delivery
+without waiting for another event.
+
 Each connection queues up to 256 outbound WebSocket frames and 8 MiB of
 encoded frame data, including automatic pong replies. If either limit would
 be exceeded, the client discards the queued frames, closes the connection,
@@ -107,14 +111,17 @@ missing across disconnects or when the client's callback queue fills. The
 recorder does not backfill missing trades. A reported subscription error or
 output failure stops the recorder with a nonzero exit status.
 
-Read a finite sample of up to 1,000 executions into one-minute candles:
+Read up to 1,000 newline-terminated execution records into one-minute candles.
+The example skips an unterminated final line and raises a parse error on malformed
+JSON in any newline-terminated line it reads.
 
 ```ruby
 require 'bitflyer'
 require 'json'
 
 File.open('btc-jpy.ndjson') do |file|
-  executions = file.each_line.lazy.take(1_000).map { |line| JSON.parse(line) }
+  complete_lines = file.each_line("\n").lazy.take_while { |line| line.end_with?("\n") }
+  executions = complete_lines.take(1_000).map { |line| JSON.parse(line) }
   p Bitflyer::MarketData.ohlcv(executions, interval: 60)
 end
 ```

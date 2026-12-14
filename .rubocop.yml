@@ -12,6 +12,9 @@ AllCops:
     - 'exe/bitflyer-export'
     - 'exe/bitflyer-record-executions'
     - 'script/**/*.rb'
+    - 'spec/entry_points_spec.rb'
+    - 'spec/gem_package_spec.rb'
+    - 'spec/installation_docs_spec.rb'
     - 'spec/*_workflow_spec.rb'
   TargetRubyVersion: 3.3
 Style/Documentation:
