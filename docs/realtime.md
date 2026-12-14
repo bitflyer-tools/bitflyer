@@ -107,14 +107,17 @@ missing across disconnects or when the client's callback queue fills. The
 recorder does not backfill missing trades. A reported subscription error or
 output failure stops the recorder with a nonzero exit status.
 
-Read a finite sample of up to 1,000 executions into one-minute candles:
+Read up to 1,000 newline-terminated execution records into one-minute candles.
+The example skips an unterminated final line and raises a parse error on malformed
+JSON in any newline-terminated line it reads.
 
 ```ruby
 require 'bitflyer'
 require 'json'
 
 File.open('btc-jpy.ndjson') do |file|
-  executions = file.each_line.lazy.take(1_000).map { |line| JSON.parse(line) }
+  complete_lines = file.each_line("\n").lazy.take_while { |line| line.end_with?("\n") }
+  executions = complete_lines.take(1_000).map { |line| JSON.parse(line) }
   p Bitflyer::MarketData.ohlcv(executions, interval: 60)
 end
 ```
