@@ -14,7 +14,7 @@ describe 'Bitflyer entry points' do
   end
 
   it 'loads both HTTP clients without the realtime transport' do
-    check_import('bitflyer/http', <<~'RUBY')
+    check_import('bitflyer/http', <<~RUBY)
       Bitflyer::HTTP::Public::Client.new
       Bitflyer::HTTP::Private::Client.new('key', 'secret')
       abort 'Loaded the realtime client' if defined?(Bitflyer::Realtime)
@@ -23,7 +23,7 @@ describe 'Bitflyer entry points' do
   end
 
   it 'keeps the shared HTTP response parser unchanged when loading the HTTP client' do
-    check_import('net/http', <<~'RUBY')
+    check_import('net/http', <<~RUBY)
       original = Net::HTTPResponse.method(:read_new)
       require 'bitflyer/http'
       abort 'Changed Net::HTTPResponse.read_new' unless Net::HTTPResponse.method(:read_new) == original
@@ -31,7 +31,7 @@ describe 'Bitflyer entry points' do
   end
 
   it 'loads the realtime client without the HTTP client' do
-    check_import('bitflyer/realtime', <<~'RUBY')
+    check_import('bitflyer/realtime', <<~RUBY)
       abort 'Missing the realtime client' unless defined?(Bitflyer::Realtime::Client)
       abort 'Loaded the HTTP client' if defined?(Bitflyer::HTTP)
     RUBY

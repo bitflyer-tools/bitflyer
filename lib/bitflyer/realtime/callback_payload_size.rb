@@ -4,74 +4,91 @@ require 'json'
 
 module Bitflyer
   module Realtime
-    module CallbackPayloadSize
-      extend self
-
+    class CallbackPayloadSize
       ESCAPED_CHARACTERS = /["\\\x00-\x1f]/
       private_constant :ESCAPED_CHARACTERS
 
-      def measure(payload, budget)
-        catch(:callback_payload_too_large) { budget - remaining_after(payload, budget) }
+      def self.measure(payload, budget, &)
+        new(budget, &).measure(payload)
+      end
+
+      def initialize(budget, &refresh_budget)
+        @budget = budget
+        @refresh_budget = refresh_budget
+        @bytes = 0
+      end
+
+      def measure(payload)
+        catch(:callback_payload_too_large) do
+          measure_value(payload)
+          @bytes
+        end
       end
 
       private
 
       # Socket.IO payloads come from JSON.parse, so object keys and strings are already UTF-8.
-      def remaining_after(value, budget)
-        throw :callback_payload_too_large if budget.zero?
+      def measure_value(value)
+        ensure_capacity(@bytes + 1) if @bytes == @budget
 
         case value
-        when String then remaining_after_string(value, budget)
-        when Array then remaining_after_array(value, budget)
-        when Hash then remaining_after_object(value, budget)
-        when Integer then remaining_after_integer(value, budget)
-        else consume(budget, JSON.generate(value, allow_nan: true).bytesize)
+        when String then measure_string(value)
+        when Array then measure_array(value)
+        when Hash then measure_object(value)
+        when Integer then measure_integer(value)
+        else consume(JSON.generate(value, allow_nan: true).bytesize)
         end
       end
 
-      def remaining_after_integer(integer, budget)
-        return consume(budget, integer.to_s.bytesize) if integer.bit_length <= 63
+      def measure_integer(integer)
+        return consume(integer.to_s.bytesize) if integer.bit_length <= 63
 
         magnitude = integer.abs
         # A lower bound on log10(2) lets oversized integers fail before constructing a power of ten.
         digits = ((magnitude.bit_length - 1) * 301_029_995 / 1_000_000_000) + 1
-        remaining = consume(budget, digits + (integer.negative? ? 1 : 0))
+        consume(digits + (integer.negative? ? 1 : 0))
         boundary = 10.pow(digits).to_i
         while magnitude >= boundary
-          remaining = consume(remaining, 1)
+          consume(1)
           boundary *= 10
         end
-        remaining
       end
 
-      def remaining_after_array(array, budget)
-        budget = consume(budget, 2 + [array.length - 1, 0].max)
-        array.reduce(budget) { |remaining, value| remaining_after(value, remaining) }
+      def measure_array(array)
+        consume(2 + [array.length - 1, 0].max)
+        array.each { |value| measure_value(value) }
       end
 
-      def remaining_after_object(object, budget)
-        budget = consume(budget, 2 + object.length + [object.length - 1, 0].max)
+      def measure_object(object)
+        consume(2 + object.length + [object.length - 1, 0].max)
         object.each_pair do |key, value|
-          budget = remaining_after_string(key, budget)
-          budget = remaining_after(value, budget)
+          measure_string(key)
+          measure_value(value)
         end
-        budget
       end
 
-      def remaining_after_string(string, budget)
-        budget = consume(budget, string.bytesize + 2)
-        return budget unless ESCAPED_CHARACTERS.match?(string)
+      def measure_string(string)
+        consume(string.bytesize + 2)
+        return unless ESCAPED_CHARACTERS.match?(string)
 
         string.scan(ESCAPED_CHARACTERS) do |character|
-          budget = consume(budget, "\b\t\n\f\r\"\\".include?(character.to_s) ? 1 : 5)
+          consume("\b\t\n\f\r\"\\".include?(character.to_s) ? 1 : 5)
         end
-        budget
       end
 
-      def consume(budget, bytes)
-        throw :callback_payload_too_large if bytes > budget
+      def consume(bytes)
+        total = @bytes + bytes
+        ensure_capacity(total) if total > @budget
+        @bytes = total
+      end
 
-        budget - bytes
+      def ensure_capacity(total)
+        while total > @budget
+          available = @refresh_budget&.call
+          throw :callback_payload_too_large unless available && available > @budget
+
+          @budget = available
+        end
       end
     end
     private_constant :CallbackPayloadSize
