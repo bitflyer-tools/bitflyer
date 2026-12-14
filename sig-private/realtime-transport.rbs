@@ -79,6 +79,7 @@ module Bitflyer
 
       private
 
+      def start_worker: (notification) -> void
       def drain: (notification?) -> void
       def deliver: (observer, untyped) -> void
     end
@@ -98,6 +99,7 @@ module Bitflyer
 
       private
 
+      def start_worker: () -> void
       def drain: () -> void
       def next_notification: () -> notification?
       def deliver: (observer, untyped) -> void

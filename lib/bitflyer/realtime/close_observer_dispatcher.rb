@@ -9,17 +9,21 @@ module Bitflyer
 
       def dispatch(observer, reason)
         @lock.synchronize do
-          if @worker&.alive?
+          if @worker
             # Keep only the most recent pending close while an observer is running.
             @pending = [observer, reason]
           else
-            @pending = nil
-            @worker = Thread.new { drain([observer, reason]) }
+            start_worker([observer, reason])
           end
         end
       end
 
       private
+
+      def start_worker(notification)
+        @worker = Thread.new { drain(notification) }
+        @pending = nil
+      end
 
       def drain(notification)
         # @type var notification: notification?
@@ -30,6 +34,14 @@ module Bitflyer
             @pending = nil
             @worker = nil unless pending
             pending
+          end
+        end
+      ensure
+        @lock.synchronize do
+          if @worker.equal?(Thread.current)
+            @worker = nil
+            pending = @pending
+            start_worker(pending) if pending
           end
         end
       end
