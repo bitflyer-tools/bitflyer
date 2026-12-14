@@ -158,6 +158,18 @@ describe Bitflyer::HTTP::Public::Client do
         expect { client.each_execution.to_a }.to raise_error(TypeError, /Array, got #{body.class}/)
       end
     end
+
+    [[{ 'id' => nil }], [{ 'id' => 42 }, { 'id' => nil }]].each do |page|
+      it "rejects a null ID before yielding any of the page's #{page.size} rows" do
+        expect(connection).to receive(:get).with('/v1/executions', latest_page_params)
+                                           .and_return(Bitflyer::HTTP::Response.new(page))
+
+        yielded = []
+        expect { client.each_execution { |entry| yielded << entry } }
+          .to raise_error(Bitflyer::HTTP::NullHistoryIdError, /history page contains a null ID/)
+        expect(yielded).to be_empty
+      end
+    end
   end
 
   describe '#chats' do

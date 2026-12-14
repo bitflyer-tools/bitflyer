@@ -29,7 +29,7 @@ def run_export(args)
 rescue OptionParser::ParseError => e
   warn "bitflyer-export: #{e.message}. Run bitflyer-export --help for usage."
   2
-rescue Bitflyer::HTTP::ResponseError => e
+rescue Bitflyer::HTTP::ResponseError, Bitflyer::HTTP::NullHistoryIdError => e
   warn "bitflyer-export: #{e.message}"
   1
 rescue StandardError => e

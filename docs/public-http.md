@@ -27,8 +27,9 @@ API credentials. For a runnable example, see [Getting started](getting-started.m
 Optional query parameters set to `nil` are omitted from the request. For
 execution history, `before` and `after` are exclusive execution ID bounds.
 `each_execution` uses the lowest ID from each page as the next `before`
-cursor. Set `max_pages: 0` to skip all requests. For funding rate history,
-pass `from` and `to` as UTC timestamp strings.
+cursor. A page containing a null ID raises `Bitflyer::HTTP::NullHistoryIdError`
+before yielding any rows from that page. Set `max_pages: 0` to skip all requests.
+For funding rate history, pass `from` and `to` as UTC timestamp strings.
 
 Call `client.close` to release the client's HTTPS connection. A later
 request on the same client opens a new connection. See
