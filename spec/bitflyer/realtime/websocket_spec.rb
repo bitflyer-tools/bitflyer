@@ -608,6 +608,28 @@ describe Bitflyer::Realtime::WebSocketClient do
     end
   end
 
+  it 'reconnects and shuts down while debug stdout is blocked by a full pipe' do
+    @attempts = [nil, nil]
+    @reconnected = Queue.new
+    allow(socket).to receive(:reconnectable?).and_return(true)
+    original_stdout = $stdout
+
+    IO.pipe do |_reader, writer|
+      writer.sync = true
+      nil while writer.write_nonblock('x' * 4096, exception: false) != :wait_writable
+      nil while writer.write_nonblock('x', exception: false) != :wait_writable
+      $stdout = writer
+
+      @client = described_class.new(host: 'wss://example.test', key: nil, secret: nil, debug: true)
+      expect(@reconnected.pop(timeout: 5)).to be(true)
+      expect(@reconnected.pop(timeout: 5)).to be(true)
+      Timeout.timeout(5) { @client.shutdown }
+      expect(writer.write_nonblock('x', exception: false)).to eq(:wait_writable)
+    end
+  ensure
+    $stdout = original_stdout
+  end
+
   [false, true].each do |debug|
     it "reaches readiness after startup fails with a broken stdout pipe and debug=#{debug}" do
       @attempts = [Errno::ENETDOWN.new, Errno::ECONNREFUSED.new, nil]
@@ -3000,17 +3022,26 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
       event = [{ "#{channel_name.delete_suffix('_events')}_id" => 'dummy-private-order', 'size' => 0.1 }]
       payload = double('frame', data: "42#{[channel_name, event].to_json}")
       received = Queue.new
-      expected_log = [
-        'Received packet 42',
-        "Received event on #{channel_name}"
-      ].map(&:inspect).join("\n") + "\n"
+      expected_log = ['Received packet 42', "Received event on #{channel_name}"].map(&:inspect)
+      original_stdout = $stdout
 
-      expect do
+      IO.pipe do |reader, writer|
+        writer.sync = true
+        $stdout = writer
         client.subscribe(channel_name: channel_name.to_sym) { |message| received << message }
         %w[0{} 430[null] 431[null]].each { |data| client.handle_message(payload: double(data: data)) }
-      end.to output(/Authenticated/).to_stdout
-      expect { client.handle_message(payload: payload) }.to output(expected_log).to_stdout
-      expect(received.pop(timeout: 5)).to eq(event)
+        client.handle_message(payload: payload)
+        client.debug_log('End of diagnostic capture')
+
+        logs = Timeout.timeout(5) do
+          reader.each_line(chomp: true).take_while { |line| line != 'End of diagnostic capture'.inspect }
+        end
+        expect(logs).to include('Authenticated'.inspect)
+        expect(logs.last(2)).to eq(expected_log)
+        expect(received.pop(timeout: 5)).to eq(event)
+      end
+    ensure
+      $stdout = original_stdout
     end
   end
 end

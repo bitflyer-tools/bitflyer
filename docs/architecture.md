@@ -39,6 +39,8 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
   manages connection attempts, shutdown, and retry backoff. Its
   [transport](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/transport.rb) manages the TLS socket
   and uses `websocket-driver` for the WebSocket handshake and frames.
+- With `debug: true`, a separate worker writes diagnostic messages to stdout.
+  The client drops new messages when the queue is full and discards pending messages on shutdown.
 - [Heartbeat](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/heartbeat.rb) tracks ping writes and
   pong deadlines. A pong received at or after its deadline leaves the timeout pending so the monitor can close the transport.
 - [Subscription registry](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_registry.rb)
