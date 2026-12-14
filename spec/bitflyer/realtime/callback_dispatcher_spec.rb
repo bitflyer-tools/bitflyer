@@ -228,6 +228,20 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, [:first, 'x'], :ready])
   end
 
+  it 'measures each value once as the available byte budget grows' do
+    payload = [1.5, 2.5, 3.5]
+    expected = JSON.generate(payload, allow_nan: true).bytesize
+    budgets = [5, 6, 7, 10, expected].each
+    allow(JSON).to receive(:generate).and_call_original
+
+    size = dispatcher.send(:measure_callback_payload, payload) { budgets.next }
+
+    expect(size).to eq(expected)
+    payload.each do |value|
+      expect(JSON).to have_received(:generate).with(value, allow_nan: true).once
+    end
+  end
+
   it 'admits exactly the compact JSON byte budget in delivery order' do
     first = { "é\"\x01" => ["/\\\b\t\n\f\r", '日本語🙂', 1, 1.5, true, false, nil, [], {}] }
     second = { '' => ["\x00\u001f\u2028\u2029", 10**100 - 1, -(10**100)] }

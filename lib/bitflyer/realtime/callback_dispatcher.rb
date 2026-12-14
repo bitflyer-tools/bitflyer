@@ -131,16 +131,7 @@ module Bitflyer
       private
 
       def measure_callback_payload(message, &available_budget)
-        budget = available_budget.call
-        loop do
-          bytes = CallbackPayloadSize.measure(message, budget)
-          return bytes if bytes
-
-          available = @lock.synchronize(&available_budget)
-          return if available <= budget
-
-          budget = available
-        end
+        CallbackPayloadSize.measure(message, available_budget.call) { @lock.synchronize(&available_budget) }
       end
 
       def push_callback(kind, event)
