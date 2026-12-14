@@ -12,9 +12,9 @@ module Bitflyer
 
       def dispatch(transport, observer, payload)
         @lock.synchronize do
+          start_worker unless @worker
           return if @pending.size >= MAX_PENDING
 
-          @worker = Thread.new { drain } unless @worker&.alive?
           @pending << [transport, observer, payload]
         end
       rescue ThreadError
@@ -27,10 +27,21 @@ module Bitflyer
 
       private
 
+      def start_worker
+        @worker = Thread.new { drain }
+      end
+
       def drain
         while (notification = next_notification)
           _, observer, payload = notification
           deliver(observer, payload)
+        end
+      ensure
+        @lock.synchronize do
+          if @worker.equal?(Thread.current)
+            @worker = nil
+            start_worker unless @pending.empty?
+          end
         end
       end
 

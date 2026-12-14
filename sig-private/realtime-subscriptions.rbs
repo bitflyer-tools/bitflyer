@@ -238,6 +238,7 @@ module Bitflyer
       def deliver_callback: (Symbol?, Object?, untyped, Transport?) -> void
       def active_callback_transport?: (Transport?) -> boolish
       def clear_callback_queue: () -> void
+      def start_disconnect_worker: ([untyped, disconnected_callback]) -> void
       def deliver_disconnects: ([untyped, disconnected_callback]? notification) -> void
       def next_disconnect_notification: () -> [untyped, disconnected_callback]?
       def notify_disconnected: (untyped, disconnected_callback) -> void

@@ -116,6 +116,36 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     finish_disconnect.close
   end
 
+  it 'delivers the latest pending disconnect after the callback exits without another disconnect' do
+    release_disconnect = Queue.new
+    exiting_callback = lambda do |_error|
+      started << Thread.current
+      release_disconnect.pop
+      Thread.exit
+    end
+    lock.synchronize { dispatcher.dispatch_disconnected(:first, exiting_callback) }
+    worker = started.pop(timeout: 5)
+    expect(worker).to be_a(Thread)
+
+    callback = ->(error) { received << [Thread.current, error] }
+    lock.synchronize do
+      dispatcher.dispatch_disconnected(:superseded, callback)
+      dispatcher.dispatch_disconnected(:latest, callback)
+    end
+    expect(received).to be_empty
+
+    release_disconnect.close
+    expect(worker.join(5)).to equal(worker)
+    successor, error = received.pop(timeout: 5)
+    expect(error).to eq(:latest)
+    expect(successor).to be_a(Thread)
+    expect(successor).not_to equal(worker)
+    expect(successor.join(5)).to equal(successor)
+    expect(received).to be_empty
+  ensure
+    release_disconnect.close
+  end
+
   it 'accounts for market data and failures independently and shares their delivery order with ready' do
     stub_const("#{described_class}::CALLBACK_QUEUE_LIMIT", 1)
     stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 1)

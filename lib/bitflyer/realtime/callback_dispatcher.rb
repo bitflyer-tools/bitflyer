@@ -120,11 +120,10 @@ module Bitflyer
       def dispatch_disconnected(error, callback = @disconnected)
         return unless callback
 
-        if @disconnect_worker&.alive?
+        if @disconnect_worker
           @pending_disconnect = [error, callback]
         else
-          @pending_disconnect = nil
-          @disconnect_worker = Thread.new { deliver_disconnects([error, callback]) }
+          start_disconnect_worker([error, callback])
         end
       end
 
@@ -220,11 +219,24 @@ module Bitflyer
         @pending_failure_bytes = 0
       end
 
+      def start_disconnect_worker(notification)
+        @disconnect_worker = Thread.new { deliver_disconnects(notification) }
+        @pending_disconnect = nil
+      end
+
       def deliver_disconnects(notification)
         # @type var notification: [untyped, disconnected_callback]?
         while notification
           notify_disconnected(*notification)
           notification = next_disconnect_notification
+        end
+      ensure
+        @lock.synchronize do
+          if @disconnect_worker.equal?(Thread.current)
+            @disconnect_worker = nil
+            pending = @pending_disconnect
+            start_disconnect_worker(pending) if pending
+          end
         end
       end
 
