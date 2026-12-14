@@ -71,6 +71,9 @@ describe 'exe/bitflyer-export' do
         def client.executions(before:, **)
           before == 42 ? JSON.parse(ENV.fetch('EXPORT_TEST_NEXT_PAGE')) : [{ 'id' => 42 }]
         end
+        def client.balance_history(before:, **)
+          before == 42 ? JSON.parse(ENV.fetch('EXPORT_TEST_NEXT_PAGE')) : [{ 'id' => 42 }]
+        end
         client
       end
 
@@ -149,6 +152,20 @@ describe 'exe/bitflyer-export' do
       expect(status.exitstatus).to eq(exit_code), stderr
       expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
       expect(stderr).to eq(diagnostic)
+    end
+  end
+
+  [
+    %w[executions --product-code BTC_JPY],
+    %w[balance-history --currency-code JPY]
+  ].each do |dataset, *options|
+    it "reports a null ID in #{dataset} and keeps only rows from completed pages" do
+      env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => '[{"id":41},{"id":null}]')
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, dataset, *options)
+
+      expect(status.exitstatus).to eq(1)
+      expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
+      expect(stderr).to eq("bitflyer-export: bitFlyer history page contains a null ID\n")
     end
   end
 

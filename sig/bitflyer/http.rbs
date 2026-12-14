@@ -11,6 +11,9 @@ module Bitflyer
       def self.new: (untyped body) -> instance
     end
 
+    class NullHistoryIdError < TypeError
+    end
+
     class ResponseError < StandardError
       attr_reader status: Integer
       attr_reader body: String?

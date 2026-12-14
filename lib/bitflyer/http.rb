@@ -20,6 +20,8 @@ module Bitflyer
 
     Response = Struct.new(:body)
 
+    class NullHistoryIdError < TypeError; end
+
     module IdPagination
       DEFAULT_MAX_PAGES = 10
 
@@ -44,13 +46,21 @@ module Bitflyer
         raise TypeError, "Expected a bitFlyer history page to be an Array, got #{page.class}" unless page.is_a?(Array)
         return nil if page.empty?
 
-        next_cursor = page.map { |entry| entry.fetch('id') }.min
+        next_cursor = page.map { |entry| fetch_id(entry) }.min
         return nil if cursor && next_cursor >= cursor
 
         page.each { |entry| yielder << entry }
         next_cursor
       end
       private_class_method :advance_page
+
+      def self.fetch_id(entry)
+        id = entry.fetch('id')
+        raise NullHistoryIdError, 'bitFlyer history page contains a null ID' if id.nil?
+
+        id
+      end
+      private_class_method :fetch_id
 
       def self.validate_page_budget(max_pages)
         return if max_pages.is_a?(Integer) && max_pages >= 0
