@@ -71,7 +71,21 @@ describe 'exe/bitflyer-export' do
         def client.executions(before:, **)
           before == 42 ? JSON.parse(ENV.fetch('EXPORT_TEST_NEXT_PAGE')) : [{ 'id' => 42 }]
         end
+
+        def client.balance_history(before:, **)
+          ids = { 100 => [90, 95], 90 => [80] }.fetch(before, [])
+          ids.map { |id| { 'id' => id } }
+        end
+
         client
+      end
+
+      if ENV['EXPORT_TEST_WRITE_FAILURE']
+        def $stdout.<<(line)
+          raise Errno::ENOSPC if line.start_with?('95,')
+
+          super
+        end
       end
 
       load ARGV.shift
@@ -138,6 +152,25 @@ describe 'exe/bitflyer-export' do
     expect(status.exitstatus).to eq(1)
     expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['99'])
     expect(stderr).to eq("bitflyer-export: bitFlyer API returned HTTP 503\n")
+  end
+
+  it 'recovers an out-of-order page by replaying from the confirmed cursor' do
+    command = [RbConfig.ruby, '-e', history_page_stub, '--', exe,
+               'balance-history', '--currency-code', 'JPY', '--count', '2', '--max-pages', '1']
+    failing_env = credentials.merge('EXPORT_TEST_WRITE_FAILURE' => '1')
+    partial_csv, stderr, status = Open3.capture3(failing_env, *command, '--before', '100')
+
+    expect(status.exitstatus).to eq(1)
+    expect(stderr).to include('Errno::ENOSPC')
+    imported = CSV.parse(partial_csv, headers: true).map { |row| row['id'] }
+    expect(imported).to eq(['90'])
+
+    replayed_csv, stderr, status = Open3.capture3(credentials, *command, '--before', '100')
+
+    expect(status).to be_success, stderr
+    replayed = CSV.parse(replayed_csv, headers: true).map { |row| row['id'] }
+    expect(replayed).to eq(%w[90 95])
+    expect(imported + (replayed - imported)).to eq(%w[90 95])
   end
 
   { '[]' => [0, ''], '{}' => [1, "bitflyer-export: Export failed (TypeError)\n"],
