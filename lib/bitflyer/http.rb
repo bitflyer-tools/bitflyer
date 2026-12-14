@@ -205,20 +205,40 @@ module Bitflyer
       end
 
       def each_response_chunk(response, &)
-        encoding = response['content-encoding']&.downcase
-        if Net::HTTP::HAVE_ZLIB && response.decode_content && !response['content-range'] &&
-           %w[gzip x-gzip].include?(encoding)
-          return read_gzip_chunks(response, &)
-        end
+        decode = Net::HTTP::HAVE_ZLIB && response.decode_content && !response['content-range']
+        return response.read_body(&) unless decode
 
-        response.read_body(&)
+        encoding = response['content-encoding']&.downcase
+        case encoding
+        when 'gzip', 'x-gzip', 'deflate' then read_compressed_chunks(response, encoding, &)
+        else response.read_body(&)
+        end
       end
 
-      def read_gzip_chunks(response, &block)
+      def inflate_deflate_chunk(inflater, chunk)
+        raise Zlib::DataError, 'Trailing bytes after deflate stream' if inflater.finished?
+
+        end_offset = inflater.total_in + chunk.bytesize
+        inflater.inflate(chunk) do |output|
+          yield output
+          nil
+        end
+        return unless inflater.finished? && inflater.total_in < end_offset
+
+        raise Zlib::DataError, 'Trailing bytes after deflate stream'
+      end
+
+      def read_compressed_chunks(response, encoding, &block)
         inflater = Zlib::Inflate.new(32 + Zlib::MAX_WBITS)
         begin
           response.decode_content = false
-          result = response.read_body { |chunk| inflate_members(inflater, chunk, &block) }
+          result = response.read_body do |chunk|
+            if encoding == 'deflate'
+              inflate_deflate_chunk(inflater, chunk, &block)
+            else
+              inflate_members(inflater, chunk, &block)
+            end
+          end
           inflater.finish if inflater.total_in.positive? && !inflater.finished?
           result
         ensure
