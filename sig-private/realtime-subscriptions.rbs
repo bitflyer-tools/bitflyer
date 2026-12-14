@@ -197,6 +197,7 @@ module Bitflyer
       @pending_callback_counts: Hash[callback_kind, Integer]
       @pending_callback_bytes: Integer
       @pending_failure_bytes: Integer
+      @callback_overflow: bool
       @callback_transport: Transport?
       @callback_wakeup: Thread::ConditionVariable
       @callback_worker: Thread?
@@ -210,6 +211,7 @@ module Bitflyer
       def initialize: (Mutex) { (Symbol, Object?, Transport?) -> message_callback? } -> void
       def reset: (?Transport?) -> void
       def stop: () -> void
+      def take_callback_overflow: () -> bool
       def enqueue_callback: (Symbol, Object, untyped, Transport?) -> void
       def enqueue_ready: (Transport?) { () -> void } -> void
       def enqueue_failure: (Transport?, untyped) { () -> void } -> void
@@ -220,6 +222,9 @@ module Bitflyer
 
       private
 
+      def market_data_size: (untyped) -> Integer?
+      def market_data_fits?: (Integer) -> bool
+      def market_data_queue_full?: () -> bool
       def measure_callback_payload: (untyped) { () -> Integer } -> Integer?
       def push_callback: (callback_kind, callback_event) -> void
       def start_callback_worker: () -> void

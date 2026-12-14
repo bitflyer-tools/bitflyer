@@ -459,7 +459,10 @@ describe Bitflyer::Realtime::WebSocketClient do
     expect(events.pop(timeout: 5)).to eq(0)
     receive_message('42["lightning_executions_BTC_JPY",1]')
     receive_message('42["lightning_ticker_BTC_JPY",2]')
+    expect(@client.take_callback_overflow).to be(false)
     Timeout.timeout(5) { 10.times { receive_message('42["lightning_ticker_BTC_JPY",99]') } }
+    expect(@client.take_callback_overflow).to be(true)
+    expect(@client.take_callback_overflow).to be(false)
     release << true
     expect([events.pop(timeout: 5), events.pop(timeout: 5)]).to eq([1, 2])
 
@@ -2763,6 +2766,8 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
     # Three multibyte characters and their JSON quotes fill the budget.
     receive_frame('42["lightning_ticker_BTC_JPY","ééé","x"]')
+    expect(client.take_callback_overflow).to be(true)
+    expect(client.take_callback_overflow).to be(false)
     wait_for_subscription_writes(client)
     receive_frame('433["rejected"]')
     allow(Time).to receive(:now).and_return(Time.at(123))
@@ -2775,6 +2780,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_callback_bytes)).to eq(8)
     client.unsubscribe(channel_name: :lightning_ticker_ETH_JPY)
     receive_frame('42["lightning_ticker_BTC_JPY","oversize","third"]')
+    expect(client.take_callback_overflow).to be(true)
     resume << true
     expect(started.pop(timeout: 5)).to eq('third')
     expect(failures.pop(timeout: 5)).to eq([:lightning_executions_BTC_JPY, 'rejected'])

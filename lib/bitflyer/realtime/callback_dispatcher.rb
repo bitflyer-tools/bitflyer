@@ -37,6 +37,7 @@ module Bitflyer
         @pending_callbacks_by_channel = {}
         @pending_callback_counts = Hash.new(0)
         @callback_wakeup = ConditionVariable.new
+        @callback_overflow = false
         clear_callback_queue
       end
 
@@ -52,16 +53,20 @@ module Bitflyer
         @callback_wakeup.signal
       end
 
+      def take_callback_overflow
+        @lock.synchronize do
+          overflow = @callback_overflow
+          @callback_overflow = false
+          overflow
+        end
+      end
+
       def enqueue_callback(channel, token, message, socket)
-        return if @pending_callback_counts[:market_data] >= CALLBACK_QUEUE_LIMIT
-
-        bytes = measure_callback_payload(message) { CALLBACK_PAYLOAD_LIMIT - @pending_callback_bytes } || return
-
+        bytes = market_data_size(message)
         @lock.synchronize do
           return unless active_callback_transport?(socket)
-          return if @pending_callback_counts[:market_data] >= CALLBACK_QUEUE_LIMIT
-          return if @pending_callback_bytes + bytes > CALLBACK_PAYLOAD_LIMIT
           return unless @resolve_callback.call(channel, token, socket)
+          return @callback_overflow = true unless bytes && market_data_fits?(bytes)
 
           push_callback(:market_data, [bytes, channel, token, message, socket])
         end
@@ -129,6 +134,18 @@ module Bitflyer
       end
 
       private
+
+      def market_data_size(message)
+        return if market_data_queue_full?
+
+        measure_callback_payload(message) { CALLBACK_PAYLOAD_LIMIT - @pending_callback_bytes }
+      end
+
+      def market_data_fits?(bytes)
+        !market_data_queue_full? && @pending_callback_bytes + bytes <= CALLBACK_PAYLOAD_LIMIT
+      end
+
+      def market_data_queue_full? = @pending_callback_counts[:market_data] >= CALLBACK_QUEUE_LIMIT
 
       def measure_callback_payload(message, &available_budget)
         budget = available_budget.call
