@@ -471,6 +471,18 @@ RSpec.describe Bitflyer::Realtime::Transport do
         expect(transport).to be_closed
         expect(socket).to have_received(:close).once
       end
+
+      it 'reports when authentication cannot be queued and reconnects' do
+        stub_const('Bitflyer::Realtime::Transport::MAX_OUTBOUND_BYTES', 64)
+
+        enqueue_frame(0x81, '0{}')
+
+        expect(disconnects.pop(timeout: 5)).to be_an(IOError)
+          .and have_attributes(message: 'WebSocket outbound queue limit exceeded')
+        expect(transport).to be_closed
+        expect(socket).to have_received(:write).once # WebSocket upgrade only.
+        expect(reconnects.pop(timeout: 5)).to eq('wss://example.test/socket.io/?transport=websocket')
+      end
     end
 
     context 'with a raising open observer' do
