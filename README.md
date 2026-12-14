@@ -89,6 +89,20 @@ private_client = Bitflyer.http_private_client(key, secret)
 
 See [Troubleshooting](docs/troubleshooting.md) for authentication and connection errors.
 
+### HTTP proxy
+
+The public and authenticated HTTP clients use Ruby's `Net::HTTP` proxy settings.
+On `master`, set `http_proxy` to an `http://` URL to tunnel HTTPS API requests
+through an HTTP proxy. For example:
+
+```sh
+export http_proxy=http://proxy.example.com:8080
+```
+
+Include `api.bitflyer.jp` in the comma-separated `no_proxy` list to connect to
+the HTTP API directly. The realtime client opens its own connection and does
+not use these proxy settings.
+
 ## Run examples from source
 
 The examples marked **Requires master** use APIs added after v2.1.0.
