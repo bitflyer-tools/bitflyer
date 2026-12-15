@@ -283,6 +283,8 @@ See the [margin change history API documentation](https://lightning.bitflyer.com
 On either HTTP client, `each_execution` fetches pages on demand and yields executions
 in API response order. It uses the page's lowest ID as the next exclusive `before`
 cursor, which can differ from the last ID yielded. Use `after` to set an exclusive lower bound.
+Before each request, the iterator stops if no integer ID fits strictly between
+`after` and the current `before` cursor.
 
 For a resumable export, fetch one page at a time with `max_pages: 1`. Save the page's
 lowest ID only after processing every execution successfully. Pass that saved ID as
@@ -361,7 +363,9 @@ save_completed_page_cursor(currency_code, page_minimum_id) if page_minimum_id
 
 Omit the block to get an enumerator. `max_pages` defaults to 10 and accepts 0 to skip fetching.
 Iteration stops when the budget is reached, a page is empty, the cursor stops moving backward,
-or the caller stops consuming entries. Request errors propagate to the caller.
+or the caller stops consuming entries. As with execution history, the iterator skips any
+request when no integer ID fits strictly between `after` and `before`. Request errors
+propagate to the caller.
 
 #### Export account history as CSV
 
