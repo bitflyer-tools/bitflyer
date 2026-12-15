@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'date'
 require 'time'
 
 module Bitflyer
@@ -36,6 +37,11 @@ module Bitflyer
       end
 
       timestamp = value.strip
+      date = /\A(-?\d+)-(\d{2})-(\d{2})T/i.match(timestamp)
+      unless date && Date.valid_date?(date[1].to_i, date[2].to_i, date[3].to_i, Date::GREGORIAN)
+        raise ArgumentError, 'execution timestamp must contain a valid calendar date'
+      end
+
       Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
     end
     private_class_method :execution_time
