@@ -71,6 +71,7 @@ describe 'exe/bitflyer-record-executions' do
               warn JSON.generate(STDOUT.chunk_sizes) if ENV['COUNT_STDOUT_WRITES']
               disconnected.call(EOFError.new('connection lost'))
               callback.call
+              STDIN.gets # Keep the simulated connection alive until shutdown.
             end
           end
         end
@@ -155,7 +156,7 @@ describe 'exe/bitflyer-record-executions' do
     { 'startup' => 'Connecting', 'reconnect' => 'Disconnected' }.each do |phase, diagnostic|
       it "shuts down on SIG#{signal} with a full stderr pipe at #{phase}" do
         run_recorder(env: { 'BLOCK_STDERR_AT' => diagnostic }) do |input, output, _error, process|
-          input.puts
+          input.puts if phase == 'reconnect'
           expect(output.each_line.find { |line| line == "Stderr pipe full\n" }).to eq("Stderr pipe full\n")
 
           Process.kill(signal, process.pid)
