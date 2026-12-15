@@ -103,6 +103,25 @@ describe Bitflyer::HTTP::Public::Client do
       expect(client.each_execution(before: 103, after: 100).to_a).to eq([{ 'id' => 101 }, { 'id' => 102 }])
     end
 
+    it 'replays an interrupted page and resumes from its minimum ID without skipping executions' do
+      options = { count: 3, max_pages: 1 }
+      params = latest_page_params.merge(count: 3)
+      expect(connection).to receive(:get).with('/v1/executions', params.merge(before: 100))
+                                         .twice.ordered.and_return(execution_page(95, 90, 92))
+      expect(connection).to receive(:get).with('/v1/executions', params.merge(before: 90))
+                                         .ordered.and_return(execution_page(80))
+
+      processed_ids = client.each_execution(**options, before: 100).take(2).map { |entry| entry.fetch('id') }
+      expect(processed_ids).to eq([95, 90])
+
+      replayed_ids = client.each_execution(**options, before: 100).map { |entry| entry.fetch('id') }
+      processed_ids |= replayed_ids
+      expect(processed_ids).to eq([95, 90, 92])
+
+      older_entries = client.each_execution(**options, before: replayed_ids.min).to_a
+      expect(older_entries).to eq([{ 'id' => 80 }])
+    end
+
     it 'starts at the latest page and stops fetching when the caller has enough records' do
       expect(connection).to receive(:get).with('/v1/executions', latest_page_params)
                                          .once.and_return(execution_page(95, 90))

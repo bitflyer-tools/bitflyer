@@ -8,6 +8,25 @@ title: Troubleshooting
 This guide describes `master`. For the published gem (2.1.0), see the
 [v2.1.0 README](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md).
 
+## Why does a documented method raise `NoMethodError`?
+
+The published gem and the current `master` checkout both report
+`Bitflyer::VERSION` as `2.1.0`. Methods added after the release, such as
+`board_state`, are only available from source. To check which code your
+script loaded, add these lines just after `require 'bitflyer'`:
+
+```ruby
+puts Bitflyer.method(:http_public_client).source_location.first
+puts Bitflyer.http_public_client.respond_to?(:board_state)
+```
+
+The first line prints the path to `lib/bitflyer.rb`. The second prints
+`false` for the published gem and `true` for the current checkout without
+making an HTTP request. If you see `false`, use the
+[v2.1.0 examples](https://github.com/bitflyer-tools/bitflyer/blob/v2.1.0/README.md)
+or [run the example from a source checkout](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#run-examples-from-source)
+with `bundle exec ruby` from the repository root.
+
 ## An HTTP request raises `Bitflyer::HTTP::ResponseError`
 
 Read `error.status` for the HTTP status code and `error.body` for the raw

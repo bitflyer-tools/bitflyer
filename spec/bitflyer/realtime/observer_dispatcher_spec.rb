@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'timeout'
 
 RSpec.describe Bitflyer::Realtime::ObserverDispatcher do
   subject(:dispatcher) { described_class.new }
@@ -10,7 +11,25 @@ RSpec.describe Bitflyer::Realtime::ObserverDispatcher do
   let(:release) { Queue.new }
   let(:received) { Queue.new }
 
-  after { release.close }
+  after do
+    release.close
+    dispatcher.discard(transport)
+  end
+
+  it 'reuses the idle worker between notifications and releases it on discard' do
+    observer = ->(_payload) { received << Thread.current }
+    dispatcher.dispatch(transport, observer, :first)
+    worker = received.pop(timeout: 5)
+    expect(worker).to be_a(Thread)
+    wait_until_idle(worker)
+
+    dispatcher.dispatch(transport, observer, :second)
+    expect(received.pop(timeout: 5)).to equal(worker)
+    wait_until_idle(worker)
+
+    dispatcher.discard(transport)
+    expect(worker.join(5)).to equal(worker)
+  end
 
   it 'drains a full queue in order after an observer exits without another dispatch' do
     exiting_observer = lambda do |_payload|
@@ -36,7 +55,14 @@ RSpec.describe Bitflyer::Realtime::ObserverDispatcher do
     pending.drop(1).each do |expected|
       expect(received.pop(timeout: 5)).to eq([replacement, expected])
     end
+    wait_until_idle(replacement)
+    dispatcher.discard(transport)
     expect(replacement.join(5)).to equal(replacement)
     expect(received).to be_empty
+  end
+
+  def wait_until_idle(worker)
+    Timeout.timeout(5) { Thread.pass while worker.status == 'run' }
+    expect(worker.status).to eq('sleep')
   end
 end

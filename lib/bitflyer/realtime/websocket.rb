@@ -26,7 +26,7 @@ module Bitflyer
                      :channel_names, :channel_callbacks,
                      :ready, :ready=, :subscription_failed, :subscription_failed=,
                      :subscribe_channels
-      def_delegators :@dispatcher, :disconnected, :disconnected=
+      def_delegators :@dispatcher, :disconnected, :disconnected=, :take_callback_overflow
 
       def initialize(host:, key:, secret:, debug: false)
         log = ->(message) { debug_log(message) }

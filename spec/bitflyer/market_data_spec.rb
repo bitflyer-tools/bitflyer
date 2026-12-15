@@ -39,6 +39,26 @@ describe Bitflyer::MarketData do
     ])
   end
 
+  it 'orders equal timestamps by numeric ID in either input order' do
+    executions = [
+      execution(10, '2025-01-01T00:00:00Z', 100, 1),
+      execution(2, '2025-01-01T00:00:00Z', 200, 1)
+    ]
+
+    [executions, executions.reverse].each do |records|
+      expect(described_class.ohlcv(records, interval: 60)).to eq([
+        { start: Time.utc(2025, 1, 1), open: 200, high: 200, low: 100, close: 100, volume: 2.0 }
+      ])
+    end
+  end
+
+  it 'rejects non-integer IDs even for a single execution' do
+    ['2', nil, true, false, 2.5, 2.0].each do |id|
+      record = execution(id, '2025-01-01T00:00:00Z', 100, 1)
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution ID/)
+    end
+  end
+
   it 'orders fractional executions within a second and preserves the next candle boundary' do
     executions = [
       execution(3, ' 2026-12-03T09:00:59.999999998+09 ', 100, 1),
@@ -50,6 +70,19 @@ describe Bitflyer::MarketData do
       { start: Time.utc(2026, 12, 3), open: 100, high: 101, low: 100, close: 101, volume: 2.0 },
       { start: Time.utc(2026, 12, 3, 0, 1), open: 102, high: 102, low: 102, close: 102, volume: 1.0 }
     ])
+  end
+
+  %w[2026-02-29T00:00:00Z 2026-04-31T00:00:00+09:00].each do |timestamp|
+    it "rejects the impossible execution date in #{timestamp}" do
+      record = execution(1, timestamp, 100, 1)
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError)
+    end
+  end
+
+  it 'buckets a valid leap day execution on the previous UTC date' do
+    record = execution(1, '2024-02-29T00:00:00.123456789+09:00', 100, 1)
+
+    expect(described_class.ohlcv([record], interval: 60).first.fetch(:start)).to eq(Time.utc(2024, 2, 28, 15))
   end
 
   it 'rejects overlong or overly precise JSON timestamps before converting them to Time' do

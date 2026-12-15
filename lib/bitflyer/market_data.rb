@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'date'
 require 'time'
 
 module Bitflyer
@@ -15,7 +16,7 @@ module Bitflyer
         start = time.to_i.div(interval) * interval
         price = execution_price(execution.fetch('price'))
         size = execution_size(execution.fetch('size'))
-        order = [time, execution.fetch('id')]
+        order = [time, execution_id(execution.fetch('id'))]
 
         bucket = buckets[start]
         bucket ? bucket.add(order, price, size) : buckets[start] = Bucket.new(order, price, size)
@@ -23,12 +24,24 @@ module Bitflyer
       buckets.keys.sort.map { |start| buckets.fetch(start).candle(Time.at(start).utc) }
     end
 
+    def self.execution_id(value)
+      return value if value.is_a?(Integer)
+
+      raise ArgumentError, 'execution ID must be an integer'
+    end
+    private_class_method :execution_id
+
     def self.execution_time(value)
       unless value.is_a?(String) && value.bytesize <= 64 && !value.match?(/\.\d{10}/)
         raise ArgumentError, 'execution timestamp must be a string of at most 64 bytes and 9 fractional digits'
       end
 
       timestamp = value.strip
+      date = /\A(-?\d+)-(\d{2})-(\d{2})T/i.match(timestamp)
+      unless date && Date.valid_date?(date[1].to_i, date[2].to_i, date[3].to_i, Date::GREGORIAN)
+        raise ArgumentError, 'execution timestamp must contain a valid calendar date'
+      end
+
       Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
     end
     private_class_method :execution_time

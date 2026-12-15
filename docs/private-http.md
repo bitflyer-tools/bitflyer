@@ -138,13 +138,26 @@ older records are still available.
 Check the exit status before processing a redirected file. The command exits
 with 0 on success, 2 for invalid arguments or missing credentials, and 1 for an
 export failure. A history response that is not an array also causes an export
-failure. Diagnostics go to stderr. If an export fails after earlier pages
-were written, either discard the partial CSV and retry with the original options,
-or import all complete rows from the partial CSV and save the lowest imported ID.
-For pages returned in descending ID order, this is the last imported ID. To
-continue into older history, run the same dataset and product or currency with
-`--before SAVED_ID` and keep the original `--after` bound if supplied. Each run
-writes a fresh header. Save the cursor only after importing all rows from the
-completed pages. If an import stops mid-page or an output write fails, retry from
-the previous saved cursor and deduplicate by ID within the same dataset and
-product or currency.
+failure. Diagnostics go to stderr.
+
+Use the same recovery procedure for `executions` and `balance-history`:
+
+1. You can import complete CSV records from a partial file. Discard any
+   unfinished record. A complete record can belong to a partially written page.
+2. Advance the saved `--before` cursor to the lowest ID of a page only after
+   confirming that every row from that page and all preceding pages in the run
+   was exported and imported. The exporter writes rows in API response order and
+   the CSV has no page markers, so a failed file alone cannot confirm where a
+   page ends.
+3. If page completion is uncertain, retry from the last confirmed cursor. If you
+   have no confirmed cursor, use the original `--before` value, or omit it if the
+   original run omitted it. Keep the same dataset, product or currency, page size,
+   and `--after` bound if supplied. Write to a fresh file and skip IDs already
+   imported for that dataset and product or currency.
+
+For example, a balance-history request with `--before 100` may return IDs 90 and
+95 in that order. If the export fails while writing 95, you can import the
+complete record for 90. Retry with `--before 100` and skip the already imported
+90 so that 95 is imported once. Once both records are confirmed exported and
+imported, you can continue with `--before 90`. Using that exclusive bound
+before the page is complete would skip 95.

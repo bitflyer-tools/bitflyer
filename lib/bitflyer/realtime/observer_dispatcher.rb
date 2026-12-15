@@ -7,6 +7,8 @@ module Bitflyer
 
       def initialize
         @lock = Mutex.new
+        @wakeup = ConditionVariable.new
+        @stopping = false
         @pending = []
       end
 
@@ -15,14 +17,22 @@ module Bitflyer
           start_worker unless @worker
           return if @pending.size >= MAX_PENDING
 
+          @stopping = false
           @pending << [transport, observer, payload]
+          @wakeup.signal
         end
       rescue ThreadError
         nil
       end
 
       def discard(transport)
-        @lock.synchronize { @pending.delete_if { |owner, _, _| owner.equal?(transport) } }
+        @lock.synchronize do
+          @pending.delete_if { |owner, _, _| owner.equal?(transport) }
+          return unless @pending.empty?
+
+          @stopping = true
+          @wakeup.signal
+        end
       end
 
       private
@@ -32,7 +42,10 @@ module Bitflyer
       end
 
       def drain
-        while (notification = next_notification)
+        loop do
+          notification = next_notification
+          break unless notification
+
           _, observer, payload = notification
           deliver(observer, payload)
         end
@@ -47,9 +60,8 @@ module Bitflyer
 
       def next_notification
         @lock.synchronize do
-          notification = @pending.shift
-          @worker = nil unless notification
-          notification
+          @wakeup.wait(@lock) while @pending.empty? && !@stopping
+          @pending.shift
         end
       end
 

@@ -1,18 +1,17 @@
 module Bitflyer
   module HTTP
     REQUEST_TIMEOUT: Integer
-    GZIP_INPUT_BYTES: Integer
 
-    class Connection
-      private
+    module ContentDecoder
+      GZIP_INPUT_BYTES: Integer
 
-      def each_response_chunk: (Net::HTTPResponse response) { (String) -> void } -> untyped
+      def self.each_response_chunk: (Net::HTTPResponse response) { (String) -> void } -> untyped
 
-      def inflate_deflate_chunk: (Zlib::Inflate inflater, String chunk) { (String) -> void } -> void
+      def self.decode_chunks: (String encoding, Enumerable[String] chunks) { (String) -> void } -> untyped
 
-      def read_compressed_chunks: (Net::HTTPResponse response, String encoding) { (String) -> void } -> untyped
+      private def self.inflate_deflate_chunk: (Zlib::Inflate inflater, String chunk) { (String) -> void } -> void
 
-      def inflate_members: (Zlib::Inflate inflater, String chunk) { (String) -> void } -> void
+      private def self.inflate_members: (Zlib::Inflate inflater, String chunk) { (String) -> void } -> void
     end
 
     module IdPagination
