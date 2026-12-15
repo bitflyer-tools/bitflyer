@@ -60,6 +60,11 @@ module Bitflyer
 
       def pending?(channel) = @pending_subscription_ids.key?(channel)
 
+      def awaiting_acknowledgment?(channel)
+        id = @pending_subscription_ids[channel]
+        !id.nil? && @pending_subscriptions.fetch(id).last != :queued
+      end
+
       def token(channel)
         @subscription_tokens[channel] if @channel_callbacks[channel]
       end

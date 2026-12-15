@@ -412,9 +412,10 @@ end
 ```
 
 `book.ready?` reports whether the book has a valid snapshot and the server has acknowledged
-the delta subscription on the current connection. If an acknowledged snapshot feed delivers
-a snapshot before the delta acknowledgment, the client applies subsequent deltas in arrival
-order and exposes the resulting book when the delta acknowledgment arrives.
+the delta subscription on the current connection. The book ignores snapshots received before
+the client starts sending the delta subscription. If an acknowledged snapshot feed delivers
+a snapshot while the client awaits the delta acknowledgment, the client applies subsequent
+deltas in arrival order and exposes the resulting book when the acknowledgment arrives.
 `book.top_of_book` returns an immutable view of the best bid and ask from the same book state
 without copying or sorting the full depth. Each best level has a `price` and `size`, and is
 `nil` when its side is empty. `spread` is the best ask price minus the best bid price when
