@@ -594,6 +594,35 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current.bids.map(&:price)).to eq([9])
   end
 
+  it 'discards snapshots received while the delta subscription is queued behind another write' do
+    started = Queue.new
+    release = Queue.new
+    allow(transport).to receive(:send).with('422["subscribe","watchlist"]') do |_, &before_write|
+      before_write.call
+      started << true
+      release.pop
+      true
+    end
+
+    client.subscribe(snapshot)
+    frame('0{}')
+    frame('431[null]')
+    client.subscribe(:watchlist)
+    expect(started.pop(timeout: 5)).to be(true)
+    book
+    board(snapshot, bids: [[100, 1]])
+    release.close
+    frame('433[null]')
+
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
+    board(snapshot, bids: [[99, 2]])
+    expect(book.current.best_bid).to have_attributes(price: 99, size: 2)
+  ensure
+    release.close
+    wait_for_subscription_writes(client.websocket_client)
+  end
+
   it 'waits for the delta acknowledgement while an existing snapshot callback keeps receiving updates' do
     frame('0{}')
     raw = Queue.new

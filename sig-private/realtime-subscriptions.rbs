@@ -37,6 +37,7 @@ module Bitflyer
       def unregister?: (Symbol) -> bool
       def acknowledged?: (Symbol) -> bool
       def pending?: (Symbol) -> bool
+      def awaiting_acknowledgment?: (Symbol) -> bool
       def token: (Symbol) -> Object?
       def callback: (Symbol, Object?) -> message_callback?
       def setup: (Array[Symbol], Transport?) -> void
