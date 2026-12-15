@@ -52,6 +52,19 @@ describe Bitflyer::MarketData do
     ])
   end
 
+  %w[2026-02-29T00:00:00Z 2026-04-31T00:00:00+09:00].each do |timestamp|
+    it "rejects the impossible execution date in #{timestamp}" do
+      record = execution(1, timestamp, 100, 1)
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError)
+    end
+  end
+
+  it 'buckets a valid leap day execution on the previous UTC date' do
+    record = execution(1, '2024-02-29T00:00:00.123456789+09:00', 100, 1)
+
+    expect(described_class.ohlcv([record], interval: 60).first.fetch(:start)).to eq(Time.utc(2024, 2, 28, 15))
+  end
+
   it 'rejects overlong or overly precise JSON timestamps before converting them to Time' do
     timestamps = ['2026-12-03T00:00:00.1234567890Z', "#{' ' * 65}2026-12-03T00:00:00Z"]
     expect(Time).not_to receive(:iso8601)
