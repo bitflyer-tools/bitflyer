@@ -280,26 +280,43 @@ See the [margin change history API documentation](https://lightning.bitflyer.com
 
 **Requires master** for `each_execution`.
 
-`each_execution` on either HTTP client fetches pages on demand and yields one execution at a time
-in API response order. It uses the lowest execution ID on each page as the next exclusive `before`
-cursor. Pass a saved execution ID as `before` to resume from older records, and use `after` to set
-an exclusive lower bound.
+On either HTTP client, `each_execution` fetches pages on demand and yields executions
+in API response order. It uses the page's lowest ID as the next exclusive `before`
+cursor, which can differ from the last ID yielded. Use `after` to set an exclusive lower bound.
+
+For a resumable export, fetch one page at a time with `max_pages: 1`. Save the page's
+lowest ID only after processing every execution successfully. Pass that saved ID as
+`before` to fetch the next page.
+
+If processing stops mid-page, replay it with the previous completed page's cursor
+(or the original `before`, including `nil`, if no page was completed). Keep the same
+filters and deduplicate executions by ID. For example, if a page returns 95, 90, 92
+and you stop after 90, resuming with `before: 90` would skip 92. Replay the page,
+skip 95 and 90, process 92, then save 90 to fetch older executions such as 80.
 
 The [public `/v1/executions` endpoint](https://lightning.bitflyer.com/docs?lang=en#execution-history)
 limits history retrieved with `before` to the most recent 31 days. To resume a public backfill,
-use the saved ID of an execution within that window. A saved ID cannot retrieve older history.
+use a completed page's minimum ID within that window. A saved ID cannot retrieve older history.
 
 ```ruby
-public_client = Bitflyer.http_public_client
-# Set BITFLYER_SAVED_EXECUTION_ID to a saved BTC_JPY execution ID from the past 31 days.
-saved_execution_id = Integer(ENV.fetch('BITFLYER_SAVED_EXECUTION_ID'), 10)
-history = public_client.each_execution(product_code: 'BTC_JPY', before: saved_execution_id, count: 50, max_pages: 5)
-history.lazy.take(75).each { |execution| p execution }
+require 'bitflyer'
+
+# Implement the load, export, and save helpers using your application's durable storage.
+# Use a separate export key for each client and set of filters.
+def export_execution_page(client, export_key, **filters)
+  cursor = load_completed_page_cursor(export_key)
+  page = client.each_execution(**filters, before: cursor, count: 50, max_pages: 1).to_a
+
+  page.each { |execution| export_execution_once(export_key, execution) } # Deduplicate by ID.
+  page_minimum_id = page.map { |execution| execution.fetch('id') }.min
+  save_completed_page_cursor(export_key, page_minimum_id) if page_minimum_id
+end
+
+export_execution_page(Bitflyer.http_public_client, 'public-BTC_JPY', product_code: 'BTC_JPY')
 
 private_client = Bitflyer.http_private_client('YOUR_API_KEY', 'YOUR_API_SECRET')
-private_client.each_execution(child_order_acceptance_id: 'YOUR_ORDER_ACCEPTANCE_ID') do |fill|
-  p fill
-end
+acceptance_id = 'YOUR_ORDER_ACCEPTANCE_ID'
+export_execution_page(private_client, acceptance_id, child_order_acceptance_id: acceptance_id)
 ```
 
 `max_pages` caps page fetches per traversal and defaults to 10. Each page fetch can make a
