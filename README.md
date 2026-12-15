@@ -514,12 +514,14 @@ Use the transport's `on` method to observe `:open`, `:message`, or `:close` afte
 client handles the event. Registering again for the same event replaces its observer
 for future notifications.
 Each realtime client uses one worker for `:open` and `:message` across reconnects.
-The worker delivers notifications in order after internal handling. The shared queue holds
-up to 16 pending notifications in addition to the one being delivered. When the queue is full,
-the client drops new notifications and continues handling frames.
+The worker waits between messages and delivers notifications in order after internal
+handling. The shared queue holds up to 16 pending notifications in addition to the one
+being delivered. When the queue is full, the client drops new notifications and continues
+handling frames.
 Disconnecting discards pending notifications from that connection and allows the running
-observer to finish. Internal handling, automatic reconnection, and the `:close` observer
-can proceed while an `:open` or `:message` observer is running.
+observer to finish. Shutdown releases the idle worker. Internal handling, automatic
+reconnection, and the `:close` observer can proceed while an `:open` or `:message`
+observer is running.
 Each realtime client shares one `:close` observer worker across reconnects. While that
 worker is busy, it holds at most one pending `:close` notification. A new close with a
 registered observer replaces any pending notification.

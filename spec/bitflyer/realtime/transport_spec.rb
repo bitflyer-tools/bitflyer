@@ -48,7 +48,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     allow(socket).to receive(:readpartial).with(16 * 1024) do
       pending = chunks.call(response.pop(true)) unless response.empty?
       pending.shift || begin
-        observer_worker&.join(2)
+        wait_for_observers
         raise EOFError
       end
     end
@@ -56,6 +56,12 @@ RSpec.describe Bitflyer::Realtime::Transport do
       transport.connect('wss://example.test')
       transport.thread.join
     end
+  end
+
+  def wait_for_observers
+    drained = Queue.new
+    transport.instance_variable_get(:@observer_dispatcher).dispatch(transport, ->(_) { drained << true }, nil)
+    drained.pop(timeout: 2)
   end
 
   def observer_worker
