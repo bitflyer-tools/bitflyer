@@ -39,6 +39,26 @@ describe Bitflyer::MarketData do
     ])
   end
 
+  it 'orders equal timestamps by numeric ID in either input order' do
+    executions = [
+      execution(10, '2025-01-01T00:00:00Z', 100, 1),
+      execution(2, '2025-01-01T00:00:00Z', 200, 1)
+    ]
+
+    [executions, executions.reverse].each do |records|
+      expect(described_class.ohlcv(records, interval: 60)).to eq([
+        { start: Time.utc(2025, 1, 1), open: 200, high: 200, low: 100, close: 100, volume: 2.0 }
+      ])
+    end
+  end
+
+  it 'rejects non-integer IDs even for a single execution' do
+    ['2', nil, true, false, 2.5, 2.0].each do |id|
+      record = execution(id, '2025-01-01T00:00:00Z', 100, 1)
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution ID/)
+    end
+  end
+
   it 'orders fractional executions within a second and preserves the next candle boundary' do
     executions = [
       execution(3, ' 2026-12-03T09:00:59.999999998+09 ', 100, 1),

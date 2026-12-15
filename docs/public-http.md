@@ -41,10 +41,10 @@ pagination issues.
 `Bitflyer::MarketData.ohlcv` accepts a finite enumerable of public execution
 hashes for one product, including saved records loaded from JSON. Each record
 uses the string keys `id`, `exec_date`, `price`, and `size`.
-For both API responses and saved records, each execution price must be an
-integer or a finite float. Use JSON numbers for prices in saved records.
-Unsupported prices, including quoted numbers, raise `ArgumentError` before
-the execution is added to a candle.
+For both API responses and saved records, each execution ID must be an
+integer and each price must be an integer or a finite float. Use unquoted
+JSON numbers for IDs and prices in saved records. Unsupported IDs or prices
+raise `ArgumentError` before the execution is added to a candle.
 
 ```ruby
 client = Bitflyer.http_public_client
