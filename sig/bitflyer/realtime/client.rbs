@@ -59,6 +59,7 @@ module Bitflyer
       def ready=: (ready_callback? callback) -> ready_callback?
 
       def disconnected=: (disconnected_callback? callback) -> disconnected_callback?
+      def take_callback_overflow: () -> bool
 
       def subscription_failed=: (subscription_failed_callback? callback) -> subscription_failed_callback?
 

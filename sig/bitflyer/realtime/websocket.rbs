@@ -42,6 +42,7 @@ module Bitflyer
       attr_accessor last_pong_at: Integer?
       attr_accessor ready: ready_callback?
       attr_accessor disconnected: disconnected_callback?
+      def take_callback_overflow: () -> bool
       attr_accessor subscription_failed: subscription_failed_callback?
 
       def initialize: (host: String, key: String?, secret: String?, ?debug: bool) -> void

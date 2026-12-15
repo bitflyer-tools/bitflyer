@@ -26,7 +26,7 @@ module Bitflyer
                      :channel_names, :channel_callbacks,
                      :ready, :ready=, :subscription_failed, :subscription_failed=,
                      :subscribe_channels
-      def_delegators :@dispatcher, :disconnected, :disconnected=
+      def_delegators :@dispatcher, :disconnected, :disconnected=, :take_callback_overflow
 
       def initialize(host:, key:, secret:, debug: false)
         log = ->(message) { debug_log(message) }
@@ -42,12 +42,7 @@ module Bitflyer
         end
         @subscriptions = SubscriptionSession.new(@connection, registry, OrderBookFeeds.new, @dispatcher, log)
         @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret], log)
-        @debug_logger = DebugLogger.new if debug
-        connect
-        @connection.start_monitoring
-      rescue StandardError
-        @debug_logger&.stop
-        raise
+        start(debug)
       end
 
       def shutdown
@@ -71,6 +66,19 @@ module Bitflyer
       end
 
       private
+
+      def start(debug)
+        @debug_logger = DebugLogger.new if debug
+        connect
+        @connection.start_monitoring
+      rescue StandardError
+        begin
+          shutdown
+        rescue StandardError
+          # Preserve the startup failure even if cleanup fails.
+        end
+        raise
+      end
 
       # Always acquire the lifecycle lock before the subscription session lock.
       # Transport writes, closes, and user callbacks run outside those locks.

@@ -46,6 +46,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'open and message observers 
     release.close
     expected = [:open, '0{}'] + Array.new(limit - 2) { |index| observer_message(index) }
     expect(expected.map { observed.pop(timeout: 5) }).to eq(expected.map { |event| [current, event, worker] })
+    client.shutdown
     expect(worker.join(5)).to equal(worker)
     expect(observed).to be_empty
   end

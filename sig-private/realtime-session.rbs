@@ -14,6 +14,7 @@ module Bitflyer
 
       private
 
+      def start: (bool debug) -> void
       def connection_events: () -> ConnectionLifecycle::Events
       def reset_session: (Transport?, ?stopping: bool) -> bool
       def replace_transport: (Transport, ^() -> void) -> void

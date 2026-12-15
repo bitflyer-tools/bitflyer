@@ -12,6 +12,7 @@ module Bitflyer
       extend Forwardable
 
       def_delegators :@websocket_client, :ready=, :disconnected=, :subscription_failed=, :shutdown
+      def_delegator :@websocket_client, :take_callback_overflow
       def_delegators :@websocket_client, :ping_interval, :ping_interval=, :ping_timeout, :ping_timeout=,
                      :last_ping_at, :last_ping_at=, :last_pong_at, :last_pong_at=
       attr_reader :websocket_client

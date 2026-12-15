@@ -108,8 +108,15 @@ place of the installed command. Connection and subscription diagnostics go to
 stderr and include UTC timestamps. A blocked stderr can cause diagnostics to
 be skipped or truncated. The client resubscribes on reconnect. Trades can be
 missing across disconnects or when the client's callback queue fills. The
-recorder does not backfill missing trades. A reported subscription error or
+recorder reports a possible gap on stderr when either callback queue budget
+is exceeded, even while stdout is blocked. It retries the overflow diagnostic
+while stderr would block and combines repeated drops into one pending warning.
+The recorder does not backfill missing trades. A reported subscription error or
 output failure stops the recorder with a nonzero exit status.
+
+Realtime clients can call `take_callback_overflow` to check and clear a
+client-wide flag for market-data callbacks dropped by either queue budget.
+The flag combines drops across channels and persists across reconnects until read.
 
 Read up to 1,000 newline-terminated execution records into one-minute candles.
 The example skips an unterminated final line and raises a parse error on malformed

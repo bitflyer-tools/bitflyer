@@ -11,7 +11,7 @@ describe 'Recorder resume documentation' do
     section.scan(/^```sh\n(.*?)^```$/m).flatten
   end
 
-  let(:complete_lines) { [{ id: 1, note: '€' }, { id: 2 }].map { |record| JSON.generate(record) }.join("\n") + "\n" }
+  let(:complete_lines) { [{ id: 1, note: '€' }, { id: 2 }].map { |record| "#{JSON.generate(record)}\n" }.join }
   let(:fragment) { '{"id":3' }
   let(:next_line) { "{\"id\":4}\n" }
 
@@ -25,7 +25,7 @@ describe 'Recorder resume documentation' do
   end
 
   {
-    'an interrupted final record' => [:complete_lines, :fragment],
+    'an interrupted final record' => %i[complete_lines fragment],
     'a complete capture' => [:complete_lines],
     'a fragment with no complete records' => [:fragment],
     'an empty capture' => []

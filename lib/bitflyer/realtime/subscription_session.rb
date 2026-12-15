@@ -242,7 +242,7 @@ module Bitflyer
         return unless acknowledged || @registry.pending?(channel)
         return :ready if @registry.acknowledged?(delta)
 
-        :staged if @registry.pending?(delta) && (channel == delta || acknowledged)
+        :staged if @registry.awaiting_acknowledgment?(delta) && (channel == delta || acknowledged)
       end
 
       def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.to_s)

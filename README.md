@@ -280,26 +280,43 @@ See the [margin change history API documentation](https://lightning.bitflyer.com
 
 **Requires master** for `each_execution`.
 
-`each_execution` on either HTTP client fetches pages on demand and yields one execution at a time
-in API response order. It uses the lowest execution ID on each page as the next exclusive `before`
-cursor. Pass a saved execution ID as `before` to resume from older records, and use `after` to set
-an exclusive lower bound.
+On either HTTP client, `each_execution` fetches pages on demand and yields executions
+in API response order. It uses the page's lowest ID as the next exclusive `before`
+cursor, which can differ from the last ID yielded. Use `after` to set an exclusive lower bound.
+
+For a resumable export, fetch one page at a time with `max_pages: 1`. Save the page's
+lowest ID only after processing every execution successfully. Pass that saved ID as
+`before` to fetch the next page.
+
+If processing stops mid-page, replay it with the previous completed page's cursor
+(or the original `before`, including `nil`, if no page was completed). Keep the same
+filters and deduplicate executions by ID. For example, if a page returns 95, 90, 92
+and you stop after 90, resuming with `before: 90` would skip 92. Replay the page,
+skip 95 and 90, process 92, then save 90 to fetch older executions such as 80.
 
 The [public `/v1/executions` endpoint](https://lightning.bitflyer.com/docs?lang=en#execution-history)
 limits history retrieved with `before` to the most recent 31 days. To resume a public backfill,
-use the saved ID of an execution within that window. A saved ID cannot retrieve older history.
+use a completed page's minimum ID within that window. A saved ID cannot retrieve older history.
 
 ```ruby
-public_client = Bitflyer.http_public_client
-# Set BITFLYER_SAVED_EXECUTION_ID to a saved BTC_JPY execution ID from the past 31 days.
-saved_execution_id = Integer(ENV.fetch('BITFLYER_SAVED_EXECUTION_ID'), 10)
-history = public_client.each_execution(product_code: 'BTC_JPY', before: saved_execution_id, count: 50, max_pages: 5)
-history.lazy.take(75).each { |execution| p execution }
+require 'bitflyer'
+
+# Implement the load, export, and save helpers using your application's durable storage.
+# Use a separate export key for each client and set of filters.
+def export_execution_page(client, export_key, **filters)
+  cursor = load_completed_page_cursor(export_key)
+  page = client.each_execution(**filters, before: cursor, count: 50, max_pages: 1).to_a
+
+  page.each { |execution| export_execution_once(export_key, execution) } # Deduplicate by ID.
+  page_minimum_id = page.map { |execution| execution.fetch('id') }.min
+  save_completed_page_cursor(export_key, page_minimum_id) if page_minimum_id
+end
+
+export_execution_page(Bitflyer.http_public_client, 'public-BTC_JPY', product_code: 'BTC_JPY')
 
 private_client = Bitflyer.http_private_client('YOUR_API_KEY', 'YOUR_API_SECRET')
-private_client.each_execution(child_order_acceptance_id: 'YOUR_ORDER_ACCEPTANCE_ID') do |fill|
-  p fill
-end
+acceptance_id = 'YOUR_ORDER_ACCEPTANCE_ID'
+export_execution_page(private_client, acceptance_id, child_order_acceptance_id: acceptance_id)
 ```
 
 `max_pages` caps page fetches per traversal and defaults to 10. Each page fetch can make a
@@ -412,9 +429,10 @@ end
 ```
 
 `book.ready?` reports whether the book has a valid snapshot and the server has acknowledged
-the delta subscription on the current connection. If an acknowledged snapshot feed delivers
-a snapshot before the delta acknowledgment, the client applies subsequent deltas in arrival
-order and exposes the resulting book when the delta acknowledgment arrives.
+the delta subscription on the current connection. The book ignores snapshots received before
+the client starts sending the delta subscription. If an acknowledged snapshot feed delivers
+a snapshot while the client awaits the delta acknowledgment, the client applies subsequent
+deltas in arrival order and exposes the resulting book when the acknowledgment arrives.
 `book.top_of_book` returns an immutable view of the best bid and ask from the same book state
 without copying or sorting the full depth. Each best level has a `price` and `size`, and is
 `nil` when its side is empty. `spread` is the best ask price minus the best bid price when
@@ -514,12 +532,14 @@ Use the transport's `on` method to observe `:open`, `:message`, or `:close` afte
 client handles the event. Registering again for the same event replaces its observer
 for future notifications.
 Each realtime client uses one worker for `:open` and `:message` across reconnects.
-The worker delivers notifications in order after internal handling. The shared queue holds
-up to 16 pending notifications in addition to the one being delivered. When the queue is full,
-the client drops new notifications and continues handling frames.
+The worker waits between messages and delivers notifications in order after internal
+handling. The shared queue holds up to 16 pending notifications in addition to the one
+being delivered. When the queue is full, the client drops new notifications and continues
+handling frames.
 Disconnecting discards pending notifications from that connection and allows the running
-observer to finish. Internal handling, automatic reconnection, and the `:close` observer
-can proceed while an `:open` or `:message` observer is running.
+observer to finish. Shutdown releases the idle worker. Internal handling, automatic
+reconnection, and the `:close` observer can proceed while an `:open` or `:message`
+observer is running.
 Each realtime client shares one `:close` observer worker across reconnects. While that
 worker is busy, it holds at most one pending `:close` notification. A new close with a
 registered observer replaces any pending notification.
