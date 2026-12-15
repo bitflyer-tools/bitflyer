@@ -3,6 +3,7 @@
 require 'bitflyer/http/public'
 require 'bitflyer/http/private'
 require 'bitflyer/http/transport'
+require 'bitflyer/http/content_decoder'
 require 'uri'
 require 'json'
 require 'openssl'
@@ -15,8 +16,7 @@ module Bitflyer
     MAX_RESPONSE_HEADER_BYTES = 64 * 1024
     MAX_RESPONSE_CHUNK_METADATA_BYTES = 64 * 1024
     REQUEST_TIMEOUT = 30
-    GZIP_INPUT_BYTES = 256
-    private_constant :REQUEST_TIMEOUT, :GZIP_INPUT_BYTES
+    private_constant :REQUEST_TIMEOUT
 
     Response = Struct.new(:body)
 
@@ -191,7 +191,7 @@ module Bitflyer
         # @type var oversized: bool
         body = +''
         oversized = false
-        result = each_response_chunk(response) do |chunk|
+        result = ContentDecoder.each_response_chunk(response) do |chunk|
           if body.bytesize + chunk.bytesize > MAX_RESPONSE_BODY_BYTES
             oversized = true
             close_session
@@ -202,63 +202,6 @@ module Bitflyer
         body unless result.nil?
       ensure
         raise ResponseTooLargeError if oversized
-      end
-
-      def each_response_chunk(response, &)
-        decode = Net::HTTP::HAVE_ZLIB && response.decode_content && !response['content-range']
-        return response.read_body(&) unless decode
-
-        encoding = response['content-encoding']&.downcase
-        case encoding
-        when 'gzip', 'x-gzip', 'deflate' then read_compressed_chunks(response, encoding, &)
-        else response.read_body(&)
-        end
-      end
-
-      def inflate_deflate_chunk(inflater, chunk)
-        raise Zlib::DataError, 'Trailing bytes after deflate stream' if inflater.finished?
-
-        end_offset = inflater.total_in + chunk.bytesize
-        inflater.inflate(chunk) do |output|
-          yield output
-          nil
-        end
-        return unless inflater.finished? && inflater.total_in < end_offset
-
-        raise Zlib::DataError, 'Trailing bytes after deflate stream'
-      end
-
-      def read_compressed_chunks(response, encoding, &block)
-        inflater = Zlib::Inflate.new(32 + Zlib::MAX_WBITS)
-        begin
-          response.decode_content = false
-          result = response.read_body do |chunk|
-            if encoding == 'deflate'
-              inflate_deflate_chunk(inflater, chunk, &block)
-            else
-              inflate_members(inflater, chunk, &block)
-            end
-          end
-          inflater.finish if inflater.total_in.positive? && !inflater.finished?
-          result
-        ensure
-          inflater.close
-        end
-      end
-
-      def inflate_members(inflater, chunk)
-        offset = 0
-        while offset < chunk.bytesize
-          inflater.reset if inflater.finished?
-          # Ruby zlib copies unused input at member boundaries, so bound the lookahead.
-          input = chunk.byteslice(offset, GZIP_INPUT_BYTES) || ''
-          previous_input = inflater.total_in
-          inflater.inflate(input) do |output|
-            yield output
-            nil
-          end
-          offset += inflater.finished? ? inflater.total_in - previous_input : input.bytesize
-        end
       end
 
       def close_session
