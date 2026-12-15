@@ -15,6 +15,27 @@ RSpec.describe Bitflyer::Realtime::Heartbeat do
     end
   end
 
+  it 'allows an immediate retry when the ping thread cannot start' do
+    transport = instance_double(Bitflyer::Realtime::Transport)
+    connection = instance_double(Bitflyer::Realtime::ConnectionLifecycle, transport: transport, inactive?: false)
+    allow(connection).to receive(:synchronize).and_yield
+    heartbeat = described_class.new(connection, ->(_) {})
+    now = 0
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
+    heartbeat.setup(interval_ms: 100, timeout_ms: 50)
+
+    now = 100
+    allow(Thread).to receive(:new).and_raise(ThreadError, 'cannot start ping thread')
+    expect { heartbeat.schedule_ping(transport) }.to raise_error(ThreadError, 'cannot start ping thread')
+
+    expect(transport).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:|
+      after_write.call
+      true
+    end
+    heartbeat.send_ping
+  end
+
   it 'expires the pong deadline while a later frame is still being written' do
     transport = Bitflyer::Realtime::Transport.new
     socket = double('socket', close: nil)
