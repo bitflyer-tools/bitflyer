@@ -206,15 +206,16 @@ describe Bitflyer::HTTP::Private::Client do
         child_order_id: 'order-id', child_order_acceptance_id: 'acceptance-id'
       }
       fill = { 'id' => 40 }
+      last_fill = { 'id' => 21 }
       expect(connection).to receive(:get).with('/v1/me/getexecutions', filters.merge(before: 50))
                                          .ordered.and_return(Bitflyer::HTTP::Response.new([fill]))
       expect(connection).to receive(:get).with('/v1/me/getexecutions', filters.merge(before: 40))
-                                         .ordered.and_return(Bitflyer::HTTP::Response.new([]))
+                                         .ordered.and_return(Bitflyer::HTTP::Response.new([last_fill]))
 
       fills = []
       client.each_execution(**filters, before: 50) { |execution| fills << execution }
 
-      expect(fills).to eq([fill])
+      expect(fills).to eq([fill, last_fill])
     end
   end
 
@@ -225,6 +226,12 @@ describe Bitflyer::HTTP::Private::Client do
 
     before do
       allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
+    end
+
+    it 'skips the request for adjacent exclusive bounds' do
+      expect(http).not_to receive(:request)
+
+      expect(client.each_balance_history(before: 101, after: 100).to_a).to be_empty
     end
 
     it 'fetches on demand, preserves response order, and advances the cursor using the lowest ID' do

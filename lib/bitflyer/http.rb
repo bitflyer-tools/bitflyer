@@ -25,12 +25,14 @@ module Bitflyer
     module IdPagination
       DEFAULT_MAX_PAGES = 10
 
-      def self.stream(before, max_pages, on_each: nil)
+      def self.stream(before, after, max_pages, on_each: nil)
         validate_page_budget(max_pages)
 
         enumerator = Enumerator.new do |yielder|
           cursor = before
           max_pages.times do
+            break if cursor.is_a?(Integer) && after.is_a?(Integer) && cursor <= after + 1
+
             cursor = advance_page(yielder, cursor) { yield(cursor) }
             break unless cursor
           end

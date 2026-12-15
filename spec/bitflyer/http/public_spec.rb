@@ -89,6 +89,20 @@ describe Bitflyer::HTTP::Public::Client do
       expect(history.map { |execution| execution.fetch('id') }).to eq([95, 90, 92, 80])
     end
 
+    it 'skips requests when no integer ID fits between the exclusive bounds' do
+      [101, 100, 99].each do |before|
+        expect(client.each_execution(before: before, after: 100).to_a).to be_empty
+      end
+
+      expect(connection).not_to have_received(:get)
+    end
+
+    it 'yields the entire page without fetching again when its lowest ID is just above after' do
+      expect(connection).to receive(:get).once.and_return(execution_page(101, 102))
+
+      expect(client.each_execution(before: 103, after: 100).to_a).to eq([{ 'id' => 101 }, { 'id' => 102 }])
+    end
+
     it 'starts at the latest page and stops fetching when the caller has enough records' do
       expect(connection).to receive(:get).with('/v1/executions', latest_page_params)
                                          .once.and_return(execution_page(95, 90))
