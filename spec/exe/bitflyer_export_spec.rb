@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'csv'
+require 'json'
 require 'open3'
 require 'rbconfig'
 
@@ -152,6 +153,17 @@ describe 'exe/bitflyer-export' do
       expect(status.exitstatus).to eq(exit_code), stderr
       expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
       expect(stderr).to eq(diagnostic)
+    end
+  end
+
+  ['41', false, true, 40.5].each do |id|
+    it "fails the export when the next page has ID #{id.inspect}" do
+      env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => JSON.generate([{ id: id }]))
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *execution_args)
+
+      expect(status.exitstatus).to eq(1)
+      expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
+      expect(stderr).to eq("bitflyer-export: Expected a bitFlyer history ID to be an Integer, got #{id.class}\n")
     end
   end
 

@@ -20,7 +20,9 @@ module Bitflyer
 
     Response = Struct.new(:body)
 
-    class NullHistoryIdError < TypeError; end
+    class InvalidHistoryIdError < TypeError; end
+
+    class NullHistoryIdError < InvalidHistoryIdError; end
 
     module IdPagination
       DEFAULT_MAX_PAGES = 10
@@ -57,8 +59,9 @@ module Bitflyer
       def self.fetch_id(entry)
         id = entry.fetch('id')
         raise NullHistoryIdError, 'bitFlyer history page contains a null ID' if id.nil?
+        return id if id.is_a?(Integer)
 
-        id
+        raise InvalidHistoryIdError, "Expected a bitFlyer history ID to be an Integer, got #{id.class}"
       end
       private_class_method :fetch_id
 
