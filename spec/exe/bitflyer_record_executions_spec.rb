@@ -22,6 +22,26 @@ describe 'exe/bitflyer-record-executions' do
       require 'bitflyer'
       require 'io/nonblock'
 
+      if ENV['CALLBACK_OVERFLOW']
+        OVERFLOW = Queue.new
+
+        def STDOUT.wait_writable(...)
+          unless @reported_overflow
+            @reported_overflow = true
+            OVERFLOW << true
+          end
+          super
+        end
+
+        def STDERR.write_nonblock(message, ...)
+          if message.include?('Callback queue overflow') && !@waited
+            @waited = true
+            return :wait_writable
+          end
+          super
+        end
+      end
+
       if ENV['COUNT_STDOUT_WRITES']
         STDOUT.sync = true
 
@@ -53,6 +73,10 @@ describe 'exe/bitflyer-record-executions' do
       class StubClient
         attr_accessor :disconnected, :subscription_failed
 
+        def take_callback_overflow
+          ENV['CALLBACK_OVERFLOW'] && OVERFLOW.pop(timeout: 0)
+        end
+
         def subscribe(channel, &callback)
           raise "Unexpected channel" unless channel == :lightning_executions_BTC_JPY
 
@@ -68,6 +92,8 @@ describe 'exe/bitflyer-record-executions' do
               subscription_failed.call(@channel, 'invalid channel')
             else
               @callback.call(execution_batch)
+              next if ENV['CALLBACK_OVERFLOW']
+
               warn JSON.generate(STDOUT.chunk_sizes) if ENV['COUNT_STDOUT_WRITES']
               disconnected.call(EOFError.new('connection lost'))
               callback.call
@@ -148,6 +174,21 @@ describe 'exe/bitflyer-record-executions' do
       Process.kill('TERM', process.pid)
       expect(process.value).to be_success
       expect(output.read).to be_empty
+    end
+  end
+
+  it 'reports overflow while stdout is blocked and resumes writing retained executions' do
+    env = { 'BLOCK_STDOUT' => '1', 'CALLBACK_OVERFLOW' => '1' }
+    run_recorder(env:) do |input, output, error, process|
+      input.puts
+      diagnostics = 3.times.map { error.gets }
+      expect(diagnostics.last).to match(/Callback queue overflow \(possible data gap\) for lightning_executions_BTC_JPY/)
+      expect(JSON.parse(output.gets)).to eq('payload' => 'x' * (2 * 1024 * 1024))
+
+      Process.kill('TERM', process.pid)
+      expect(process.value).to be_success
+      expect(output.read).to be_empty
+      expect(error.read).to eq("Stub client shut down\n")
     end
   end
 
