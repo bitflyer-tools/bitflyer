@@ -8,6 +8,7 @@ module Bitflyer
         @ordered_keys: Array[Rational]?
 
         def initialize: (descending: bool, ?keys: Array[Rational]) -> void
+        def rebuild: (Array[Rational] keys) -> void
         def best: () -> Rational?
         def ordered_levels: (Hash[Rational, Level] side) -> Array[Level]
         def invalidate_ordering: () -> void
