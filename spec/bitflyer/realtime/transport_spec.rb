@@ -68,6 +68,27 @@ RSpec.describe Bitflyer::Realtime::Transport do
     transport.instance_variable_get(:@observer_dispatcher).instance_variable_get(:@worker)
   end
 
+  it 'reports the HTTP status to the close observer when the upgrade is rejected' do
+    receive_chunks { ["HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"] }
+
+    error = an_instance_of(WebSocket::Driver::ProtocolError).and(have_attributes(message: /403/))
+    expect(close_events.pop(timeout: 2)).to match([error])
+    expect(events).to be_empty
+    expect(socket).to have_received(:close).once
+    expect(transport).to be_reconnectable
+  end
+
+  it 'rejects an invalid WebSocket accept key before delivering any messages' do
+    receive_chunks do |upgrade|
+      [upgrade.sub(/Sec-WebSocket-Accept: [^\r]+/i, 'Sec-WebSocket-Accept: invalid') + frame('ignored')]
+    end
+
+    error = an_instance_of(WebSocket::Driver::ProtocolError).and(have_attributes(message: /Sec-WebSocket-Accept/))
+    expect(close_events.pop(timeout: 2)).to match([error])
+    expect(events).to be_empty
+    expect(socket).to have_received(:close).once
+  end
+
   it 'delivers a 100 KiB payload in seven reads after the upgrade' do
     payload = 'x' * (100 * 1024)
     receive_chunks do |upgrade|
