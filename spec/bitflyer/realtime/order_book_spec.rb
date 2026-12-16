@@ -215,7 +215,8 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(original.asks.map { |level| [level.price, level.size] }).to eq([[10, 5], [11, 6], [12, 4]])
   end
 
-  it 'defers sorting the affected side after a bulk price replacement' do
+  it 'rebuilds a partially replaced side at the depth limit and defers sorting it' do
+    stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 100)
     book
     frame('0{}')
     frame('431[null]')
@@ -224,6 +225,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     original = book.current
     bid_index, ask_index = price_indexes
     expect(bid_index).not_to receive(:sort_prices)
+    expect(ask_index).to receive(:rebuild).once.and_call_original
     expect(ask_index).not_to receive(:ordered_position)
     allow(ask_index).to receive(:sort_prices).and_call_original
 
@@ -248,6 +250,22 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(original.asks.map { |level| [level.price, level.size] }).to eq(original_prices.map { |price| [price, 1] })
     expect(original.best_ask.price).to eq(102)
     expect(original.asks).to be_frozen
+  end
+
+  it 'keeps the heap incremental when a bulk delta changes a small fraction of a deep side' do
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, bids: (1..1_000).map { |price| [price, 1] })
+    original = book.current
+    index = price_indexes.first
+    expect(index).not_to receive(:rebuild)
+    expect(index).not_to receive(:ordered_position)
+
+    board(delta, bids: (937..1_000).map { |price| [price, 0] })
+
+    expect(book.top_of_book.best_bid.price).to eq(936)
+    expect(book.current.bids).to eq(original.bids.drop(64))
   end
 
   it 'reuses cached price keys without searching or sorting after bulk size changes' do
@@ -881,6 +899,49 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     board(delta, bids: [[depth, 2]], asks: [[depth + 1, 3]])
     expect(book.top_of_book.best_bid.size).to eq(2)
     expect(book.top_of_book.best_ask.size).to eq(3)
+  end
+
+  it 'clears and repopulates asks within a linear comparison bound, then updates incrementally' do
+    depth = 1_000
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, asks: (1..depth).map { |price| [price, 1] })
+    index = price_indexes.last
+    comparisons = 0
+    allow(index).to receive(:before?).and_wrap_original do |compare, *keys|
+      comparisons += 1
+      compare.call(*keys)
+    end
+
+    board(delta, asks: (1..depth).map { |price| [price, 0] })
+    expect(comparisons).to eq(0)
+    expect(book.top_of_book.best_ask).to be_nil
+    expect(book.current.asks).to be_empty
+
+    board(delta, asks: depth.downto(1).map { |price| [price, 2] })
+    expect(comparisons).to be <= 2 * depth
+    expect(book.top_of_book.best_ask.price).to eq(1)
+    repopulated = book.current
+
+    expect(index).not_to receive(:rebuild)
+    board(delta, asks: [[1, 0], [depth + 1, 3]])
+    expect(book.top_of_book.best_ask.price).to eq(2)
+    expect(book.current.asks.map(&:price)).to eq((2..(depth + 1)).to_a)
+    expect(repopulated.asks.map(&:price)).to eq((1..depth).to_a)
+  end
+
+  it 'rejects a bulk replacement that exceeds the final depth limit' do
+    stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 64)
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, bids: (1..64).map { |price| [price, 1] })
+
+    board(delta, bids: (1..32).map { |price| [price, 0] } + (65..97).map { |price| [price, 2] })
+
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
   end
 
   it 'checks snapshot depth after resolving duplicate prices and filtering zero sizes' do
