@@ -83,10 +83,18 @@ cursor examples and the public endpoint's history limit.
 ## Realtime authentication fails
 
 Set the [`disconnected` callback](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#connection-status-monitoring)
-to inspect the authentication error. If bitFlyer rejects authentication, the
-client closes the connection and stops reconnecting. Check the API key and
-secret, then call `shutdown` and create a new realtime client with the
-corrected credentials.
+to inspect the authentication error. If bitFlyer rejects authentication or
+the authentication acknowledgment contains malformed JSON, the client closes
+the connection, calls `disconnected` with a `RuntimeError`, and stops reconnecting.
+For example, the frame `430[` produces `Authentication failed: [`.
+
+Check the API key and secret if bitFlyer rejects your credentials. Malformed
+JSON alone does not mean the credentials are incorrect. In either case, call
+`shutdown` and create a new realtime client to retry.
+
+If no acknowledgment arrives within 10 seconds, the client closes the
+connection and retries automatically. Malformed JSON in an event payload
+only causes the client to discard that event.
 
 ## The realtime order book returns `nil` after a disconnect
 
