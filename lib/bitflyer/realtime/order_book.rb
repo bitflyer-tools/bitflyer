@@ -205,7 +205,7 @@ module Bitflyer
         level = parse_level(entry)
         return unless level
 
-        key = level.price.to_r
+        key = price_key(level.price)
         return remove_level(side, index, key) unless level.size.positive?
 
         check_depth(side.size + 1) unless side.key?(key)
@@ -231,13 +231,20 @@ module Bitflyer
       end
 
       def level_updates(levels)
-        # @type var updates: Hash[Rational, Level]
+        # @type var updates: Hash[price_key, Level]
         updates = {}
         levels.each do |entry|
           level = parse_level(entry)
-          updates[level.price.to_r] = level if level
+          updates[price_key(level.price)] = level if level
         end
         updates
+      end
+
+      def price_key(price)
+        return price if price.is_a?(Integer)
+
+        integer = price.to_i
+        price == integer ? integer : price.to_r
       end
 
       def parse_level(entry)
