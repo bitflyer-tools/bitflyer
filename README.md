@@ -76,8 +76,8 @@ Pass your API key and secret as positional arguments when creating an authentica
 | HTTP | `Bitflyer.http_public_client` | `Bitflyer.http_private_client(key, secret)` |
 | Realtime | `Bitflyer.realtime_client` | `Bitflyer.realtime_client(key, secret)` |
 
-The gem takes credentials from these arguments. To keep credentials in environment
-variables, read them in your application and pass them to the client:
+The Ruby client factories do not read environment variables. If you store
+credentials in the environment, read them in your application:
 
 ```ruby
 require 'bitflyer'
@@ -86,6 +86,14 @@ key = ENV.fetch('BITFLYER_API_KEY')
 secret = ENV.fetch('BITFLYER_API_SECRET')
 private_client = Bitflyer.http_private_client(key, secret)
 ```
+
+On `master`, two commands read `BITFLYER_API_KEY` and `BITFLYER_API_SECRET` directly:
+
+- [`bitflyer-console`](docs/getting-started.md#use-the-interactive-console-from-a-checkout)
+  provides a `public_client` and adds a `private_client` when both variables are set.
+- [`bitflyer-export`](docs/private-http.md#export-account-history-as-csv)
+  requires both variables to export account history. If either is missing or blank,
+  the command exits with status 2 before making a request.
 
 See [Troubleshooting](docs/troubleshooting.md) for authentication and connection errors.
 
