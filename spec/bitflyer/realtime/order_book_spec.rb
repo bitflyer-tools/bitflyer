@@ -87,6 +87,41 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.top_of_book.spread).to be_nil
   end
 
+  it 'indexes whole prices as integers while exposing the last supplied price' do
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, asks: [[10, 1], [10.0, 2]])
+    expect(price_indexes.last.best).to eql(10)
+    expect(book.current.asks.map(&:price)).to eql([10.0])
+
+    board(delta, asks: [[10, 2]])
+    expect(book.current.asks.map(&:price)).to eql([10])
+
+    board(delta, asks: [[10.0, 0], [9, 1], [9.0, 3]])
+    expect(price_indexes.last.best).to eql(9)
+    expect(book.current.asks.map { |level| [level.price, level.size] }).to eql([[9.0, 3]])
+
+    board(delta, asks: [[9, 0]])
+    expect(book.current.asks).to be_empty
+  end
+
+  it 'keeps adjacent fractional prices and large integers distinct in price order' do
+    book
+    frame('0{}')
+    frame('431[null]')
+    large = 2**53
+    fraction = 1.1
+    board(snapshot, asks: [[large + 1, 1], [fraction.next_float, 1], [large.to_f, 1], [1, 1]])
+    expect(book.current.asks.map(&:price)).to eql([1, fraction.next_float, large.to_f, large + 1])
+
+    board(delta, asks: [[fraction, 1]])
+    expect(book.current.asks.map(&:price)).to eql([1, fraction, fraction.next_float, large.to_f, large + 1])
+
+    board(delta, asks: [[large, 0], [fraction.next_float, 0]])
+    expect(book.current.asks.map(&:price)).to eql([1, fraction, large + 1])
+  end
+
   [
     [9_007_199_254_740_992.0, 9_007_199_254_740_993, 1.0],
     [9_007_199_254_740_993, 9_007_199_254_740_992.0, -1.0],

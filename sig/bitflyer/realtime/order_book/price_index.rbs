@@ -3,23 +3,23 @@ module Bitflyer
     class OrderBook
       class PriceIndex
         @descending: bool
-        @heap: Array[Rational]
-        @positions: Hash[Rational, Integer]
-        @ordered_keys: Array[Rational]?
+        @heap: Array[price_key]
+        @positions: Hash[price_key, Integer]
+        @ordered_keys: Array[price_key]?
 
-        def initialize: (descending: bool, ?keys: Array[Rational]) -> void
-        def rebuild: (Array[Rational] keys) -> void
-        def best: () -> Rational?
-        def ordered_levels: (Hash[Rational, Level] side) -> Array[Level]
+        def initialize: (descending: bool, ?keys: Array[price_key]) -> void
+        def rebuild: (Array[price_key] keys) -> void
+        def best: () -> price_key?
+        def ordered_levels: (Hash[price_key, Level] side) -> Array[Level]
         def invalidate_ordering: () -> void
-        def add: (Rational key) -> void
-        def remove: (Rational key) -> void
+        def add: (price_key key) -> void
+        def remove: (price_key key) -> void
 
         private
 
-        def sort_prices: () -> Array[Rational]
-        def ordered_position: (Array[Rational] keys, Rational key) -> Integer
-        def before?: (Rational lhs, Rational rhs) -> bool
+        def sort_prices: () -> Array[price_key]
+        def ordered_position: (Array[price_key] keys, price_key key) -> Integer
+        def before?: (price_key lhs, price_key rhs) -> bool
         def swap: (Integer pos_a, Integer pos_b) -> void
         def sift_up: (Integer idx) -> void
         def sift_down: (Integer idx) -> void
