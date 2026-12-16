@@ -8,6 +8,10 @@ module Bitflyer
       class PriceIndex
         def initialize(descending:, keys: [])
           @descending = descending
+          rebuild(keys)
+        end
+
+        def rebuild(keys)
           @heap = keys.dup
           @positions = {}
           @ordered_keys = nil

@@ -195,8 +195,17 @@ module Bitflyer
       def merge_levels(side, levels, index)
         updates = level_updates(levels)
         upserts, removals = updates.keys.partition { |key| updates.fetch(key).size.positive? }
-        prepare_side_update(side, index, upserts, removals)
+        changes = price_change_count(side, upserts, removals)
+        bulk = changes >= BULK_PRICE_CHANGE_THRESHOLD
+        rebuild = bulk && changes * 2 >= side.size
+        index.invalidate_ordering if bulk && !rebuild
 
+        changed = apply_updates(side, updates, upserts, removals, rebuild ? nil : index)
+        index.rebuild(side.keys) if rebuild
+        changed
+      end
+
+      def apply_updates(side, updates, upserts, removals, index)
         removed = removals.reduce(false) { |changed, key| !remove_level(side, index, key).nil? || changed }
         upserts.reduce(removed) { |changed, key| !set_level(side, index, key, updates.fetch(key)).nil? || changed }
       end
@@ -217,11 +226,11 @@ module Bitflyer
         key && side[key]
       end
 
-      def prepare_side_update(side, index, upserts, removals)
+      def price_change_count(side, upserts, removals)
         added = upserts.count { |key| !side.key?(key) }
         removed = removals.count { |key| side.key?(key) }
         check_depth(side.size + added - removed)
-        index.invalidate_ordering if added + removed >= BULK_PRICE_CHANGE_THRESHOLD
+        added + removed
       end
 
       def check_depth(depth)
@@ -262,13 +271,13 @@ module Bitflyer
         existing = side[key]
         return if existing && existing.price.eql?(level.price) && existing.size.eql?(level.size)
 
-        index.add(key) unless existing
+        index&.add(key) unless existing
         side[key] = level
       end
 
       def remove_level(side, index, key)
         removed = side.delete(key)
-        index.remove(key) if removed
+        index&.remove(key) if removed
         removed
       end
 
