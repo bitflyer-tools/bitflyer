@@ -19,7 +19,8 @@ class ExecutionRecorder
   def initialize(product_code)
     @channel = :"lightning_executions_#{product_code}"
     @stop = Queue.new
-    @lock = Mutex.new
+    @state_lock = Mutex.new
+    @output_lock = Mutex.new
   end
 
   def run
@@ -28,8 +29,8 @@ class ExecutionRecorder
     client = Bitflyer.realtime_client
     subscribe(client)
     report_overflows_until_stopped(client)
-    @stopped = true
-    @lock.synchronize { raise @failure if @failure }
+    @state_lock.synchronize { @stopped = true }
+    @output_lock.synchronize { @state_lock.synchronize { raise @failure if @failure } }
   ensure
     client&.shutdown
   end
@@ -53,27 +54,31 @@ class ExecutionRecorder
     client.subscription_failed = lambda do |channel, error|
       handle_callback { raise "Subscription failed for #{channel}: #{error.inspect}" }
     end
-    client.subscribe(@channel) { |executions| handle_callback { write(executions) } }
+    client.subscribe(@channel) do |executions|
+      @output_lock.synchronize { handle_callback { write(executions) } }
+    end
     client.ready = -> { handle_callback { log("Connection ready for #{@channel}") } }
   end
 
   def handle_callback
-    @lock.synchronize do
-      return if @stopped || @failure
+    yield unless stopped?
+  rescue StandardError => e
+    @state_lock.synchronize do
+      return if @failure
 
-      begin
-        yield
-      rescue StandardError => e
-        @failure = e
-        @stop << :failure
-      end
+      @failure = e
+      @stop << :failure
     end
+  end
+
+  def stopped?
+    @state_lock.synchronize { @stopped || @failure }
   end
 
   def write(executions)
     chunk = +''
     executions.each do |execution|
-      break if @stopped
+      break if stopped?
 
       line = "#{JSON.generate(execution)}\n"
       if chunk.bytesize + line.bytesize > CHUNK_BYTES
@@ -87,7 +92,7 @@ class ExecutionRecorder
   end
 
   def write_chunk(chunk)
-    until chunk.empty? || @stopped
+    until chunk.empty? || stopped?
       written = $stdout.write_nonblock(chunk, exception: false)
       if written == :wait_writable
         $stdout.wait_writable(0.1)
