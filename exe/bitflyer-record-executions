@@ -71,6 +71,7 @@ class ExecutionRecorder
   end
 
   def write(executions)
+    validate_batch(executions)
     chunk = +''
     executions.each do |execution|
       break if @stopped
@@ -84,6 +85,12 @@ class ExecutionRecorder
       end
     end
     write_chunk(chunk)
+  end
+
+  def validate_batch(executions)
+    return if executions.is_a?(Array) && executions.all?(Hash)
+
+    raise ArgumentError, 'Expected an array of execution objects'
   end
 
   def write_chunk(chunk)

@@ -241,6 +241,26 @@ describe 'exe/bitflyer-record-executions' do
     end
   end
 
+  {
+    'a single object' => { 'id' => 17, 'price' => 100 },
+    'a null entry' => [{ 'id' => 1 }, nil],
+    'a scalar entry' => [{ 'id' => 1 }, 3],
+    'an array entry after a full chunk' => [{ 'payload' => 'x' * 16_384 }, { 'id' => 2 }, []]
+  }.each do |description, batch|
+    context "with #{description}" do
+      let(:executions) { batch }
+
+      it 'reports the malformed batch and exits without writing any of it' do
+        run_recorder do |input, output, error, process|
+          input.puts
+          expect(output.read).to be_empty
+          expect(error.read).to include('Recording failed (ArgumentError): Expected an array of execution objects')
+          expect(process.value.exitstatus).to eq(1)
+        end
+      end
+    end
+  end
+
   it 'reports a broken stdout pipe and exits unsuccessfully' do
     run_recorder do |input, output, error, process|
       output.close

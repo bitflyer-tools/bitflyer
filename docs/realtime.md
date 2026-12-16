@@ -111,8 +111,11 @@ missing across disconnects or when the client's callback queue fills. The
 recorder reports a possible gap on stderr when either callback queue budget
 is exceeded, even while stdout is blocked. It retries the overflow diagnostic
 while stderr would block and combines repeated drops into one pending warning.
-The recorder does not backfill missing trades. A reported subscription error or
-output failure stops the recorder with a nonzero exit status.
+The recorder does not backfill missing trades. If a batch is not an array of
+JSON objects, the recorder rejects the entire batch before writing any of it,
+reports the error on stderr, and exits with a nonzero status. A reported
+subscription error or output failure also stops the recorder with a nonzero
+exit status.
 
 Realtime clients can call `take_callback_overflow` to check and clear a
 client-wide flag for market-data callbacks dropped by either queue budget.
