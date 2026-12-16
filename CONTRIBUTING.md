@@ -32,8 +32,8 @@ gem build --strict bitflyer.gemspec
 To check the GitHub Actions workflows locally, run `actionlint` from the
 repository root after [installing it](https://github.com/rhysd/actionlint/blob/main/docs/install.md).
 
-To apply formatting fixes to the Ruby files covered by CI, including the
-workflow, gem packaging, and documentation specs, run:
+To apply formatting fixes to the Ruby files covered by CI, including shared
+RSpec helpers and the workflow, gem packaging, and documentation specs, run:
 
 ```sh
 bundle exec rubocop --autocorrect --only Layout

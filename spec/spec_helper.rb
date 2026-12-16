@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 if ENV['COVERAGE'] == 'true'
   require 'simplecov'
   require_relative 'support/coverage_summary_formatter'
@@ -11,5 +13,5 @@ if ENV['COVERAGE'] == 'true'
   end
 end
 
-$LOAD_PATH.unshift File.expand_path('../../lib', __FILE__)
+$LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 require 'bitflyer'

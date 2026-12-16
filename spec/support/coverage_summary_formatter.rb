@@ -13,7 +13,7 @@ class CoverageSummaryFormatter
       summary << coverage_row("`#{file.project_filename}`", file)
     end
 
-    summary_path = ENV['GITHUB_STEP_SUMMARY']
+    summary_path = ENV.fetch('GITHUB_STEP_SUMMARY', nil)
     summary_path ? File.open(summary_path, 'a') { |output| output.puts(summary) } : puts(summary)
   end
 
@@ -21,6 +21,6 @@ class CoverageSummaryFormatter
 
   def coverage_row(label, coverage)
     lines = coverage.coverage_statistics(:line)
-    "| #{label} | #{lines.covered} | #{lines.total} | #{'%.2f' % lines.percent}% |"
+    "| #{label} | #{lines.covered} | #{lines.total} | #{Kernel.format('%.2f', lines.percent)}% |"
   end
 end
