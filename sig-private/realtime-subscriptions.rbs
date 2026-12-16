@@ -62,8 +62,7 @@ module Bitflyer
       def setup_deadline_reached?: () -> bool
       def flush: (Object) -> void
       def take_subscription_command: (Object) -> [Transport?, subscription_command, Transport::write_guard?]?
-      def subscription_write_guard: (Object, Integer, [Symbol, (:queued | nil)]) -> Transport::write_guard?
-      def begin_runtime_write?: (Object, Integer) -> bool
+      def begin_subscription_write?: (Object, Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
       def remove_pending_subscription: (Symbol) -> void
       def setup_subscriptions_pending?: () -> bool

@@ -233,32 +233,25 @@ module Bitflyer
             socket, command = queued.last
             id = command.last
             return [socket, command, nil] unless id
-            next unless (pending = @pending_subscriptions[id])
+            next unless @pending_subscriptions.key?(id)
 
-            return [socket, command, subscription_write_guard(generation, id, pending)]
+            return [socket, command, -> { begin_subscription_write?(generation, id) }]
           end
           @subscription_writer = nil
           nil
         end
       end
 
-      def subscription_write_guard(generation, id, pending)
-        if id < @setup_subscription_limit
-          pending[1] = nil
-          return
-        end
-
-        -> { begin_runtime_write?(generation, id) }
-      end
-
-      def begin_runtime_write?(generation, id)
+      def begin_subscription_write?(generation, id)
         @lock.synchronize do
           return false unless generation.equal?(@writer_generation)
 
           pending = @pending_subscriptions[id]
           return false unless pending && pending.last == :queued
 
-          @runtime_subscription_deadlines[pending.first] = monotonic_milliseconds + ACK_TIMEOUT_MS
+          if id >= @setup_subscription_limit
+            @runtime_subscription_deadlines[pending.first] = monotonic_milliseconds + ACK_TIMEOUT_MS
+          end
           pending[1] = nil
           true
         end
