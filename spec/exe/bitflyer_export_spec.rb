@@ -173,7 +173,9 @@ describe 'exe/bitflyer-export' do
     expect(imported + (replayed - imported)).to eq(%w[90 95])
   end
 
-  { '[]' => [0, ''], '{}' => [1, "bitflyer-export: Export failed (TypeError)\n"],
+  { '[{"id":41},{"id":42}]' => [1, "bitflyer-export: bitFlyer history ID must be less than the before cursor\n"],
+    '[{"id":41},{"id":20}]' => [1, "bitflyer-export: bitFlyer history ID must be greater than the after bound\n"],
+    '[]' => [0, ''], '{}' => [1, "bitflyer-export: Export failed (TypeError)\n"],
     '""' => [1, "bitflyer-export: Export failed (TypeError)\n"] }.each do |page, (exit_code, diagnostic)|
     it "exits #{exit_code} when the next history page is #{page}" do
       env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => page)
