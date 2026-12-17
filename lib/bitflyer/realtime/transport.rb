@@ -89,11 +89,9 @@ module Bitflyer
         false
       end
 
-      def queue_text(data)
-        @driver_lock.synchronize do
-          @driver&.text(data) if open?
-          @outbound_lock.synchronize { @outbound_ready.signal unless @outbound_frames.empty? }
-        end
+      def queue_text(data, &before_write)
+        encode_text(data, before_write, nil)
+        @outbound_lock.synchronize { @outbound_ready.signal unless @outbound_frames.empty? }
       rescue IOError => e
         terminate(e)
       end

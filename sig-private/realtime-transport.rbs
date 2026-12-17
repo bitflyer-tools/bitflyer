@@ -30,7 +30,7 @@ module Bitflyer
       @events: Array[[Symbol, untyped]]
 
       def reconnectable?: () -> bool
-      def queue_text: (String data) -> void
+      def queue_text: (String data) ?{ () -> bool } -> void
 
       private
 

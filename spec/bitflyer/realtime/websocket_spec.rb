@@ -318,8 +318,9 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'WebSocket handshakes' do
 
     ['430[null]', '430["denied"]'].each do |frame|
       it "keeps the replacement authentication deadline when dispatching an old #{frame} frame" do
-        allow(original).to receive(:queue_text)
-        allow(replacement).to receive_messages(queue_text: nil, close: nil)
+        allow(original).to receive(:queue_text).and_yield
+        allow(replacement).to receive(:queue_text).and_yield
+        allow(replacement).to receive(:close)
         client.ready = -> { @ready = true }
         handlers[original].fetch(:open).call
         handlers[original].fetch(:message).call(setup_message)
@@ -373,6 +374,7 @@ describe Bitflyer::Realtime::WebSocketClient do
   before do
     allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
+    allow(socket).to receive(:queue_text).and_yield
     allow(socket).to receive(:connect) { connect_socket }
     allow(socket).to receive(:send) { |_, &before_write| before_write&.call }
   end
@@ -716,6 +718,7 @@ describe Bitflyer::Realtime::WebSocketClient do
         handlers.fetch(:close).call(nil)
       end
       replacement_handlers = {}
+      allow(replacement).to receive(:queue_text).and_yield
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
       allow(replacement).to receive(:on_lifecycle) { |event, &handler| replacement_handlers[event] = handler }
       allow(replacement).to receive(:connect) do
@@ -828,7 +831,8 @@ describe Bitflyer::Realtime::WebSocketClient do
       end
     end
 
-    it 'retries when authentication stalls despite a current heartbeat' do
+    it 'retries when authentication stays queued despite a current heartbeat' do
+      allow(socket).to receive(:queue_text)
       @client = Bitflyer.realtime_client('key', 'secret')
       @client.ready = -> { notifications << :ready }
       @session_time = 9_000
@@ -1375,6 +1379,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   def stub_transport(socket, events)
+    allow(socket).to receive(:queue_text).and_yield
     allow(socket).to receive(:send) { |_frame, &before_write| before_write ? before_write.call : true }
     allow(socket).to receive(:thread).and_return(nil)
     allow(socket).to receive(:on_lifecycle) { |event, &handler| events[event] = handler }
@@ -2679,6 +2684,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
   before do
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
+    allow(socket).to receive(:queue_text).and_yield
     allow(socket).to receive(:send) { |_frame, &before_write| before_write ? before_write.call : true }
     allow(socket).to receive(:on_lifecycle).with(:message) { |&callback| @receive = callback }
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
@@ -3045,6 +3051,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
   end
 
   before do
+    allow(socket).to receive(:queue_text).and_yield
     allow(socket).to receive(:send) { |_, &before_write| before_write.call }
     allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)

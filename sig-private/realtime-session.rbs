@@ -185,7 +185,7 @@ module Bitflyer
       @secret: String?
       @log: realtime_logger
       @session_deadline: session_deadline
-      @awaiting_authentication: bool?
+      @authentication_state: (:queued | :sending)?
 
       def initialize: (ConnectionLifecycle, Heartbeat, SubscriptionSession, CallbackDispatcher, [String?, String?], realtime_logger) -> void
       def opened: () -> void
@@ -201,6 +201,8 @@ module Bitflyer
 
       private
 
+      def authentication_pending?: (Transport?) -> bool
+      def start_authentication_write: (Transport?) -> bool
       def accept_authentication_response: (Transport?) -> bool
       def reject_authentication: (String, socket: Transport?) -> void
       def apply_setup: (SocketIOProtocol::heartbeat_settings?, Transport?) -> bool

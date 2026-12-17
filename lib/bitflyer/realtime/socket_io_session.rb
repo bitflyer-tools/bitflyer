@@ -24,7 +24,7 @@ module Bitflyer
         @session_deadline = [monotonic_milliseconds + RESPONSE_TIMEOUT_MS, :setup]
       end
 
-      def reset = @awaiting_authentication = false
+      def reset = @authentication_state = nil
 
       def replace
         reset
@@ -105,10 +105,10 @@ module Bitflyer
           signature: signature
         }
         @connection.synchronize do
-          return if !@connection.transport.equal?(socket) || @awaiting_authentication
-          return unless @subscriptions.before_start { @awaiting_authentication = true }
+          return if !@connection.transport.equal?(socket) || @authentication_state
+          return unless @subscriptions.before_start { @authentication_state = :queued }
         end
-        socket&.queue_text SocketIOProtocol.encode_authentication(auth_params)
+        socket&.queue_text(SocketIOProtocol.encode_authentication(auth_params)) { start_authentication_write(socket) }
       end
 
       def emit_message(json:, socket: @connection.transport)
@@ -121,15 +121,27 @@ module Bitflyer
 
       private
 
+      def authentication_pending?(socket)
+        return false if @connection.inactive? || !@connection.transport.equal?(socket)
+
+        deadline = @session_deadline
+        deadline.is_a?(Array) && deadline[1] == :authentication && !session_deadline_elapsed?(deadline)
+      end
+
+      def start_authentication_write(socket)
+        @connection.synchronize do
+          return false unless @authentication_state == :queued && authentication_pending?(socket)
+
+          @authentication_state = :sending
+          true
+        end
+      end
+
       def accept_authentication_response(socket)
         @connection.synchronize do
-          return false if @connection.inactive? || !@connection.transport.equal?(socket)
+          return false unless @authentication_state == :sending && authentication_pending?(socket)
 
-          deadline = @session_deadline
-          return false unless deadline.is_a?(Array) && deadline[1] == :authentication
-          return false if session_deadline_elapsed?(deadline) || !@awaiting_authentication
-
-          @awaiting_authentication = false
+          @authentication_state = nil
           @session_deadline = :established
           true
         end
