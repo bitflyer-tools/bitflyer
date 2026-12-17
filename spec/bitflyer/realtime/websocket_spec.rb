@@ -2935,13 +2935,17 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     it_behaves_like 'a rejected authentication response', '[]'
     it_behaves_like 'a rejected authentication response', '['
 
-    it 'reports malformed authentication JSON to the disconnected callback' do
+    it 'reports malformed authentication JSON to disconnected and stops reconnecting' do
       receive_frame('0{}')
       receive_frame('430[')
 
       errors = []
       client.disconnected = ->(error) { errors << error }
 
+      allow(socket).to receive(:reconnectable?).and_return(true)
+      client.reconnect
+
+      expect(socket).to have_received(:connect).once
       expect(errors).to match([an_instance_of(RuntimeError).and(have_attributes(message: 'Authentication failed: ['))])
     end
 
