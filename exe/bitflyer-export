@@ -15,7 +15,7 @@ DATASETS = {
 }.freeze
 
 def run_export(args)
-  dataset = args.shift unless %w[-h --help].include?(args.first)
+  dataset = args.shift unless %w[-h --help --version].include?(args.first)
   iterator, code, columns = DATASETS[dataset]
   options = {}
   parser = export_parser(code, options)
@@ -40,6 +40,7 @@ end
 def export_parser(code, options)
   OptionParser.new do |parser|
     parser.program_name = 'bitflyer-export'
+    parser.version = Bitflyer::VERSION
     parser.banner = <<~USAGE
       Usage: bitflyer-export executions --product-code CODE [options]
              bitflyer-export balance-history --currency-code CODE [options]
