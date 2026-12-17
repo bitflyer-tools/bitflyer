@@ -340,7 +340,8 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     end
 
     it 'releases the completed payload and lets reset release the previous transport' do
-      payload, socket = enqueue_tracked_callback
+      # Let the producer thread exit so its stack cannot keep the tracked objects alive.
+      payload, socket = Thread.new { enqueue_tracked_callback }.value
       resume << true
       worker = started.pop(timeout: 5)
       expect(worker).to be_a(Thread)
