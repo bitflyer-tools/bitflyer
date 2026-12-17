@@ -171,7 +171,10 @@ module Bitflyer
       end
 
       def deliver_callbacks
-        while (event = next_callback_event)
+        loop do
+          event = next_callback_event
+          break unless event
+
           _bytes, channel, token, message, socket = event
           deliver_callback(channel, token, message, socket)
         end
