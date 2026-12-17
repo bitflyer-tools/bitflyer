@@ -5,6 +5,11 @@ require 'bitflyer'
 require 'csv'
 require 'optparse'
 
+# Keep decimal tokens separate from strings until CSV calls to_s.
+ExportDecimal = Data.define(:token) do
+  def to_s = token
+end
+
 DATASETS = {
   'executions' => [:each_execution, :product_code, %w[
     id product_code exec_date side price size commission child_order_id child_order_acceptance_id
@@ -15,7 +20,7 @@ DATASETS = {
 }.freeze
 
 def run_export(args)
-  dataset = args.shift unless %w[-h --help].include?(args.first)
+  dataset = args.shift unless %w[-h --help --version].include?(args.first)
   iterator, code, columns = DATASETS[dataset]
   options = {}
   parser = export_parser(code, options)
@@ -29,7 +34,7 @@ def run_export(args)
 rescue OptionParser::ParseError => e
   warn "bitflyer-export: #{e.message}. Run bitflyer-export --help for usage."
   2
-rescue Bitflyer::HTTP::ResponseError, Bitflyer::HTTP::InvalidHistoryIdError => e
+rescue Bitflyer::HTTP::ResponseError, Bitflyer::HTTP::InvalidHistoryIdError, Bitflyer::HTTP::HistoryIdRangeError => e
   warn "bitflyer-export: #{e.message}"
   1
 rescue StandardError => e
@@ -40,6 +45,7 @@ end
 def export_parser(code, options)
   OptionParser.new do |parser|
     parser.program_name = 'bitflyer-export'
+    parser.version = Bitflyer::VERSION
     parser.banner = <<~USAGE
       Usage: bitflyer-export executions --product-code CODE [options]
              bitflyer-export balance-history --currency-code CODE [options]
@@ -88,7 +94,7 @@ def export_csv(iterator, options, columns, code)
     raise OptionParser::MissingArgument, 'Set BITFLYER_API_KEY and BITFLYER_API_SECRET'
   end
 
-  client = Bitflyer.http_private_client(*credentials)
+  client = Bitflyer.http_private_client(*credentials, decimal_class: ExportDecimal)
   csv = CSV.new($stdout, headers: columns, write_headers: true, write_converters: method(:escape_formula).to_proc)
   client.public_send(iterator, **options).each do |record|
     csv << columns.map { |column| column == code.to_s ? options.fetch(code) : record[column] }

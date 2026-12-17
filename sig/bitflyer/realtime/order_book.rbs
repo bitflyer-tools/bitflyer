@@ -2,6 +2,7 @@ module Bitflyer
   module Realtime
     class OrderBook
       type number = Integer | Float
+      type price_key = Integer | Rational
 
       class Level
         attr_reader price: number
@@ -55,8 +56,8 @@ module Bitflyer
       end
 
       @lock: Mutex
-      @bids: Hash[Rational, Level]
-      @asks: Hash[Rational, Level]
+      @bids: Hash[price_key, Level]
+      @asks: Hash[price_key, Level]
       @bid_index: PriceIndex
       @ask_index: PriceIndex
       @best_bid: Level?
@@ -82,18 +83,20 @@ module Bitflyer
       def reset: () -> void
       def merge: (untyped message) -> void
       def message_sides: (untyped message) -> [Array[untyped], Array[untyped]]
-      def snapshot_side: (Array[untyped] levels) -> Hash[Rational, Level]
+      def snapshot_side: (Array[untyped] levels) -> Hash[price_key, Level]
       def refresh_best_levels: () -> void
-      def merge_side: (Hash[Rational, Level] side, Array[untyped] levels, PriceIndex index) -> bool
-      def merge_levels: (Hash[Rational, Level] side, Array[untyped] levels, PriceIndex index) -> bool
-      def merge_level: (Hash[Rational, Level] side, untyped entry, PriceIndex index) -> Level?
-      def best_level: (Hash[Rational, Level] side, PriceIndex index) -> Level?
-      def prepare_side_update: (Hash[Rational, Level] side, PriceIndex index, Array[Rational] upserts, Array[Rational] removals) -> void
+      def merge_side: (Hash[price_key, Level] side, Array[untyped] levels, PriceIndex index) -> bool
+      def merge_levels: (Hash[price_key, Level] side, Array[untyped] levels, PriceIndex index) -> bool
+      def merge_level: (Hash[price_key, Level] side, untyped entry, PriceIndex index) -> Level?
+      def best_level: (Hash[price_key, Level] side, PriceIndex index) -> Level?
+      def apply_updates: (Hash[price_key, Level] side, Hash[price_key, Level] updates, Array[price_key] upserts, Array[price_key] removals, PriceIndex? index) -> bool
+      def price_change_count: (Hash[price_key, Level] side, Array[price_key] upserts, Array[price_key] removals) -> Integer
       def check_depth: (Integer depth) -> void
-      def level_updates: (Array[untyped] levels) -> Hash[Rational, Level]
+      def level_updates: (Array[untyped] levels) -> Hash[price_key, Level]
+      def price_key: (number price) -> price_key
       def parse_level: (untyped entry) -> Level?
-      def set_level: (Hash[Rational, Level] side, PriceIndex index, Rational key, Level level) -> Level?
-      def remove_level: (Hash[Rational, Level] side, PriceIndex index, Rational key) -> Level?
+      def set_level: (Hash[price_key, Level] side, PriceIndex? index, price_key key, Level level) -> Level?
+      def remove_level: (Hash[price_key, Level] side, PriceIndex? index, price_key key) -> Level?
       def valid_level_number?: (untyped value) -> bool
     end
   end

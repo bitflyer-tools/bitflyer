@@ -62,8 +62,7 @@ module Bitflyer
       def setup_deadline_reached?: () -> bool
       def flush: (Object) -> void
       def take_subscription_command: (Object) -> [Transport?, subscription_command, Transport::write_guard?]?
-      def subscription_write_guard: (Object, Integer, [Symbol, (:queued | nil)]) -> Transport::write_guard?
-      def begin_runtime_write?: (Object, Integer) -> bool
+      def begin_subscription_write?: (Object, Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
       def remove_pending_subscription: (Symbol) -> void
       def setup_subscriptions_pending?: () -> bool
@@ -209,8 +208,7 @@ module Bitflyer
       @callback_transport: Transport?
       @callback_wakeup: Thread::ConditionVariable
       @callback_worker: Thread?
-      @disconnect_worker: Thread?
-      @pending_disconnect: [untyped, disconnected_callback]?
+      @disconnect_notifications: LatestNotificationWorker
       @pending_authentication_error: RuntimeError?
       @stopped: bool?
 
@@ -244,9 +242,6 @@ module Bitflyer
       def deliver_callback: (Symbol?, Object?, untyped, Transport?) -> void
       def active_callback_transport?: (Transport?) -> boolish
       def clear_callback_queue: () -> void
-      def start_disconnect_worker: ([untyped, disconnected_callback]) -> void
-      def deliver_disconnects: ([untyped, disconnected_callback]? notification) -> void
-      def next_disconnect_notification: () -> [untyped, disconnected_callback]?
       def notify_disconnected: (untyped, disconnected_callback) -> void
       def report_disconnect_callback_failure: () -> void
     end

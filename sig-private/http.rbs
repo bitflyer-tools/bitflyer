@@ -17,9 +17,13 @@ module Bitflyer
     module IdPagination
       DEFAULT_MAX_PAGES: Integer
 
-      def self.stream: (Integer? before, Integer max_pages, ?on_each: (^(untyped) -> void)?) { (Integer?) -> untyped } -> (Enumerator[untyped, untyped] | nil)
+      def self.stream: (Integer? before, Integer? after, Integer max_pages, ?on_each: (^(untyped) -> void)?) { (Integer?) -> untyped } -> (Enumerator[untyped, untyped] | nil)
 
-      private def self.advance_page: (Enumerator::Yielder yielder, Integer? cursor) { () -> untyped } -> Integer?
+      private def self.advance_page: (Enumerator::Yielder yielder, Integer? cursor, Integer? after) { () -> untyped } -> Integer?
+
+      private def self.page_id_bounds: (untyped page) -> [Integer?, Integer?]
+
+      private def self.validate_bounds: (Integer lowest_id, Integer highest_id, Integer? before, Integer? after) -> void
 
       private def self.fetch_id: (untyped entry) -> Integer
 

@@ -24,16 +24,20 @@ module Bitflyer
 
     class NullHistoryIdError < InvalidHistoryIdError; end
 
+    class HistoryIdRangeError < RangeError; end
+
     module IdPagination
       DEFAULT_MAX_PAGES = 10
 
-      def self.stream(before, max_pages, on_each: nil)
+      def self.stream(before, after, max_pages, on_each: nil)
         validate_page_budget(max_pages)
 
         enumerator = Enumerator.new do |yielder|
           cursor = before
           max_pages.times do
-            cursor = advance_page(yielder, cursor) { yield(cursor) }
+            break if cursor.is_a?(Integer) && after.is_a?(Integer) && cursor <= after + 1
+
+            cursor = advance_page(yielder, cursor, after) { yield(cursor) }
             break unless cursor
           end
         end
@@ -43,18 +47,34 @@ module Bitflyer
         nil
       end
 
-      def self.advance_page(yielder, cursor)
+      def self.advance_page(yielder, cursor, after)
         page = yield
-        raise TypeError, "Expected a bitFlyer history page to be an Array, got #{page.class}" unless page.is_a?(Array)
-        return nil if page.empty?
-
-        next_cursor = page.map { |entry| fetch_id(entry) }.min
+        next_cursor, highest_id = page_id_bounds(page)
+        return nil unless next_cursor && highest_id
         return nil if cursor && next_cursor >= cursor
 
+        validate_bounds(next_cursor, highest_id, cursor, after)
         page.each { |entry| yielder << entry }
         next_cursor
       end
       private_class_method :advance_page
+
+      def self.page_id_bounds(page)
+        raise TypeError, "Expected a bitFlyer history page to be an Array, got #{page.class}" unless page.is_a?(Array)
+
+        page.map { |entry| fetch_id(entry) }.minmax
+      end
+      private_class_method :page_id_bounds
+
+      def self.validate_bounds(lowest_id, highest_id, before, after)
+        if before && highest_id >= before
+          raise HistoryIdRangeError, 'bitFlyer history ID must be less than the before cursor'
+        end
+        return unless after && lowest_id <= after
+
+        raise HistoryIdRangeError, 'bitFlyer history ID must be greater than the after bound'
+      end
+      private_class_method :validate_bounds
 
       def self.fetch_id(entry)
         id = entry.fetch('id')
@@ -105,9 +125,10 @@ module Bitflyer
     class RequestTimeoutError < Timeout::Error; end
 
     class Connection
-      def initialize(key, secret)
+      def initialize(key, secret, decimal_class: nil)
         @key = key
         @secret = secret
+        @decimal_class = decimal_class
         @uri = URI.parse(BASE_URL)
         @mutex = Mutex.new
         @http = nil
@@ -216,7 +237,7 @@ module Bitflyer
       def parse_body(body)
         return if body.nil?
 
-        JSON.parse(body)
+        JSON.parse(body, decimal_class: @decimal_class)
       rescue JSON::ParserError
         body
       end

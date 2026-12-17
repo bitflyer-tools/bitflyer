@@ -10,9 +10,8 @@ module Bitflyer
 
       # @type var buckets: Hash[Integer, Bucket]
       buckets = {}
-      executions.each do |execution|
+      each_timed_execution(executions) do |execution, time|
         # @type var order: Bucket::order
-        time = execution_time(execution.fetch('exec_date'))
         start = time.to_i.div(interval) * interval
         price = execution_price(execution.fetch('price'))
         size = execution_size(execution.fetch('size'))
@@ -23,6 +22,25 @@ module Bitflyer
       end
       buckets.keys.sort.map { |start| buckets.fetch(start).candle(Time.at(start).utc) }
     end
+
+    def self.each_timed_execution(executions)
+      # @type var previous_timestamp: String?
+      previous_timestamp = nil
+      # @type var previous_time: Time?
+      previous_time = nil
+      executions.each do |execution|
+        timestamp = execution.fetch('exec_date')
+        time = if previous_time && previous_timestamp.eql?(timestamp)
+                 previous_time
+               else
+                 parsed = execution_time(timestamp)
+                 previous_timestamp = timestamp.dup
+                 previous_time = parsed
+               end
+        yield execution, time
+      end
+    end
+    private_class_method :each_timed_execution
 
     def self.execution_id(value)
       return value if value.is_a?(Integer)
@@ -42,9 +60,17 @@ module Bitflyer
         raise ArgumentError, 'execution timestamp must contain a valid calendar date'
       end
 
-      Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
+      Time.iso8601(timestamp_with_offset(timestamp))
     end
     private_class_method :execution_time
+
+    def self.timestamp_with_offset(timestamp)
+      offset = /(?:Z|[+-]\d{2}(?::?(\d{2}))?)\z/i.match(timestamp)
+      raise ArgumentError, 'execution timestamp has invalid offset minutes' if offset && offset[1].to_i > 59
+
+      offset ? timestamp : "#{timestamp}Z"
+    end
+    private_class_method :timestamp_with_offset
 
     SIZE_PATTERN = /\A[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?\z/i
     SIZE_ERROR = 'execution size must be a finite decimal within the supported precision and exponent limits'

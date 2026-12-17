@@ -59,7 +59,7 @@ module Bitflyer
           product_code: 'BTC_JPY', count: nil, before: nil, after: nil, max_pages: IdPagination::DEFAULT_MAX_PAGES,
           &block
         )
-          IdPagination.stream(before, max_pages, on_each: block) do |cursor|
+          IdPagination.stream(before, after, max_pages, on_each: block) do |cursor|
             executions(product_code: product_code, count: count, before: cursor, after: after)
           end
         end

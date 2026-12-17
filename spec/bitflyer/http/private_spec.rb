@@ -157,7 +157,8 @@ describe Bitflyer::HTTP::Private::Client do
     %i[LIMIT MARKET].each do |order_type|
       it "rejects #{order_type.inspect} before posting a child order" do
         connection = instance_double(Bitflyer::HTTP::Connection)
-        allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+        allow(Bitflyer::HTTP::Connection).to receive(:new)
+          .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
         expect(connection).not_to receive(:post)
 
         expect { client.send_child_order(**order.merge(child_order_type: order_type)) }
@@ -199,22 +200,24 @@ describe Bitflyer::HTTP::Private::Client do
   describe '#each_execution' do
     it 'yields fills to a block and forwards order filters on every page' do
       connection = instance_double(Bitflyer::HTTP::Connection)
-      allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+      allow(Bitflyer::HTTP::Connection).to receive(:new)
+        .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
       client = Bitflyer.http_private_client('test_key', 'test_secret')
       filters = {
         product_code: 'ETH_JPY', count: 2, after: 20,
         child_order_id: 'order-id', child_order_acceptance_id: 'acceptance-id'
       }
       fill = { 'id' => 40 }
+      last_fill = { 'id' => 21 }
       expect(connection).to receive(:get).with('/v1/me/getexecutions', filters.merge(before: 50))
                                          .ordered.and_return(Bitflyer::HTTP::Response.new([fill]))
       expect(connection).to receive(:get).with('/v1/me/getexecutions', filters.merge(before: 40))
-                                         .ordered.and_return(Bitflyer::HTTP::Response.new([]))
+                                         .ordered.and_return(Bitflyer::HTTP::Response.new([last_fill]))
 
       fills = []
       client.each_execution(**filters, before: 50) { |execution| fills << execution }
 
-      expect(fills).to eq([fill])
+      expect(fills).to eq([fill, last_fill])
     end
   end
 
@@ -225,6 +228,12 @@ describe Bitflyer::HTTP::Private::Client do
 
     before do
       allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
+    end
+
+    it 'skips the request for adjacent exclusive bounds' do
+      expect(http).not_to receive(:request)
+
+      expect(client.each_balance_history(before: 101, after: 100).to_a).to be_empty
     end
 
     it 'fetches on demand, preserves response order, and advances the cursor using the lowest ID' do
@@ -247,6 +256,19 @@ describe Bitflyer::HTTP::Private::Client do
       expect { history.next }.to raise_error(StopIteration)
       expect(http).to have_received(:request).with(first_request).once
       expect(http).to have_received(:request).with(second_request).once
+    end
+
+    { 100 => 'before', 101 => 'before', 90 => 'after', 89 => 'after' }.each do |id, bound|
+      it "rejects the entire advancing page when ID #{id} violates #{bound}" do
+        allow(client).to receive(:balance_history).and_return(
+          [{ 'id' => 105 }, { 'id' => 100 }], [{ 'id' => 95 }, { 'id' => id }]
+        )
+
+        yielded = []
+        expect { client.each_balance_history(after: 90) { |entry| yielded << entry.fetch('id') } }
+          .to raise_error(Bitflyer::HTTP::HistoryIdRangeError, /#{bound}/)
+        expect(yielded).to eq([105, 100])
+      end
     end
 
     it 'replays a partial page before resuming from the completed page minimum' do
@@ -384,7 +406,8 @@ describe Bitflyer::HTTP::Private::Client do
     let(:connection) { instance_double(Bitflyer::HTTP::Connection) }
 
     before do
-      allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+      allow(Bitflyer::HTTP::Connection).to receive(:new)
+        .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
     end
 
     {
@@ -435,7 +458,8 @@ describe Bitflyer::HTTP::Private::Client do
     let(:connection) { instance_double(Bitflyer::HTTP::Connection) }
 
     before do
-      allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+      allow(Bitflyer::HTTP::Connection).to receive(:new)
+        .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
     end
 
     it 'rejects a nil product_code before dispatch' do

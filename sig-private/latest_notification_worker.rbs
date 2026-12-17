@@ -1,0 +1,20 @@
+module Bitflyer
+  module Realtime
+    class LatestNotificationWorker
+      type notification = ^() -> void
+
+      @lock: Mutex
+      @worker: Thread?
+      @pending: notification?
+
+      def initialize: () -> void
+      def dispatch: () { () -> void } -> void
+
+      private
+
+      def start_worker: (notification) -> void
+      def drain: (notification?) -> void
+      def next_notification: () -> notification?
+    end
+  end
+end

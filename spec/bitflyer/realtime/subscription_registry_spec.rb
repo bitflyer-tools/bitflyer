@@ -60,6 +60,55 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     end
   end
 
+  context 'when a setup frame is waiting for the transport writer' do
+    subject(:registry) do
+      described_class.new do |_, command, before_write|
+        writes << -> { commands << command if !before_write || before_write.call }
+      end
+    end
+
+    let(:writes) { [] }
+
+    before do
+      registry.lock.synchronize { registry.setup([:ticker], transport) }
+      drain(registry)
+    end
+
+    it 'accepts acknowledgments only after the write starts' do
+      expect(registry).not_to be_awaiting_acknowledgment(:ticker)
+      expect(registry.acknowledge(0) { [nil] }).to be_nil
+      expect(registry).not_to be_setup_acknowledged
+
+      writes.first.call
+      expect(registry).to be_awaiting_acknowledgment(:ticker)
+      expect(registry.acknowledge(0) { [nil] }).to eq([:ticker, nil])
+      expect(registry).to be_setup_acknowledged
+    end
+
+    it 'skips both frames when canceled before the write' do
+      registry.cancel_subscription(:ticker, transport, true)
+      drain(registry)
+      writes.each(&:call)
+      expect(commands).to be_empty
+    end
+
+    it 'rejects a stale write after the replacement session reuses the id' do
+      registry.reset
+      registry.setup([:ticker], transport)
+      writes.first.call
+      expect(commands).to be_empty
+      expect(registry).not_to be_awaiting_acknowledgment(:ticker)
+    end
+
+    it 'counts time waiting for the writer toward the shared setup deadline' do
+      @now += 9_999
+      writes.first.call
+      @now += 1
+      expect(registry.expire_runtime_subscriptions).to be_empty
+      expect(registry.acknowledge(0) { [nil] }).to eq(:expired)
+    end
+  end
+
   it 'records a successful acknowledgment and queues cancellation of an active subscription' do
     registry.lock.synchronize { registry.setup([:ticker], transport) }
     drain(registry)
