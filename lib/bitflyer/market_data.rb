@@ -10,9 +10,8 @@ module Bitflyer
 
       # @type var buckets: Hash[Integer, Bucket]
       buckets = {}
-      executions.each do |execution|
+      each_timed_execution(executions) do |execution, time|
         # @type var order: Bucket::order
-        time = execution_time(execution.fetch('exec_date'))
         start = time.to_i.div(interval) * interval
         price = execution_price(execution.fetch('price'))
         size = execution_size(execution.fetch('size'))
@@ -23,6 +22,25 @@ module Bitflyer
       end
       buckets.keys.sort.map { |start| buckets.fetch(start).candle(Time.at(start).utc) }
     end
+
+    def self.each_timed_execution(executions)
+      # @type var previous_timestamp: String?
+      previous_timestamp = nil
+      # @type var previous_time: Time?
+      previous_time = nil
+      executions.each do |execution|
+        timestamp = execution.fetch('exec_date')
+        time = if previous_time && previous_timestamp.eql?(timestamp)
+                 previous_time
+               else
+                 parsed = execution_time(timestamp)
+                 previous_timestamp = timestamp.dup
+                 previous_time = parsed
+               end
+        yield execution, time
+      end
+    end
+    private_class_method :each_timed_execution
 
     def self.execution_id(value)
       return value if value.is_a?(Integer)

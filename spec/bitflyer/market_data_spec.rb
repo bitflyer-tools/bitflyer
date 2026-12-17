@@ -52,6 +52,39 @@ describe Bitflyer::MarketData do
     end
   end
 
+  it 'parses each consecutive run of equal timestamp strings once per traversal' do
+    first = '2026-12-03T00:00:00Z'
+    second = '2026-12-03T00:01:00Z'
+    records = [first, first.dup, second, second.dup, first].map.with_index { |date, id| execution(id, date, 100, 1) }
+
+    expect(described_class).to receive(:execution_time).with(first).exactly(4).times.and_call_original
+    expect(described_class).to receive(:execution_time).with(second).twice.and_call_original
+
+    2.times { described_class.ohlcv(records, interval: 60) }
+  end
+
+  it 'tracks changes to a timestamp buffer reused by an enumerator' do
+    records = Enumerator.new do |yielder|
+      date = +'2026-12-03T00:00:00Z'
+      yielder << execution(1, date, 100, 1)
+      yielder << execution(2, date.replace('2026-12-03T00:01:00Z'), 101, 1)
+    end
+
+    expect(described_class.ohlcv(records, interval: 60).map { |candle| candle.fetch(:start) }).to eq([
+      Time.utc(2026, 12, 3), Time.utc(2026, 12, 3, 0, 1)
+    ])
+  end
+
+  it 'validates a reused timestamp buffer after its contents become invalid' do
+    records = Enumerator.new do |yielder|
+      date = +'2026-02-28T00:00:00Z'
+      yielder << execution(1, date, 100, 1)
+      yielder << execution(2, date.replace('2026-02-29T00:00:00Z'), 101, 1)
+    end
+
+    expect { described_class.ohlcv(records, interval: 60) }.to raise_error(ArgumentError, /valid calendar date/)
+  end
+
   it 'rejects non-integer IDs even for a single execution' do
     ['2', nil, true, false, 2.5, 2.0].each do |id|
       record = execution(id, '2025-01-01T00:00:00Z', 100, 1)
