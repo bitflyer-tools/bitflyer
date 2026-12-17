@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'callback_payload_size'
+require_relative 'latest_notification_worker'
 
 module Bitflyer
   module Realtime
@@ -32,6 +33,7 @@ module Bitflyer
       def initialize(lock, &resolve_callback)
         @lock = lock
         @resolve_callback = resolve_callback
+        @disconnect_notifications = LatestNotificationWorker.new
         @callback_queue = {}
         @callback_queue.compare_by_identity
         @pending_callbacks_by_channel = {}
@@ -125,11 +127,7 @@ module Bitflyer
       def dispatch_disconnected(error, callback = @disconnected)
         return unless callback
 
-        if @disconnect_worker
-          @pending_disconnect = [error, callback]
-        else
-          start_disconnect_worker([error, callback])
-        end
+        @disconnect_notifications.dispatch { notify_disconnected(error, callback) }
       end
 
       private
@@ -234,36 +232,6 @@ module Bitflyer
         @pending_callback_counts.clear
         @pending_callback_bytes = 0
         @pending_failure_bytes = 0
-      end
-
-      def start_disconnect_worker(notification)
-        @disconnect_worker = Thread.new { deliver_disconnects(notification) }
-        @pending_disconnect = nil
-      end
-
-      def deliver_disconnects(notification)
-        # @type var notification: [untyped, disconnected_callback]?
-        while notification
-          notify_disconnected(*notification)
-          notification = next_disconnect_notification
-        end
-      ensure
-        @lock.synchronize do
-          if @disconnect_worker.equal?(Thread.current)
-            @disconnect_worker = nil
-            pending = @pending_disconnect
-            start_disconnect_worker(pending) if pending
-          end
-        end
-      end
-
-      def next_disconnect_notification
-        @lock.synchronize do
-          pending = @pending_disconnect
-          @pending_disconnect = nil
-          @disconnect_worker = nil unless pending
-          pending
-        end
       end
 
       def notify_disconnected(error, callback)
