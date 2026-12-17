@@ -111,10 +111,15 @@ module Bitflyer
         @lock.synchronize do
           reset
           bids, asks = message_sides(message)
-          @bids = snapshot_side(bids)
-          @bid_index = PriceIndex.new(descending: true, keys: @bids.keys)
-          @asks = snapshot_side(asks)
-          @ask_index = PriceIndex.new(descending: false, keys: @asks.keys)
+          bid_levels = snapshot_side(bids)
+          ask_levels = snapshot_side(asks)
+          bid_index = PriceIndex.new(descending: true, keys: bid_levels.keys)
+          ask_index = PriceIndex.new(descending: false, keys: ask_levels.keys)
+
+          @bids = bid_levels
+          @asks = ask_levels
+          @bid_index = bid_index
+          @ask_index = ask_index
           refresh_best_levels
           @state = staged ? :staged : :ready
         end

@@ -87,6 +87,32 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.top_of_book.spread).to be_nil
   end
 
+  it 'discards both sides after a malformed replacement and preserves earlier views through recovery' do
+    book
+    frame('0{}')
+    frame('431[null]')
+    board(snapshot, bids: [[8, 1]], asks: [[10, 2]])
+    view = book.current
+    top = book.top_of_book
+
+    frame(%(42["#{snapshot}",{"bids":[{"price":9,"size":3}],"asks":[{}]}]))
+    expect(book).not_to be_ready
+    expect(book.current).to be_nil
+    expect(book.top_of_book).to be_nil
+    expect(live_book.instance_variable_get(:@bids)).to be_empty
+    expect(live_book.instance_variable_get(:@asks)).to be_empty
+    expect(price_indexes.map(&:best)).to eq([nil, nil])
+
+    board(snapshot, bids: [[11, 4]], asks: [[12, 5]])
+    expect(book).to be_ready
+    expect(book.current.bids.map(&:price)).to eq([11])
+    expect(book.current.asks.map(&:price)).to eq([12])
+    expect(view.bids).to eq([top.best_bid])
+    expect(view.asks).to eq([top.best_ask])
+    expect(top.best_bid).to have_attributes(price: 8, size: 1)
+    expect(top.best_ask).to have_attributes(price: 10, size: 2)
+  end
+
   it 'indexes whole prices as integers while exposing the last supplied price' do
     book
     frame('0{}')
