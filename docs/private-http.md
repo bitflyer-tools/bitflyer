@@ -13,6 +13,10 @@ must have permission for the endpoint you call. Use `permissions` to inspect
 the permissions granted to the key. Call `client.close` to release the HTTPS
 connection when you are done.
 
+By default, the client decodes JSON integers as `Integer` and decimals as
+`Float`. To customize decimal decoding for one client, pass `decimal_class:`
+to `Bitflyer.http_private_client`. The client forwards it to `JSON.parse`.
+
 In the tables, **pagination** means the optional keywords `count`, `before`,
 and `after`, all defaulting to `nil`. `before` and `after` are exclusive record
 ID bounds. Other optional keywords default to `nil` unless shown otherwise.
@@ -126,7 +130,8 @@ with a character other than `-` after leading whitespace. Missing response field
 produce empty cells.
 Formula-like text from the API or command line gets a leading apostrophe so
 spreadsheet imports can treat it as literal text. Numeric values such as negative
-balance adjustments retain their original representation.
+balance adjustments retain their original representation, including trailing
+fractional zeros. For example, the JSON number `-20.5000` exports as `-20.5000`.
 
 | Dataset | Columns in order |
 | --- | --- |

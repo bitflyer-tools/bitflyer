@@ -7,8 +7,8 @@ module Bitflyer
   module HTTP
     module Private
       class Client # rubocop:disable Metrics/ClassLength
-        def initialize(key, secret)
-          @connection = Connection.new(key, secret)
+        def initialize(key, secret, decimal_class: nil)
+          @connection = Connection.new(key, secret, decimal_class: decimal_class)
         end
 
         def close

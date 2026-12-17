@@ -42,11 +42,12 @@ module Bitflyer
     class Connection
       @key: String?
       @secret: String?
+      @decimal_class: Class?
       @uri: URI::Generic
       @mutex: Thread::Mutex
       @http: Net::HTTP?
 
-      def initialize: (String? key, String? secret) -> void
+      def initialize: (String? key, String? secret, ?decimal_class: Class?) -> void
 
       def close: () -> void
 

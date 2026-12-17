@@ -117,9 +117,10 @@ module Bitflyer
     class RequestTimeoutError < Timeout::Error; end
 
     class Connection
-      def initialize(key, secret)
+      def initialize(key, secret, decimal_class: nil)
         @key = key
         @secret = secret
+        @decimal_class = decimal_class
         @uri = URI.parse(BASE_URL)
         @mutex = Mutex.new
         @http = nil
@@ -228,7 +229,7 @@ module Bitflyer
       def parse_body(body)
         return if body.nil?
 
-        JSON.parse(body)
+        JSON.parse(body, decimal_class: @decimal_class)
       rescue JSON::ParserError
         body
       end

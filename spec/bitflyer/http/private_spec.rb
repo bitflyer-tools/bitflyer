@@ -157,7 +157,8 @@ describe Bitflyer::HTTP::Private::Client do
     %i[LIMIT MARKET].each do |order_type|
       it "rejects #{order_type.inspect} before posting a child order" do
         connection = instance_double(Bitflyer::HTTP::Connection)
-        allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+        allow(Bitflyer::HTTP::Connection).to receive(:new)
+          .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
         expect(connection).not_to receive(:post)
 
         expect { client.send_child_order(**order.merge(child_order_type: order_type)) }
@@ -199,7 +200,8 @@ describe Bitflyer::HTTP::Private::Client do
   describe '#each_execution' do
     it 'yields fills to a block and forwards order filters on every page' do
       connection = instance_double(Bitflyer::HTTP::Connection)
-      allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+      allow(Bitflyer::HTTP::Connection).to receive(:new)
+        .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
       client = Bitflyer.http_private_client('test_key', 'test_secret')
       filters = {
         product_code: 'ETH_JPY', count: 2, after: 20,
@@ -404,7 +406,8 @@ describe Bitflyer::HTTP::Private::Client do
     let(:connection) { instance_double(Bitflyer::HTTP::Connection) }
 
     before do
-      allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+      allow(Bitflyer::HTTP::Connection).to receive(:new)
+        .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
     end
 
     {
@@ -455,7 +458,8 @@ describe Bitflyer::HTTP::Private::Client do
     let(:connection) { instance_double(Bitflyer::HTTP::Connection) }
 
     before do
-      allow(Bitflyer::HTTP::Connection).to receive(:new).with('test_key', 'test_secret').and_return(connection)
+      allow(Bitflyer::HTTP::Connection).to receive(:new)
+        .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
     end
 
     it 'rejects a nil product_code before dispatch' do

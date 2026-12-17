@@ -12,7 +12,7 @@ describe 'exe/bitflyer-export' do
     <<~'RUBY'
       require 'bitflyer'
 
-      def Bitflyer.http_private_client(key, secret)
+      def Bitflyer.http_private_client(key, secret, **)
         abort 'Unexpected client creation' if ENV['EXPORT_TEST_NO_CLIENT']
         raise 'Incorrect credentials' unless [key, secret] == %w[key secret]
 
@@ -63,11 +63,29 @@ describe 'exe/bitflyer-export' do
     Open3.capture3(env, RbConfig.ruby, '-e', command_stub, '--', exe, *args)
   end
 
+  def export_page(page, *args)
+    stub = <<~'RUBY'
+      require 'bitflyer'
+
+      class Bitflyer::HTTP::Connection
+        def send_request(_request)
+          Struct.new(:code, :body).new('200', ENV.fetch('EXPORT_TEST_PAGE'))
+        end
+      end
+
+      load ARGV.shift
+    RUBY
+    env = credentials.merge('EXPORT_TEST_PAGE' => page)
+    stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', stub, '--', exe, *args, '--max-pages', '1')
+    expect(status).to be_success, stderr
+    CSV.parse(stdout, headers: true)
+  end
+
   let(:history_page_stub) do
     <<~'RUBY'
       require 'bitflyer'
 
-      def Bitflyer.http_private_client(key, secret)
+      def Bitflyer.http_private_client(key, secret, **)
         client = Bitflyer::HTTP::Private::Client.new(key, secret)
         def client.executions(before:, **)
           before == 42 ? JSON.parse(ENV.fetch('EXPORT_TEST_NEXT_PAGE')) : [{ 'id' => 42 }]
@@ -117,6 +135,31 @@ describe 'exe/bitflyer-export' do
       %w[id currency_code trade_date event_date product_code trade_type price amount quantity commission balance order_id],
       ['29', 'JPY', nil, nil, nil, 'SELL', nil, '-20.5', nil, nil, '50', '']
     ])
+  end
+
+  it 'preserves execution decimals and escapes negative-looking text' do
+    page = <<~JSON
+      [{"id":2,"price":123456789.12345677,"size":0.5000,"commission":-0.00000001,"child_order_id":"-0.00000001"},
+       {"id":1,"price":123456789.12345678}]
+    JSON
+    rows = export_page(page, 'executions', '--product-code', 'BTC_JPY')
+
+    expect(rows['price']).to eq(%w[123456789.12345677 123456789.12345678])
+    expect(rows.first.values_at('size', 'commission', 'child_order_id')).to eq(
+      ['0.5000', '-0.00000001', "'-0.00000001"]
+    )
+  end
+
+  it 'preserves distinct balances and the original spelling of balance adjustments' do
+    page = <<~JSON
+      [{"id":2,"balance":123456789.12345677,"amount":-20.5000,"quantity":1.00E-08},
+       {"id":1,"balance":123456789.12345678,"amount":-0.00000001}]
+    JSON
+    rows = export_page(page, 'balance-history', '--currency-code', 'JPY')
+
+    expect(rows['balance']).to eq(%w[123456789.12345677 123456789.12345678])
+    expect(rows['amount']).to eq(%w[-20.5000 -0.00000001])
+    expect(rows.first['quantity']).to eq('1.00E-08')
   end
 
   it 'escapes formula-like product codes and execution record fields as text' do
