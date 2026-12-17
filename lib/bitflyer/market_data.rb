@@ -60,9 +60,17 @@ module Bitflyer
         raise ArgumentError, 'execution timestamp must contain a valid calendar date'
       end
 
-      Time.iso8601(timestamp.match?(/(?:Z|[+-]\d{2}(?::?\d{2})?)\z/i) ? timestamp : "#{timestamp}Z")
+      Time.iso8601(timestamp_with_offset(timestamp))
     end
     private_class_method :execution_time
+
+    def self.timestamp_with_offset(timestamp)
+      offset = /(?:Z|[+-]\d{2}(?::?(\d{2}))?)\z/i.match(timestamp)
+      raise ArgumentError, 'execution timestamp has invalid offset minutes' if offset && offset[1].to_i > 59
+
+      offset ? timestamp : "#{timestamp}Z"
+    end
+    private_class_method :timestamp_with_offset
 
     SIZE_PATTERN = /\A[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?\z/i
     SIZE_ERROR = 'execution size must be a finite decimal within the supported precision and exponent limits'

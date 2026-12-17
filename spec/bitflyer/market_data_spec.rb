@@ -112,6 +112,26 @@ describe Bitflyer::MarketData do
     end
   end
 
+  %w[+01:75 -00:60 +0960].each do |offset|
+    it "rejects invalid offset minutes in #{offset} before parsing the timestamp" do
+      record = execution(1, "2026-01-01T01:10:00#{offset}", 100, 1)
+      expect(Time).not_to receive(:iso8601)
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /offset/)
+    end
+  end
+
+  it 'buckets equivalent numeric offsets on the previous UTC date' do
+    executions = [
+      execution(1, '2026-01-01T00:59:00+01:59', 100, 1),
+      execution(2, '2026-01-01T00:59:00+0159', 101, 1),
+      execution(3, '2026-01-01T00:00:00+01', 102, 1)
+    ]
+
+    expect(described_class.ohlcv(executions, interval: 60)).to eq([
+      { start: Time.utc(2025, 12, 31, 23), open: 100, high: 102, low: 100, close: 102, volume: 3.0 }
+    ])
+  end
+
   it 'buckets a valid leap day execution on the previous UTC date' do
     record = execution(1, '2024-02-29T00:00:00.123456789+09:00', 100, 1)
 
