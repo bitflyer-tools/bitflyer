@@ -34,7 +34,9 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
 `WebSocketClient` wires together the realtime collaborators:
 
 - [Socket.IO session](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/socket_io_session.rb) decodes
-  packets and tracks setup and authentication.
+  packets and tracks setup and authentication. The authentication timeout starts
+  when setup is accepted, including time in the outbound queue. The session
+  ignores authentication acknowledgments until the transport starts writing the request.
 - [Connection lifecycle](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/connection_lifecycle.rb)
   manages connection attempts, shutdown, and retry backoff. Its
   [transport](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/transport.rb) manages the TLS socket

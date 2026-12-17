@@ -50,6 +50,7 @@ describe Bitflyer do
     let(:connected_at) { Time.at(1_000) }
 
     before do
+      allow(socket).to receive(:queue_text).and_yield
       allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
       allow(Time).to receive(:now).and_return(connected_at)
       allow(Process).to receive(:clock_gettime).and_call_original
@@ -306,7 +307,8 @@ describe Bitflyer do
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
       allow(socket).to receive(:send)
       allow(replacement).to receive(:on_lifecycle) { |event, &callback| callbacks[event] = callback }
-      allow(replacement).to receive_messages(send: nil, queue_text: nil)
+      allow(replacement).to receive(:send)
+      allow(replacement).to receive(:queue_text).and_yield
       allow(replacement).to receive(:connect) do
         callbacks[:open]&.call
         callbacks[:message]&.call(double(data: '0{"pingInterval":25000}'))

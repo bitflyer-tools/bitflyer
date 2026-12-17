@@ -68,6 +68,35 @@ RSpec.describe Bitflyer::Realtime::Transport do
     transport.instance_variable_get(:@observer_dispatcher).instance_variable_get(:@worker)
   end
 
+  ['430[null]', '430["denied"]'].each do |early_ack|
+    it "ignores #{early_ack} while authentication is queued and accepts success during the write" do
+      driver = instance_double(WebSocket::Driver, state: :open, close: nil)
+      transport.instance_variable_set(:@socket, socket)
+      transport.instance_variable_set(:@driver, driver)
+      allow(driver).to receive(:text) { |data| transport.write(data) }
+      allow(transport).to receive(:connect)
+      allow(described_class).to receive(:new).and_return(transport)
+      allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
+      client = Bitflyer.realtime_client('key', 'secret')
+      session = client.websocket_client
+      subscriptions = session.instance_variable_get(:@subscriptions)
+      allow(subscriptions).to receive(:subscribe_channels).and_call_original
+
+      session.handle_message(payload: double(data: '0{}'))
+      session.handle_message(payload: double(data: early_ack))
+      expect(subscriptions).not_to have_received(:subscribe_channels)
+      expect(socket).not_to have_received(:close)
+
+      expect(socket).to receive(:write).with(start_with('420["auth",')) do
+        session.handle_message(payload: double(data: '430[null]'))
+        expect(subscriptions).to have_received(:subscribe_channels).with(socket: transport, authenticated: true).once
+      end
+      transport.__send__(:flush_writes)
+    ensure
+      client&.shutdown
+    end
+  end
+
   it 'reports the HTTP status to the close observer when the upgrade is rejected' do
     receive_chunks { ["HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"] }
 
