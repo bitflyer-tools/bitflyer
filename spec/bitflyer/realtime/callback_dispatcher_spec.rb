@@ -41,13 +41,22 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
   end
 
-  it 'delivers the next queued callback when the diagnostic thread cannot start' do
+  it 'delivers the next queued callback on the same worker when the diagnostic thread cannot start' do
     described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
     allow(Thread).to receive(:new).and_call_original
     allow(Thread).to receive(:new).with($stdout).and_raise(ThreadError, 'cannot start diagnostic thread')
 
-    expect_next_callback_after_failure
+    dispatcher.enqueue_ready(transport) do
+      started << Thread.current
+      raise 'Sensitive callback details'
+    end
+    dispatcher.enqueue_ready(transport) { received << Thread.current }
+    resume << true
 
+    worker = started.pop(timeout: 5)
+    expect(worker).to be_a(Thread)
+    expect(received.pop(timeout: 5)).to eq(:running)
+    expect(received.pop(timeout: 5)).to equal(worker)
     expect(Thread).to have_received(:new).with($stdout).once
   end
 
