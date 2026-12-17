@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'timeout'
+require 'weakref'
 require_relative '../../support/blocked_stdout'
 
 RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
@@ -334,6 +336,35 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     resume << true
 
     expect(Array.new(2) { received.pop(timeout: 5) }).to eq([:running, 'fresh'])
+  end
+
+  context 'when the callback worker is idle' do
+    let(:resolve_callback) { ->(*) { ->(_message) { started << Thread.current } } }
+
+    def enqueue_tracked_callback
+      socket = Struct.new(:closed?).new(false)
+      message = [{ 'price' => 100, 'size' => 1 }]
+      lock.synchronize { dispatcher.reset(socket) }
+      dispatcher.enqueue_callback(:ticker, token, message, socket)
+      [WeakRef.new(message), WeakRef.new(socket)]
+    end
+
+    it 'releases the completed payload and lets reset release the previous transport' do
+      # Let the producer thread exit so its stack cannot keep the tracked objects alive.
+      payload, socket = Thread.new { enqueue_tracked_callback }.value
+      resume << true
+      worker = started.pop(timeout: 5)
+      expect(worker).to be_a(Thread)
+      Timeout.timeout(5) { Thread.pass while worker.status == 'run' }
+      expect(worker.status).to eq('sleep')
+
+      GC.start
+      expect(payload.weakref_alive?).to be_falsey
+      lock.synchronize { dispatcher.reset }
+      GC.start
+      expect(socket.weakref_alive?).to be_falsey
+      expect(worker).to be_alive
+    end
   end
 
   context 'when a subscription callback exits the worker' do
