@@ -256,6 +256,19 @@ describe Bitflyer::HTTP::Private::Client do
       expect(http).to have_received(:request).with(second_request).once
     end
 
+    { 100 => 'before', 101 => 'before', 90 => 'after', 89 => 'after' }.each do |id, bound|
+      it "rejects the entire advancing page when ID #{id} violates #{bound}" do
+        allow(client).to receive(:balance_history).and_return(
+          [{ 'id' => 105 }, { 'id' => 100 }], [{ 'id' => 95 }, { 'id' => id }]
+        )
+
+        yielded = []
+        expect { client.each_balance_history(after: 90) { |entry| yielded << entry.fetch('id') } }
+          .to raise_error(Bitflyer::HTTP::HistoryIdRangeError, /#{bound}/)
+        expect(yielded).to eq([105, 100])
+      end
+    end
+
     it 'replays a partial page before resuming from the completed page minimum' do
       filters = "#{path}?currency_code=JPY&count=2"
       allow(http).to receive(:request).with(have_attributes(path: "#{filters}&before=100"))

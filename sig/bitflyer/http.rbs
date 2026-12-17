@@ -14,6 +14,9 @@ module Bitflyer
     class NullHistoryIdError < TypeError
     end
 
+    class HistoryIdRangeError < RangeError
+    end
+
     class ResponseError < StandardError
       attr_reader status: Integer
       attr_reader body: String?
