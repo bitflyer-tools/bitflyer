@@ -39,6 +39,16 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
   end
 
+  it 'delivers the next queued callback when the diagnostic thread cannot start' do
+    described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
+    allow(Thread).to receive(:new).and_call_original
+    allow(Thread).to receive(:new).with($stdout).and_raise(ThreadError, 'cannot start diagnostic thread')
+
+    expect_next_callback_after_failure
+
+    expect(Thread).to have_received(:new).with($stdout).once
+  end
+
   it 'delivers the next queued callback when stdout is disconnected' do
     original_stdout = $stdout
     IO.pipe do |reader, writer|
