@@ -22,17 +22,19 @@ describe 'exe/bitflyer-record-executions' do
       require 'bitflyer'
       require 'io/nonblock'
 
-      if ENV['CALLBACK_OVERFLOW']
-        OVERFLOW = Queue.new
+      if ENV['CALLBACK_OVERFLOW'] || ENV['DISCONNECT_ON_WAIT']
+        STDOUT_BLOCKED = Queue.new
 
         def STDOUT.wait_writable(...)
-          unless @reported_overflow
-            @reported_overflow = true
-            OVERFLOW << true
+          unless @reported_wait
+            @reported_wait = true
+            STDOUT_BLOCKED << true
           end
           super
         end
+      end
 
+      if ENV['CALLBACK_OVERFLOW']
         def STDERR.write_nonblock(message, ...)
           if message.include?('Callback queue overflow') && !@waited
             @waited = true
@@ -74,7 +76,7 @@ describe 'exe/bitflyer-record-executions' do
         attr_accessor :disconnected, :subscription_failed
 
         def take_callback_overflow
-          ENV['CALLBACK_OVERFLOW'] && OVERFLOW.pop(timeout: 0)
+          ENV['CALLBACK_OVERFLOW'] && STDOUT_BLOCKED.pop(timeout: 0)
         end
 
         def subscribe(channel, &callback)
@@ -90,6 +92,10 @@ describe 'exe/bitflyer-record-executions' do
             callback.call
             if ENV['REJECT_SUBSCRIPTION']
               subscription_failed.call(@channel, 'invalid channel')
+            elsif ENV['DISCONNECT_ON_WAIT']
+              Thread.new { @callback.call(execution_batch) }
+              STDOUT_BLOCKED.pop
+              disconnected.call(EOFError.new('connection lost'))
             else
               @callback.call(execution_batch)
               next if ENV['CALLBACK_OVERFLOW']
@@ -174,6 +180,21 @@ describe 'exe/bitflyer-record-executions' do
       Process.kill('TERM', process.pid)
       expect(process.value).to be_success
       expect(output.read).to be_empty
+    end
+  end
+
+  it 'reports a disconnect and shuts down while stdout remains full' do
+    env = { 'BLOCK_STDOUT' => '1', 'DISCONNECT_ON_WAIT' => '1' }
+    run_recorder(env:) do |input, _output, error, process|
+      input.puts
+      2.times { error.gets }
+      expect(error.wait_readable(2)).not_to be_nil
+      expect(error.gets).to include('Disconnected (possible data gap): connection lost')
+
+      Process.kill('TERM', process.pid)
+      expect(process.join(2)).not_to be_nil
+      expect(process.value).to be_success
+      expect(error.read).to eq("Stub client shut down\n")
     end
   end
 
