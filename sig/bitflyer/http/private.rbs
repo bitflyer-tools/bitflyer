@@ -4,7 +4,7 @@ module Bitflyer
       class Client
         @connection: Connection
 
-        def initialize: (String key, String secret) -> void
+        def initialize: (String key, String secret, ?decimal_class: Class?) -> void
 
         def close: () -> void
 

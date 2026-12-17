@@ -28,7 +28,11 @@ Optional query parameters set to `nil` are omitted from the request. For
 execution history, `before` and `after` are exclusive execution ID bounds.
 `each_execution` uses the lowest ID from each page as the next `before`
 cursor. A page containing a null ID raises `Bitflyer::HTTP::NullHistoryIdError`
-before yielding any rows from that page. Set `max_pages: 0` to skip all requests.
+before yielding any rows from that page.
+If the lowest ID is at or above `before`, iteration stops. Otherwise, any ID
+at or above `before` or at or below `after` raises `Bitflyer::HTTP::HistoryIdRangeError`
+before the iterator yields any rows from that page.
+Set `max_pages: 0` to skip all requests.
 For funding rate history, pass `from` and `to` as UTC timestamp strings.
 
 Call `client.close` to release the client's HTTPS connection. A later
@@ -63,8 +67,8 @@ or finite floats), and `:volume` (the total execution size as a Float).
 Buckets start at multiples of the interval from the Unix epoch. A trade at
 the end of one bucket belongs to the next. Timestamps without an offset are
 interpreted as UTC. Execution timestamps raise `ArgumentError` if the supplied
-calendar date is invalid, the timestamp exceeds 64 bytes, or the fractional
-seconds exceed nine digits. Open and close follow
+calendar date is invalid, the timezone offset minutes exceed 59, the timestamp
+exceeds 64 bytes, or the fractional seconds exceed nine digits. Open and close follow
 execution timestamps, with lower execution IDs first when timestamps tie.
 
 Execution sizes accept integers, finite floats, and decimal strings with an

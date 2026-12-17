@@ -13,6 +13,10 @@ must have permission for the endpoint you call. Use `permissions` to inspect
 the permissions granted to the key. Call `client.close` to release the HTTPS
 connection when you are done.
 
+By default, the client decodes JSON integers as `Integer` and decimals as
+`Float`. To customize decimal decoding for one client, pass `decimal_class:`
+to `Bitflyer.http_private_client`. The client forwards it to `JSON.parse`.
+
 In the tables, **pagination** means the optional keywords `count`, `before`,
 and `after`, all defaulting to `nil`. `before` and `after` are exclusive record
 ID bounds. Other optional keywords default to `nil` unless shown otherwise.
@@ -82,6 +86,9 @@ Both `send_child_order` and `send_parent_order` send `"GTC"` when you omit
 Both streaming methods fetch pages on demand and use the lowest ID on each
 page as the next exclusive `before` cursor. A page containing a null ID raises
 `Bitflyer::HTTP::NullHistoryIdError` before yielding any rows from that page.
+If the lowest ID is at or above `before`, iteration stops. Otherwise, any ID
+at or above `before` or at or below `after` raises `Bitflyer::HTTP::HistoryIdRangeError`
+before the iterator yields any rows from that page.
 Omit the block to get an enumerator.
 Set `max_pages: 0` to skip all requests.
 
@@ -123,7 +130,8 @@ with a character other than `-` after leading whitespace. Missing response field
 produce empty cells.
 Formula-like text from the API or command line gets a leading apostrophe so
 spreadsheet imports can treat it as literal text. Numeric values such as negative
-balance adjustments retain their original representation.
+balance adjustments retain their original representation, including trailing
+fractional zeros. For example, the JSON number `-20.5000` exports as `-20.5000`.
 
 | Dataset | Columns in order |
 | --- | --- |
@@ -134,6 +142,11 @@ Use `--before ID` for an exclusive upper bound and `--after ID` for an exclusive
 lower bound. `--count` sets the page size. `--max-pages` defaults to 10 and accepts
 0 for a header-only export. A successful run can stop at its page budget while
 older records are still available.
+
+Run `bitflyer-export --version` to print the gem version to stdout and exit
+with status 0. You can also pass `--version` after `executions` or
+`balance-history`. None of these commands require credentials or create an
+HTTP client.
 
 Check the exit status before processing a redirected file. The command exits
 with 0 on success, 2 for invalid arguments or missing credentials, and 1 for an

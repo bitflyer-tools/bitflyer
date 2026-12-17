@@ -71,16 +71,10 @@ end
 module Bitflyer
   module Realtime
     class CloseObserverDispatcher
-      type notification = [observer, untyped]
-
-      @lock: Mutex
-      @worker: Thread?
-      @pending: notification?
+      @notifications: LatestNotificationWorker
 
       private
 
-      def start_worker: (notification) -> void
-      def drain: (notification?) -> void
       def deliver: (observer, untyped) -> void
     end
   end

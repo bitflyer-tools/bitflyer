@@ -30,6 +30,21 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'close observer dispatch' do
     @client&.shutdown
   end
 
+  it 'reconnects and delivers a subsequent disconnect while the close observer is blocked' do
+    original = @client.websocket_client
+    original.on(:close) do |reason|
+      observed << reason
+      release.pop
+    end
+    original.close_for_shutdown
+    expect(observed.pop(timeout: 5)).to equal(reasons.first)
+
+    replacement = reconnect_until_ready
+    @client.disconnected = ->(error) { observed << error }
+    replacement.close_for_shutdown
+    expect(observed.pop(timeout: 5)).to equal(reasons[1])
+  end
+
   it 'keeps only the latest pending close across replacements and continues after an observer raises' do
     original = @client.websocket_client
     original.on(:close) do |reason|

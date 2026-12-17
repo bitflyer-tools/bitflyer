@@ -83,10 +83,40 @@ cursor examples and the public endpoint's history limit.
 ## Realtime authentication fails
 
 Set the [`disconnected` callback](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#connection-status-monitoring)
-to inspect the authentication error. If bitFlyer rejects authentication, the
-client closes the connection and stops reconnecting. Check the API key and
-secret, then call `shutdown` and create a new realtime client with the
-corrected credentials.
+to inspect the authentication error. If bitFlyer rejects authentication or
+the authentication acknowledgment contains malformed JSON, the client closes
+the connection, calls `disconnected` with a `RuntimeError`, and stops reconnecting.
+For example, the frame `430[` produces `Authentication failed: [`.
+
+Check the API key and secret if bitFlyer rejects your credentials. Malformed
+JSON alone does not mean the credentials are incorrect. In either case, call
+`shutdown` and create a new realtime client to retry.
+
+If no acknowledgment arrives within 10 seconds, the client closes the
+connection and retries automatically. Malformed JSON in an event payload
+only causes the client to discard that event.
+
+## Why are realtime events missing while the client stays connected?
+
+The client runs market data callbacks one at a time across all channels.
+A slow callback can fill the queue while the client continues reading
+messages. The client drops a new callback if adding it would exceed 1,024
+pending callbacks or 8 MiB of pending market data measured as compact JSON.
+
+Check for drops periodically from your application's main loop:
+
+```ruby
+warn 'Realtime events may be missing' if client.take_callback_overflow
+```
+
+Reading the flag clears it. A `true` result means at least one callback was
+dropped since the last check, even if the client has since reconnected.
+The flag does not identify the channel or count the drops.
+
+Move slow work such as file writes out of callbacks and
+[unsubscribe](realtime.md#register-and-remove-callbacks) from channels you
+no longer need. If you record executions, compare the IDs you saved with
+[public execution history](public-http.md) to check for missing trades.
 
 ## The realtime order book returns `nil` after a disconnect
 

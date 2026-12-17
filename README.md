@@ -76,8 +76,8 @@ Pass your API key and secret as positional arguments when creating an authentica
 | HTTP | `Bitflyer.http_public_client` | `Bitflyer.http_private_client(key, secret)` |
 | Realtime | `Bitflyer.realtime_client` | `Bitflyer.realtime_client(key, secret)` |
 
-The gem takes credentials from these arguments. To keep credentials in environment
-variables, read them in your application and pass them to the client:
+The Ruby client factories do not read environment variables. If you store
+credentials in the environment, read them in your application:
 
 ```ruby
 require 'bitflyer'
@@ -86,6 +86,14 @@ key = ENV.fetch('BITFLYER_API_KEY')
 secret = ENV.fetch('BITFLYER_API_SECRET')
 private_client = Bitflyer.http_private_client(key, secret)
 ```
+
+On `master`, two commands read `BITFLYER_API_KEY` and `BITFLYER_API_SECRET` directly:
+
+- [`bitflyer-console`](docs/getting-started.md#use-the-interactive-console-from-a-checkout)
+  provides a `public_client` and adds a `private_client` when both variables are set.
+- [`bitflyer-export`](docs/private-http.md#export-account-history-as-csv)
+  requires both variables to export account history. If either is missing or blank,
+  the command exits with status 2 before making a request.
 
 See [Troubleshooting](docs/troubleshooting.md) for authentication and connection errors.
 
@@ -505,8 +513,12 @@ A `StandardError` raised by `disconnected` is reported to standard error. Automa
 Each client runs one asynchronous `disconnected` callback at a time and retains at most one pending
 notification. A new notification replaces any pending one while the worker is busy.
 
-If the server rejects authentication, the client closes the connection and passes a `RuntimeError` with the server response to `disconnected`. Authentication rejection stops automatic reconnection.
-If the rejection occurs before callback registration, assigning `disconnected` delivers the pending error synchronously, once.
+If the server rejects authentication or the authentication acknowledgment contains malformed
+JSON, the client closes the connection, passes a `RuntimeError` with the response to
+`disconnected`, and stops automatic reconnection. To retry, call `shutdown` and create a new
+realtime client.
+If authentication fails before callback registration, assigning `disconnected` delivers the
+pending error synchronously, once.
 
 Call `client.shutdown` when you finish using a realtime client. It stops automatic reconnection, closes the connection, and stops the monitoring thread. You can call it more than once, including from a `ready` or subscription callback.
 Concurrent calls wait for the connection to close.
@@ -524,9 +536,9 @@ If a callback exits the worker with `Thread.exit`, a new worker delivers pending
 If an event callback raises a `StandardError`, a separate worker attempts to write a fixed
 diagnostic to standard output while callback delivery continues. All realtime clients share
 one diagnostic writer, and new diagnostics are dropped while a write is in progress.
-The frame reader discards malformed JSON and skips failed order-book updates without writing
-error diagnostics. A failed update invalidates the book until a valid snapshot arrives, and any
-registered raw callback still receives the original message.
+The frame reader discards event payloads with malformed JSON and skips failed order-book
+updates without writing error diagnostics. A failed update invalidates the book until a valid
+snapshot arrives, and any registered raw callback still receives the original message.
 Disconnecting or shutting down discards pending callbacks from that connection and allows any
 callback already running to finish.
 

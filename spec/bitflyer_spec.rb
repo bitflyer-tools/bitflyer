@@ -307,8 +307,8 @@ describe Bitflyer do
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
       allow(socket).to receive(:send)
       allow(replacement).to receive(:on_lifecycle) { |event, &callback| callbacks[event] = callback }
-      allow(replacement).to receive(:send)
       allow(replacement).to receive(:queue_text).and_yield
+      allow(replacement).to receive(:send) { |_, &before_write| before_write.call }
       allow(replacement).to receive(:connect) do
         callbacks[:open]&.call
         callbacks[:message]&.call(double(data: '0{"pingInterval":25000}'))
