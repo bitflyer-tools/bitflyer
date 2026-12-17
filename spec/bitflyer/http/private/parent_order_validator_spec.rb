@@ -18,7 +18,8 @@ describe Bitflyer::HTTP::Private.const_get(:ParentOrderValidator, false) do
       [count - 1, count + 1].each do |invalid_count|
         it "rejects #{invalid_count} conditions for #{order_method}" do
           expect { described_class.validate_parent_order_condition_count(order_method, invalid_count) }
-            .to raise_error(ArgumentError, "#{order_method} requires exactly #{count} in parameters (got #{invalid_count})")
+            .to raise_error(ArgumentError,
+                            "#{order_method} requires exactly #{count} in parameters (got #{invalid_count})")
         end
       end
     end
@@ -73,7 +74,7 @@ describe Bitflyer::HTTP::Private.const_get(:ParentOrderValidator, false) do
       extra_fields.each do |field|
         it "requires #{field} for a #{condition_type} condition" do
           condition = fields.merge('condition_type' => condition_type, 'offset' => 1,
-                                    'price' => 100, 'trigger_price' => 100).merge(field => nil)
+                                   'price' => 100, 'trigger_price' => 100).merge(field => nil)
 
           expect { described_class.validate_parent_order_condition(condition) }
             .to raise_error(ArgumentError, "#{field} is required in a parent order condition")
