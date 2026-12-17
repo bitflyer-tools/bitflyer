@@ -30,6 +30,14 @@ describe Bitflyer::HTTP::Connection do
       expect(result.body).to eq({ 'status' => 'ok' })
     end
 
+    context 'when the response contains JSON numbers' do
+      let(:response_body) { '[42,-20.5000]' }
+
+      it 'returns integers and floats by default' do
+        expect(connection.get('/v1/example').body).to match([an_instance_of(Integer), an_instance_of(Float)])
+      end
+    end
+
     context 'when the response body is invalid JSON' do
       let(:response_body) { '{"status":' }
 
