@@ -3,7 +3,7 @@
 module Bitflyer
   module Realtime
     class Heartbeat
-      PingWrite = Struct.new(:acknowledged)
+      PingWrite = Struct.new(:state)
       private_constant :PingWrite
 
       attr_accessor :ping_interval, :ping_timeout, :last_pong_at
@@ -60,13 +60,15 @@ module Bitflyer
 
       def receive_pong(socket: @connection.transport)
         @connection.synchronize do
-          return if @connection.inactive? || !socket || !@connection.transport.equal?(socket)
+          return unless current_socket?(socket)
 
           deadline = @pong_deadline
           return if deadline && monotonic_milliseconds >= deadline
 
           ping = @ping_write
-          ping.acknowledged = true if ping
+          return if ping&.state == :scheduled
+
+          ping.state = :acknowledged if ping
           @pong_deadline = nil
           @last_pong_at = Time.now.to_i
         end
@@ -83,21 +85,34 @@ module Bitflyer
 
       private
 
+      def current_socket?(socket)
+        socket && @connection.transport.equal?(socket) && !@connection.inactive?
+      end
+
       def write_ping(socket, ping)
         completion = -> { finish_ping(ping, monotonic_milliseconds) }
-        sent = socket.send('2', after_write: completion)
+        sent = socket.send('2', after_write: completion) { start_write(ping) }
         @log.call 'Sent ping' if sent
       ensure
         finish_ping(ping, nil)
       end
 
+      def start_write(ping)
+        @connection.synchronize do
+          return false unless @ping_write.equal?(ping)
+
+          ping.state = :writing
+          true
+        end
+      end
+
       def begin_ping(socket)
         @connection.synchronize do
-          return unless @connection.transport.equal?(socket) && !@connection.inactive?
+          return unless current_socket?(socket)
           return if @ping_write || @pong_deadline
           return unless ping_due?
 
-          @ping_write = PingWrite.new(false)
+          @ping_write = PingWrite.new(:scheduled)
         end
       end
 
@@ -117,7 +132,7 @@ module Bitflyer
           @last_ping_monotonic = sent_at
           @last_ping_at = Time.now.to_i
           timeout = @ping_timeout
-          @pong_deadline = sent_at + timeout if timeout && !ping.acknowledged
+          @pong_deadline = sent_at + timeout if timeout && ping.state != :acknowledged
         end
       end
 

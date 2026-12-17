@@ -116,9 +116,10 @@ module Bitflyer
     end
 
     class Heartbeat
-      class PingWrite < Struct[bool]
-        def self.new: (bool acknowledged) -> instance
-        attr_accessor acknowledged: bool
+      class PingWrite < Struct[Symbol]
+        type state = :scheduled | :writing | :acknowledged
+        def self.new: (state) -> instance
+        attr_accessor state: state
       end
 
       @connection: ConnectionLifecycle
@@ -143,7 +144,9 @@ module Bitflyer
 
       private
 
+      def current_socket?: (Transport?) -> boolish
       def write_ping: (Transport, PingWrite) -> void
+      def start_write: (PingWrite) -> bool
       def begin_ping: (Transport) -> PingWrite?
       def ping_due?: () -> boolish
       def finish_ping: (PingWrite, Integer?) -> void
