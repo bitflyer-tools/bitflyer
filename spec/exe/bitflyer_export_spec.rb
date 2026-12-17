@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'bitflyer/version'
 require 'csv'
 require 'open3'
 require 'rbconfig'
@@ -239,6 +240,17 @@ describe 'exe/bitflyer-export' do
     expect(status.exitstatus).to eq(2)
     expect(stdout).to be_empty
     expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
+  end
+
+  [%w[--version], %w[executions --version], %w[balance-history --version]].each do |args|
+    it "prints the gem version without credentials or a client (#{args.join(' ')})" do
+      env = credentials.transform_values { nil }.merge('EXPORT_TEST_NO_CLIENT' => '1')
+      stdout, stderr, status = run_export(*args, env: env)
+
+      expect(status.exitstatus).to eq(0), stderr
+      expect(stdout).to eq("bitflyer-export #{Bitflyer::VERSION}\n")
+      expect(stderr).to be_empty
+    end
   end
 
   it 'shows help without credentials' do

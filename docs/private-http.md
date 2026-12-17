@@ -135,6 +135,11 @@ lower bound. `--count` sets the page size. `--max-pages` defaults to 10 and acce
 0 for a header-only export. A successful run can stop at its page budget while
 older records are still available.
 
+Run `bitflyer-export --version` to print the gem version to stdout and exit
+with status 0. You can also pass `--version` after `executions` or
+`balance-history`. None of these commands require credentials or create an
+HTTP client.
+
 Check the exit status before processing a redirected file. The command exits
 with 0 on success, 2 for invalid arguments or missing credentials, and 1 for an
 export failure. A history response that is not an array also causes an export
