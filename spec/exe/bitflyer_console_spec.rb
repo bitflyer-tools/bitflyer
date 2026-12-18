@@ -52,7 +52,7 @@ describe 'exe/bitflyer-console' do
       expect(status.success?).to be(true), stderr
       expect(stdout).to include('public_client is ready.')
       expect(stdout.lines(chomp: true)).to include('PUBLIC_CLIENT_CLASS=Bitflyer::HTTP::Public::Client',
-                                                 'PRIVATE_CLIENT_CLASS=nil')
+                                                   'PRIVATE_CLIENT_CLASS=nil')
     end
   end
 
@@ -62,7 +62,7 @@ describe 'exe/bitflyer-console' do
     expect(status.success?).to be(true), stderr
     expect(stdout).to include('public_client and private_client are ready')
     expect(stdout.lines(chomp: true)).to include('PUBLIC_CLIENT_CLASS=Bitflyer::HTTP::Public::Client',
-                                               'PRIVATE_CLIENT_CLASS=Bitflyer::HTTP::Private::Client')
+                                                 'PRIVATE_CLIENT_CLASS=Bitflyer::HTTP::Private::Client')
   end
 
   it 'leaves persistent history untouched in an authenticated interactive session' do

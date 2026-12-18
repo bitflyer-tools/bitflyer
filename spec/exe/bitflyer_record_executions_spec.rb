@@ -203,13 +203,41 @@ describe 'exe/bitflyer-record-executions' do
     run_recorder(env:) do |input, output, error, process|
       input.puts
       diagnostics = 3.times.map { error.gets }
-      expect(diagnostics.last).to match(/Callback queue overflow \(possible data gap\) for lightning_executions_BTC_JPY/)
+      expect(diagnostics.last).to include(
+        'Callback queue overflow (possible data gap) for lightning_executions_BTC_JPY'
+      )
       expect(JSON.parse(output.gets)).to eq('payload' => 'x' * (2 * 1024 * 1024))
 
       Process.kill('TERM', process.pid)
       expect(process.value).to be_success
       expect(output.read).to be_empty
       expect(error.read).to eq("Stub client shut down\n")
+    end
+  end
+
+  shared_examples 'a graceful recorder shutdown' do |signal|
+    it "preserves the batch and shuts down on SIG#{signal}" do
+      run_recorder do |input, output, error, process|
+        input.puts
+        records = 2.times.map { JSON.parse(output.gets) }
+        expect(records).to eq(executions)
+        expect(Bitflyer::MarketData.ohlcv(records, interval: 60)).to contain_exactly(
+          start: Time.utc(2025), open: 100, high: 110, low: 100, close: 110, volume: 1.0
+        )
+
+        diagnostics = 4.times.map { error.gets }
+        expected = [
+          /\A\S+Z Connecting for lightning_executions_BTC_JPY/,
+          /\A\S+Z Connection ready/,
+          /\A\S+Z Disconnected \(possible data gap\): connection lost/,
+          /\A\S+Z Connection ready/
+        ]
+        expect(diagnostics).to match(expected)
+        Process.kill(signal, process.pid)
+        expect(process.value).to be_success
+        expect(output.read).to be_empty
+        expect(error.read).to eq("Stub client shut down\n")
+      end
     end
   end
 
@@ -227,28 +255,7 @@ describe 'exe/bitflyer-record-executions' do
       end
     end
 
-    it "preserves the batch and shuts down on SIG#{signal}" do
-      run_recorder do |input, output, error, process|
-        input.puts
-        records = 2.times.map { JSON.parse(output.gets) }
-        expect(records).to eq(executions)
-        expect(Bitflyer::MarketData.ohlcv(records, interval: 60)).to contain_exactly(
-          start: Time.utc(2025), open: 100, high: 110, low: 100, close: 110, volume: 1.0
-        )
-
-        diagnostics = 4.times.map { error.gets }
-        expect(diagnostics).to match([
-          /\A\S+Z Connecting for lightning_executions_BTC_JPY/,
-          /\A\S+Z Connection ready/,
-          /\A\S+Z Disconnected \(possible data gap\): connection lost/,
-          /\A\S+Z Connection ready/
-        ])
-        Process.kill(signal, process.pid)
-        expect(process.value).to be_success
-        expect(output.read).to be_empty
-        expect(error.read).to eq("Stub client shut down\n")
-      end
-    end
+    include_examples 'a graceful recorder shutdown', signal
 
     it "shuts down on SIG#{signal} while the stdout pipe stays open and unread" do
       run_recorder(env: { 'BLOCK_STDOUT' => '1' }) do |input, output, error, process|
