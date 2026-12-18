@@ -10,11 +10,18 @@ module Bitflyer
 
       # @type var buckets: Hash[Integer, Bucket]
       buckets = {}
+      # @type var previous_value: (Integer | Float | String)?
+      previous_value = nil
+      size = 0r
       each_timed_execution(executions) do |execution, time|
         # @type var order: Bucket::order
         start = time.to_i.div(interval) * interval
         price = execution_price(execution.fetch('price'))
-        size = execution_size(execution.fetch('size'))
+        value = execution.fetch('size')
+        unless value.is_a?(Float) && value.eql?(previous_value)
+          size = execution_size(value)
+          previous_value = value
+        end
         order = [time, execution_id(execution.fetch('id'))]
 
         bucket = buckets[start]

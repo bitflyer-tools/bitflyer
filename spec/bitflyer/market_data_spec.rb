@@ -194,6 +194,23 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(0.0)
   end
 
+  it 'converts each consecutive run of equal float sizes once per traversal' do
+    sizes = [0.1, 0.1, 0.2, 0.2, 0.1, 1, 0.1, '-1.9', 0.1]
+    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class).to receive(:float_size).with(0.1).exactly(8).times.and_call_original
+    expect(described_class).to receive(:float_size).with(0.2).twice.and_call_original
+
+    2.times { expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0) }
+  end
+
+  it 'validates changed sizes after repeated floats' do
+    [Float::NAN, Float::INFINITY, -Float::INFINITY, Rational(1)].each do |invalid|
+      records = [1.0, 1.0, invalid].map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+      expect { described_class.ohlcv(records, interval: 60) }.to raise_error(ArgumentError, /execution size/)
+    end
+  end
+
   it 'accepts finite float extremes without validating them as strings' do
     expect(described_class).not_to receive(:validated_size_decimal)
 
