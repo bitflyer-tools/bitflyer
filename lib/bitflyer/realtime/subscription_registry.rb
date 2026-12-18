@@ -121,6 +121,21 @@ module Bitflyer
         additions.each { |channel| enqueue_subscription(channel, socket) }
       end
 
+      def schedule_subscriptions(channels, socket)
+        first_id = @next_subscription_sequence
+        queue_subscriptions(channels, socket)
+        begin
+          yield
+        rescue StandardError
+          (first_id...@next_subscription_sequence).each do |id|
+            @subscription_commands.delete(id)
+            remove_pending_subscription(@pending_subscriptions.fetch(id).first)
+          end
+          @next_subscription_sequence = first_id
+          raise
+        end
+      end
+
       def check_cancellation_capacity(channels)
         return if setup_deadline_reached?
 
