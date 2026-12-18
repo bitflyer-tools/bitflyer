@@ -2963,18 +2963,30 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     it_behaves_like 'a rejected authentication response', '[]'
     it_behaves_like 'a rejected authentication response', '['
 
-    it 'reports malformed authentication JSON to disconnected and stops reconnecting' do
+    ['[', '[null/*comment*/]', "[null//comment\n]"].each do |response|
+      it "closes the connection, reports #{response.inspect} and stops reconnecting" do
+        receive_frame('0{}')
+        receive_frame("430#{response}")
+
+        errors = []
+        client.disconnected = ->(error) { errors << error }
+
+        allow(socket).to receive(:reconnectable?).and_return(true)
+        client.reconnect
+
+        expect(socket).to have_received(:close).once
+        expect(socket).to have_received(:connect).once
+        expect(errors).to match([
+          an_instance_of(RuntimeError).and(have_attributes(message: "Authentication failed: #{response}"))
+        ])
+      end
+    end
+
+    it 'accepts comment-like text inside authentication response strings' do
       receive_frame('0{}')
-      receive_frame('430[')
+      receive_frame('430[null,"escaped \\" // text /* more */"]')
 
-      errors = []
-      client.disconnected = ->(error) { errors << error }
-
-      allow(socket).to receive(:reconnectable?).and_return(true)
-      client.reconnect
-
-      expect(socket).to have_received(:connect).once
-      expect(errors).to match([an_instance_of(RuntimeError).and(have_attributes(message: 'Authentication failed: ['))])
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
     end
 
     it 'reports the authentication rejection even when closing the socket fails' do
