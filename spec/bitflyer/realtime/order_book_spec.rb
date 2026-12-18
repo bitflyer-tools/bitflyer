@@ -132,6 +132,23 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.current.asks).to be_empty
   end
 
+  it 'indexes adjacent fractional bids as floats and updates each independently' do
+    book
+    frame('0{}')
+    frame('431[null]')
+    price = 1.1
+    board(snapshot, bids: [[price, 1], [price.next_float, 2]])
+    expect(price_indexes.first.best).to eql(price.next_float)
+    expect(book.current.bids.map(&:price)).to eql([price.next_float, price])
+
+    board(delta, bids: [[price, 3]])
+    expect(book.current.bids.map(&:size)).to eql([2, 3])
+
+    board(delta, bids: [[price.next_float, 0]])
+    expect(price_indexes.first.best).to eql(price)
+    expect(book.current.bids.map(&:price)).to eql([price])
+  end
+
   it 'keeps adjacent fractional prices and large integers distinct in price order' do
     book
     frame('0{}')
