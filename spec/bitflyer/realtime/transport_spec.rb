@@ -253,6 +253,19 @@ RSpec.describe Bitflyer::Realtime::Transport do
       stalled << true
     end
 
+    it 'closes the socket and notifies the observer when writing the close frame fails' do
+      incoming << frame('ready')
+      expect(messages.pop(timeout: 2)).to eq('ready')
+      allow(socket).to receive(:write).and_raise(Errno::EPIPE)
+
+      transport.close
+
+      expect(socket).to have_received(:write).with(start_with("\x88".b)).once
+      expect(socket).to have_received(:close).once
+      expect(transport).to be_closed
+      expect(disconnects.pop(timeout: 2)).to eq([nil])
+    end
+
     it 'writes a queued pong before replying to a peer close' do
       opcodes = Queue.new
       allow(socket).to receive(:write) { |request| opcodes << (request.getbyte(0) & 0x0f) }
