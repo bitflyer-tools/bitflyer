@@ -258,7 +258,7 @@ module Bitflyer
         return price if price.is_a?(Integer)
 
         integer = price.to_i
-        price == integer ? integer : price.to_r
+        price == integer ? integer : price
       end
 
       def parse_level(entry)

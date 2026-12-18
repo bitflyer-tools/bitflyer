@@ -2,7 +2,7 @@ module Bitflyer
   module Realtime
     class OrderBook
       type number = Integer | Float
-      type price_key = Integer | Rational
+      type price_key = number
 
       class Level
         attr_reader price: number
