@@ -171,8 +171,8 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     stub_const("#{described_class}::CALLBACK_QUEUE_LIMIT", 1)
     stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 1)
     dispatcher.enqueue_callback(:ticker, token, 'discarded', transport)
-    dispatcher.enqueue_failure(transport, 0) { received << :failure }
-    dispatcher.enqueue_failure(transport, 0) { received << :dropped_failure }
+    dispatcher.enqueue_failure(transport, :other, 0) { received << :failure }
+    dispatcher.enqueue_failure(transport, :other, 0) { received << :dropped_failure }
     dispatcher.enqueue_callback(:ticker, token, 'dropped', transport)
     lock.synchronize { dispatcher.discard_channel_callbacks(:ticker) }
     dispatcher.enqueue_callback(:ticker, token, 'fresh', transport)
@@ -204,7 +204,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     stub_const("#{described_class}::CALLBACK_PAYLOAD_LIMIT", 4)
     dispatcher.enqueue_callback(:removed, token, 3, transport)
     dispatcher.enqueue_callback(:kept, token, 1, transport)
-    dispatcher.enqueue_failure(transport, 0) { received << :failure }
+    dispatcher.enqueue_failure(transport, :other, 0) { received << :failure }
     dispatcher.enqueue_callback(:removed, token, 3, transport)
     dispatcher.enqueue_ready(transport) { received << :ready }
     dispatcher.enqueue_callback(:kept, token, 2, transport)
@@ -230,6 +230,22 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
 
     expect(JSON).not_to have_received(:generate)
     expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, pending, :ready])
+  end
+
+  it 'reclaims failure count and bytes on cancellation while preserving notification order' do
+    stub_const("#{described_class}::FAILURE_NOTIFICATION_QUEUE_LIMIT", 3)
+    stub_const("#{described_class}::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 4)
+    notifications.failure(transport, :first, 1)
+    notifications.failure(transport, :removed, 10)
+    dispatcher.enqueue_ready(transport) { received << :ready }
+    notifications.failure(transport, :second, 2)
+    lock.synchronize { dispatcher.discard_channel_callbacks(:removed) }
+    notifications.failure(transport, :removed, 20)
+    resume << true
+
+    expect(Array.new(5) { received.pop(timeout: 5) }).to eq(
+      [:running, [:first, 1], :ready, [:second, 2], [:removed, 20]]
+    )
   end
 
   it 'drops repeated failures over the remaining byte budget and admits exact fits in FIFO order' do
@@ -338,7 +354,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   it 'discards queued work from the previous transport while its running callback finishes' do
     replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false)
     dispatcher.enqueue_callback(:ticker, token, 'stale', transport)
-    dispatcher.enqueue_failure(transport, 'stale') { received << :stale_failure }
+    dispatcher.enqueue_failure(transport, :other, 'stale') { received << :stale_failure }
     lock.synchronize { dispatcher.reset(replacement) }
     dispatcher.enqueue_callback(:ticker, token, 'late', transport)
     dispatcher.enqueue_callback(:ticker, token, 'fresh', replacement)
