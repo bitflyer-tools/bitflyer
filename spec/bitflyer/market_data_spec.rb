@@ -204,6 +204,34 @@ describe Bitflyer::MarketData do
     2.times { expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0) }
   end
 
+  it 'converts each consecutive run of equal decimal strings once per traversal' do
+    sizes = ['0.1', '0.1'.dup, '0.2', '0.2'.dup, '0.1', 1, '0.1', -2.0, '0.1', '0.1'.dup]
+    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class).to receive(:validated_size_decimal).with('0.1').exactly(8).times.and_call_original
+    expect(described_class).to receive(:validated_size_decimal).with('0.2').twice.and_call_original
+
+    2.times { expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0) }
+  end
+
+  it 'tracks changes to a size buffer reused by an enumerator' do
+    buffer = +''
+    records = %w[0.1 0.1 0.2].lazy.with_index.map do |size, id|
+      execution(id, '2026-12-03T00:00:00Z', 100, buffer.replace(size))
+    end
+
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.4)
+  end
+
+  it 'validates a reused size buffer after its contents become invalid' do
+    buffer = +''
+    records = %w[0.1 0.1 invalid].lazy.with_index.map do |size, id|
+      execution(id, '2026-12-03T00:00:00Z', 100, buffer.replace(size))
+    end
+
+    expect { described_class.ohlcv(records, interval: 60) }.to raise_error(ArgumentError, /execution size/)
+  end
+
   it 'validates changed sizes after repeated floats' do
     [Float::NAN, Float::INFINITY, -Float::INFINITY, Rational(1)].each do |invalid|
       records = [1.0, 1.0, invalid].map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
