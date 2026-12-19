@@ -45,6 +45,7 @@ module Bitflyer
       def expire_runtime_subscriptions: () -> Array[Symbol]
       def queue_subscription: (Symbol, Transport?) -> void
       def queue_subscriptions: (Array[Symbol], Transport?) -> void
+      def schedule_subscriptions: (Array[Symbol], Transport?) { () -> void } -> void
       def check_cancellation_capacity: (Array[Symbol]) -> void
       def cancel_subscription: (Symbol, Transport?, bool) -> void
       def flush_in_background: () { (StandardError) -> void } -> Thread?
@@ -104,6 +105,7 @@ module Bitflyer
 
       private
 
+      def schedule_subscriptions: (Array[Symbol], Transport?) -> void
       def queue_or_reject_subscription: (Symbol channel_name) -> Transport?
 
       def cancel_subscriptions: () { () -> Array[Symbol] } -> void
