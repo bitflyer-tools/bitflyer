@@ -1028,10 +1028,13 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     frame('0{}')
     frame('431[null]')
 
-    board(snapshot, bids: [[8, 1], [9, 1], [10, 1], [10.0, 0], [9.0, 2], [0, 1], [7, 0]])
+    board(snapshot, bids: [[8, 1], [9, 1], [10, 1], [10.0, 0], [9.0, 2], [0, 1], [7, 0]],
+                    asks: [[12, 1], [11, 1], [11.0, 0], [10, 1], [11, 3], [10.0, 0]])
 
     expect(book.current.bids.map { |level| [level.price, level.size] }).to eql([[9.0, 2], [8, 1]])
     expect(book.top_of_book.best_bid.price).to eql(9.0)
+    expect(book.current.asks.map { |level| [level.price, level.size] }).to eql([[11, 3], [12, 1]])
+    expect(book.top_of_book.best_ask.price).to eql(11)
   end
 
   it 'invalidates the book when deltas push a side past the configured level limit and recovers on a valid snapshot' do

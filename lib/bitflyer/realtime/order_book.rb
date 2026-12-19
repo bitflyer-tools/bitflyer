@@ -177,7 +177,19 @@ module Bitflyer
       end
 
       def snapshot_side(levels)
-        side = level_updates(levels).select { |_key, level| level.size.positive? }
+        # @type var side: Hash[price_key, Level]
+        side = {}
+        levels.each do |entry|
+          level = parse_level(entry)
+          next unless level
+
+          key = price_key(level.price)
+          if level.size.positive?
+            side[key] = level
+          else
+            side.delete(key)
+          end
+        end
         check_depth(side.size)
         side
       end
