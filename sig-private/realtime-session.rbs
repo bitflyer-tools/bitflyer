@@ -19,6 +19,7 @@ module Bitflyer
       def reset_session: (Transport?, ?stopping: bool) -> bool
       def replace_transport: (Transport, ^() -> void) -> void
       def poll_transport: () -> Thread?
+      def schedule_ping: (Transport) -> Thread?
     end
 
     class DebugLogger
