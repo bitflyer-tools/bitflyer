@@ -94,14 +94,23 @@ acknowledgment at or after the deadline also triggers the timeout. Call
 
 **Requires master** for `bitflyer-record-executions`.
 
-Run the installed command with one product code. It subscribes to public
-executions without API credentials and writes one JSON object per line in
-arrival order. Press Ctrl-C or send SIGTERM to stop the capture. If output is
-blocked when you stop, the final line may be incomplete.
+Pass one product code from the [market list](getting-started.md#list-markets-and-fetch-an-order-book).
+The recorder accepts groups of uppercase ASCII letters and digits separated
+by single underscores. Use `BTC_JPY`, for example, instead of `BTC/JPY`.
 
 ```sh
 bitflyer-record-executions BTC_JPY > btc-jpy.ndjson
 ```
+
+Run `bitflyer-record-executions --help` or `bitflyer-record-executions -h`
+to print usage to stdout and exit with status 0. A missing or malformed
+product code or an extra argument prints usage to stderr and exits with
+status 1. Neither case opens a connection.
+
+The recorder subscribes to public executions without API credentials and
+writes one JSON object per line in arrival order. Press Ctrl-C or send SIGTERM
+to stop the capture. If output is blocked when you stop, the final line may
+be incomplete.
 
 From a source checkout, use `bundle exec exe/bitflyer-record-executions` in
 place of the installed command. Connection and subscription diagnostics go to
