@@ -56,14 +56,6 @@ module Bitflyer
       end
 
       @lock: Mutex
-      @bids: Hash[price_key, Level]
-      @asks: Hash[price_key, Level]
-      @bid_index: PriceIndex
-      @ask_index: PriceIndex
-      @best_bid: Level?
-      @best_ask: Level?
-      @sorted_bids: Array[Level]?
-      @sorted_asks: Array[Level]?
       @current: View?
       @top_of_book: TopOfBook?
       @state: :empty | :staged | :ready
@@ -83,21 +75,6 @@ module Bitflyer
       def reset: () -> void
       def merge: (untyped message) -> void
       def message_sides: (untyped message) -> [Array[untyped], Array[untyped]]
-      def snapshot_side: (Array[untyped] levels) -> Hash[price_key, Level]
-      def refresh_best_levels: () -> void
-      def merge_side: (Hash[price_key, Level] side, Array[untyped] levels, PriceIndex index) -> bool
-      def merge_levels: (Hash[price_key, Level] side, Array[untyped] levels, PriceIndex index) -> bool
-      def merge_level: (Hash[price_key, Level] side, untyped entry, PriceIndex index) -> Level?
-      def best_level: (Hash[price_key, Level] side, PriceIndex index) -> Level?
-      def apply_updates: (Hash[price_key, Level] side, Hash[price_key, Level] updates, Array[price_key] upserts, Array[price_key] removals, PriceIndex? index) -> bool
-      def price_change_count: (Hash[price_key, Level] side, Array[price_key] upserts, Array[price_key] removals) -> Integer
-      def check_depth: (Integer depth) -> void
-      def level_updates: (Array[untyped] levels) -> Hash[price_key, Level]
-      def price_key: (number price) -> price_key
-      def parse_level: (untyped entry) -> Level?
-      def set_level: (Hash[price_key, Level] side, PriceIndex? index, price_key key, Level level) -> Level?
-      def remove_level: (Hash[price_key, Level] side, PriceIndex? index, price_key key) -> Level?
-      def valid_level_number?: (untyped value) -> bool
     end
   end
 end
