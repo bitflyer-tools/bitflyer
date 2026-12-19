@@ -84,8 +84,10 @@ Both `send_child_order` and `send_parent_order` send `"GTC"` when you omit
 `time_in_force: nil` to omit the field from the JSON request body.
 
 Both streaming methods fetch pages on demand and use the lowest ID on each
-page as the next exclusive `before` cursor. A page containing a null ID raises
-`Bitflyer::HTTP::NullHistoryIdError` before yielding any rows from that page.
+page as the next exclusive `before` cursor. Each ID must be an integer.
+Before yielding any rows from a page, the iterator raises
+`Bitflyer::HTTP::NullHistoryIdError` for a null ID or
+`Bitflyer::HTTP::InvalidHistoryIdError` for any other non-integer ID.
 If the lowest ID is at or above `before`, iteration stops. Otherwise, any ID
 at or above `before` or at or below `after` raises `Bitflyer::HTTP::HistoryIdRangeError`
 before the iterator yields any rows from that page.
