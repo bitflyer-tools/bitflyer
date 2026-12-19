@@ -17,7 +17,7 @@ class ExecutionRecorder
   end
 
   def initialize(product_code)
-    @channel = :"lightning_executions_#{product_code}"
+    @channel = Bitflyer::Realtime.public_channel_name(:executions, product_code).to_sym
     @stop = Queue.new
     @state_lock = Mutex.new
     @output_lock = Mutex.new
