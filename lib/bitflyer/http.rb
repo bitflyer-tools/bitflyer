@@ -228,10 +228,29 @@ module Bitflyer
 
       def parse_body(body)
         return if body.nil?
+        return body if body.include?('/') && slash_outside_string?(body)
 
         JSON.parse(body, decimal_class: @decimal_class)
       rescue JSON::ParserError
         body
+      end
+
+      # Some JSON parsers accept comments, but JSON only allows slashes inside strings.
+      def slash_outside_string?(body)
+        quoted = false
+        escaped = false
+        body.each_byte do |byte|
+          if escaped
+            escaped = false
+          elsif byte == '\\'.ord
+            escaped = true
+          elsif byte == '"'.ord
+            quoted = !quoted
+          elsif byte == '/'.ord && !quoted
+            return true
+          end
+        end
+        false
       end
     end
   end
