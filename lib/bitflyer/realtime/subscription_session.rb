@@ -35,13 +35,13 @@ module Bitflyer
 
       def subscribe(channel_name:, &block)
         @log.call("Subscribe #{channel_name}")
-        rejected_socket = @registry.lock.synchronize do
+        rejected_socket, guard = @registry.lock.synchronize do
           rejected = queue_or_reject_subscription(channel_name) if @session_ready
           @registry.register(channel_name, block)
           schedule_writer(@connection.transport) if @session_ready
-          rejected
+          [rejected, @registry.registration_guard(channel_name)] if rejected
         end
-        @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED) if rejected_socket
+        @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED, guard) if rejected_socket
       end
 
       def order_book(product_code:)
@@ -88,10 +88,10 @@ module Bitflyer
           @session_ready = true
           allowed, rejected_channels = registered_channels.partition { |channel| subscription_allowed?(channel) }
           @registry.setup(allowed, socket)
-          [rejected_channels, schedule_writer(socket)]
+          [rejected_channels.map { |channel| guarded_channel(channel) }, schedule_writer(socket)]
         end
         await_replay(writer, socket)
-        rejected.each { |channel| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED) }
+        rejected.each { |channel, guard| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED, guard) }
         finish_setup(socket)
       end
 
@@ -103,14 +103,18 @@ module Bitflyer
           return unless sequence
 
           outcome = @registry.acknowledge(sequence, &decode)
-          update_order_book_subscription(*outcome) if outcome.is_a?(Array)
-          outcome
+          next outcome unless outcome.is_a?(Array)
+
+          channel, error = outcome
+          update_order_book_subscription(channel, error)
+          guard = @registry.registration_guard(channel) unless error.nil?
+          [channel, error, guard]
         end
         return unless result
         return close_subscription_timeout(socket) unless result.is_a?(Array)
 
-        channel, error = result
-        @notifications.failure(socket, channel, error)
+        channel, error, guard = result
+        @notifications.failure(socket, channel, error, guard)
         finish_setup(socket)
       end
 
@@ -123,13 +127,16 @@ module Bitflyer
           else
             return unless socket.open?
 
-            @registry.expire_runtime_subscriptions.each { |channel| @feeds.invalidate_feed(channel) }
+            @registry.expire_runtime_subscriptions.map do |channel|
+              @feeds.invalidate_feed(channel)
+              guarded_channel(channel)
+            end
           end
         end
         return close_subscription_timeout(socket) if expired.is_a?(Symbol)
 
-        expired.each do |channel|
-          @notifications.failure(socket, channel, SubscriptionRegistry::RUNTIME_TIMEOUT_ERROR)
+        expired.each do |channel, guard|
+          @notifications.failure(socket, channel, SubscriptionRegistry::RUNTIME_TIMEOUT_ERROR, guard)
         end
       end
 
@@ -167,6 +174,8 @@ module Bitflyer
       end
 
       private
+
+      def guarded_channel(channel) = [channel, @registry.registration_guard(channel)]
 
       def await_replay(writer, socket)
         writer.join if writer && !Thread.current.equal?(socket&.thread)

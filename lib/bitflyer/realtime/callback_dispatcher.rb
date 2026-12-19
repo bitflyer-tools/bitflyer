@@ -82,7 +82,7 @@ module Bitflyer
         end
       end
 
-      def enqueue_failure(socket, error, &notification)
+      def enqueue_failure(socket, channel, error, guard = nil, &notification)
         return if @pending_callback_counts[:subscription_failed] >= FAILURE_NOTIFICATION_QUEUE_LIMIT
 
         bytes = measure_callback_payload(error) { FAILURE_NOTIFICATION_PAYLOAD_LIMIT - @pending_failure_bytes }
@@ -90,17 +90,17 @@ module Bitflyer
 
         @lock.synchronize do
           return unless active_callback_transport?(socket)
-          return if @pending_callback_counts[:subscription_failed] >= FAILURE_NOTIFICATION_QUEUE_LIMIT
-          return if @pending_failure_bytes + bytes > FAILURE_NOTIFICATION_PAYLOAD_LIMIT
+          return unless failure_fits?(bytes)
+          return if guard && !guard.call
 
-          push_callback(:subscription_failed, [bytes, nil, nil, notification, socket])
+          push_callback(:subscription_failed, [bytes, channel, nil, notification, socket])
         end
       end
 
       def discard_channel_callbacks(channel_name)
         @pending_callbacks_by_channel.delete(channel_name)&.each do |event|
-          @callback_queue.delete(event)
-          release_callback_capacity(:market_data, event)
+          kind = @callback_queue.delete(event)
+          release_callback_capacity(kind, event) if kind
         end
       end
 
@@ -131,6 +131,11 @@ module Bitflyer
       end
 
       private
+
+      def failure_fits?(bytes)
+        @pending_callback_counts[:subscription_failed] < FAILURE_NOTIFICATION_QUEUE_LIMIT &&
+          @pending_failure_bytes + bytes <= FAILURE_NOTIFICATION_PAYLOAD_LIMIT
+      end
 
       def market_data_size(message)
         return if market_data_queue_full?
@@ -218,9 +223,9 @@ module Bitflyer
         callback = @lock.synchronize do
           return unless active_callback_transport?(socket)
 
-          @resolve_callback.call(channel, token, socket) if channel
+          @resolve_callback.call(channel, token, socket) if channel && token
         end
-        channel ? callback&.call(message) : message.call
+        token ? callback&.call(message) : message.call
       rescue StandardError
         CallbackDispatcher.report_callback_failure
       end

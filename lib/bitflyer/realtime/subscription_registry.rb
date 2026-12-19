@@ -69,6 +69,11 @@ module Bitflyer
         @subscription_tokens[channel] if @channel_callbacks[channel]
       end
 
+      def registration_guard(channel)
+        token = @subscription_tokens[channel]
+        -> { @lock.synchronize { @subscription_tokens[channel].equal?(token) } } if token
+      end
+
       def callback(channel, token)
         @channel_callbacks[channel] if @subscription_tokens[channel].equal?(token)
       end
