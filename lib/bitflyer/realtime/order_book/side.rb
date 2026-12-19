@@ -7,7 +7,7 @@ module Bitflyer
     class OrderBook
       class Side
         def initialize(levels, descending:)
-          @levels = level_updates(levels).select { |_key, level| level.size.positive? }
+          @levels = snapshot_levels(levels)
           check_depth(@levels.size)
           @index = PriceIndex.new(descending: descending, keys: @levels.keys)
           @ordered_levels = nil
@@ -31,6 +31,23 @@ module Bitflyer
         end
 
         private
+
+        def snapshot_levels(levels)
+          # @type var side: Hash[price_key, Level]
+          side = {}
+          levels.each do |entry|
+            level = parse_level(entry)
+            next unless level
+
+            key = price_key(level.price)
+            if level.size.positive?
+              side[key] = level
+            else
+              side.delete(key)
+            end
+          end
+          side
+        end
 
         def merge_level(entry)
           level = parse_level(entry)

@@ -20,6 +20,7 @@ module Bitflyer
 
         private
 
+        def snapshot_levels: (Array[untyped] levels) -> Hash[price_key, Level]
         def merge_level: (untyped entry) -> Integer
         def merge_levels: (Array[untyped] levels) -> Integer
         def update_index: (Array[price_key] additions, Array[price_key] removals, Integer previous_depth) -> void
