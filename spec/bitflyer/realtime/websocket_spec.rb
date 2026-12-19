@@ -3059,31 +3059,51 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
 
   after { client.shutdown }
 
+  def capture_debug_logs
+    original_stdout = $stdout
+    IO.pipe do |reader, writer|
+      writer.sync = true
+      $stdout = writer
+      yield
+      client.debug_log('End of diagnostic capture')
+
+      Timeout.timeout(5) do
+        reader.each_line(chomp: true).take_while { |line| line != 'End of diagnostic capture'.inspect }
+      end
+    end
+  ensure
+    $stdout = original_stdout
+  end
+
+  it 'logs errors when debugging is enabled' do
+    error = IOError.new('connection closed')
+
+    expect(capture_debug_logs { client.handle_error(error: error) }).to include(error.inspect)
+  end
+
+  context 'with the default debug setting' do
+    subject(:client) { described_class.new(host: 'wss://example.test', key: 'key', secret: 'secret') }
+
+    it 'keeps errors off stdout' do
+      expect { client.handle_error(error: IOError.new('connection closed')) }.not_to output.to_stdout
+    end
+  end
+
   %w[child_order_events parent_order_events].each do |channel_name|
     it "logs only packet metadata and delivers the original #{channel_name} event" do
       event = [{ "#{channel_name.delete_suffix('_events')}_id" => 'dummy-private-order', 'size' => 0.1 }]
       payload = double('frame', data: "42#{[channel_name, event].to_json}")
       received = Queue.new
       expected_log = ['Received packet 42', "Received event on #{channel_name}"].map(&:inspect)
-      original_stdout = $stdout
 
-      IO.pipe do |reader, writer|
-        writer.sync = true
-        $stdout = writer
+      logs = capture_debug_logs do
         client.subscribe(channel_name: channel_name.to_sym) { |message| received << message }
         %w[0{} 430[null] 431[null]].each { |data| client.handle_message(payload: double(data: data)) }
         client.handle_message(payload: payload)
-        client.debug_log('End of diagnostic capture')
-
-        logs = Timeout.timeout(5) do
-          reader.each_line(chomp: true).take_while { |line| line != 'End of diagnostic capture'.inspect }
-        end
-        expect(logs).to include('Authenticated'.inspect)
-        expect(logs.last(2)).to eq(expected_log)
-        expect(received.pop(timeout: 5)).to eq(event)
       end
-    ensure
-      $stdout = original_stdout
+      expect(logs).to include('Authenticated'.inspect)
+      expect(logs.last(2)).to eq(expected_log)
+      expect(received.pop(timeout: 5)).to eq(event)
     end
   end
 end
