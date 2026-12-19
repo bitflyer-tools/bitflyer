@@ -34,9 +34,11 @@ describe Bitflyer::MarketData do
       execution(2, '2026-12-03T00:00:00.1234567Z', 103, 0.3)
     ]
 
-    expect(described_class.ohlcv(executions, interval: 60)).to eq([
+    expected = [
       { start: Time.utc(2026, 12, 3), open: 101, high: 103, low: 101, close: 102, volume: 0.6 }
-    ])
+    ]
+
+    expect(described_class.ohlcv(executions, interval: 60)).to eq(expected)
   end
 
   it 'orders equal timestamps by numeric ID in either input order' do
@@ -44,11 +46,12 @@ describe Bitflyer::MarketData do
       execution(10, '2025-01-01T00:00:00Z', 100, 1),
       execution(2, '2025-01-01T00:00:00Z', 200, 1)
     ]
+    expected = [
+      { start: Time.utc(2025, 1, 1), open: 200, high: 200, low: 100, close: 100, volume: 2.0 }
+    ]
 
     [executions, executions.reverse].each do |records|
-      expect(described_class.ohlcv(records, interval: 60)).to eq([
-        { start: Time.utc(2025, 1, 1), open: 200, high: 200, low: 100, close: 100, volume: 2.0 }
-      ])
+      expect(described_class.ohlcv(records, interval: 60)).to eq(expected)
     end
   end
 
@@ -70,9 +73,9 @@ describe Bitflyer::MarketData do
       yielder << execution(2, date.replace('2026-12-03T00:01:00Z'), 101, 1)
     end
 
-    expect(described_class.ohlcv(records, interval: 60).map { |candle| candle.fetch(:start) }).to eq([
-      Time.utc(2026, 12, 3), Time.utc(2026, 12, 3, 0, 1)
-    ])
+    expected = [Time.utc(2026, 12, 3), Time.utc(2026, 12, 3, 0, 1)]
+
+    expect(described_class.ohlcv(records, interval: 60).map { |candle| candle.fetch(:start) }).to eq(expected)
   end
 
   it 'validates a reused timestamp buffer after its contents become invalid' do
@@ -99,10 +102,12 @@ describe Bitflyer::MarketData do
       execution(2, '2026-12-03T00:01:00Z', 102, 1)
     ]
 
-    expect(described_class.ohlcv(executions, interval: 60)).to eq([
+    expected = [
       { start: Time.utc(2026, 12, 3), open: 100, high: 101, low: 100, close: 101, volume: 2.0 },
       { start: Time.utc(2026, 12, 3, 0, 1), open: 102, high: 102, low: 102, close: 102, volume: 1.0 }
-    ])
+    ]
+
+    expect(described_class.ohlcv(executions, interval: 60)).to eq(expected)
   end
 
   %w[2026-02-29T00:00:00Z 2026-04-31T00:00:00+09:00].each do |timestamp|
@@ -127,9 +132,11 @@ describe Bitflyer::MarketData do
       execution(3, '2026-01-01T00:00:00+01', 102, 1)
     ]
 
-    expect(described_class.ohlcv(executions, interval: 60)).to eq([
+    expected = [
       { start: Time.utc(2025, 12, 31, 23), open: 100, high: 102, low: 100, close: 102, volume: 3.0 }
-    ])
+    ]
+
+    expect(described_class.ohlcv(executions, interval: 60)).to eq(expected)
   end
 
   it 'buckets a valid leap day execution on the previous UTC date' do
@@ -159,9 +166,11 @@ describe Bitflyer::MarketData do
       execution(3, '2026-12-03T00:00:02Z', 9.5, 1)
     ]
 
-    expect(described_class.ohlcv(executions, interval: 60)).to eq([
+    expected = [
       { start: Time.utc(2026, 12, 3), open: 9, high: 10, low: 9, close: 9.5, volume: 3.0 }
-    ])
+    ]
+
+    expect(described_class.ohlcv(executions, interval: 60)).to eq(expected)
   end
 
   it 'rejects unsupported prices even for a single execution' do
@@ -172,7 +181,7 @@ describe Bitflyer::MarketData do
   end
 
   it 'adds integer, float, and decimal string sizes exactly before converting the volume to a float' do
-    sizes = [2**53 + 1, 0.1, '0.20', -(2**53), '3e-1']
+    sizes = [(2**53) + 1, 0.1, '0.20', -(2**53), '3e-1']
     executions = sizes.each_with_index.map { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
 
     expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(1.6)
