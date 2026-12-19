@@ -15,8 +15,6 @@ Metrics/AbcSize:
 # Configuration parameters: CountComments, CountAsOne.
 Metrics/ClassLength:
   Max: 147
-  Exclude:
-    - 'lib/bitflyer/realtime/order_book.rb'
 
 # Offense count: 2
 # Configuration parameters: CountComments, CountAsOne, ExcludedMethods.

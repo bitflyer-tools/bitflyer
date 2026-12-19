@@ -18,9 +18,9 @@ module Bitflyer
         start = time.to_i.div(interval) * interval
         price = execution_price(execution.fetch('price'))
         value = execution.fetch('size')
-        unless value.is_a?(Float) && value.eql?(previous_value)
+        if previous_value.nil? || !previous_value.eql?(value)
           size = execution_size(value)
-          previous_value = value
+          previous_value = value.dup
         end
         order = [time, execution_id(execution.fetch('id'))]
 

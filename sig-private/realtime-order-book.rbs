@@ -4,6 +4,33 @@ module Bitflyer
       MAX_LEVELS_PER_SIDE: Integer
       MAX_LEVEL_INTEGER_BITS: Integer
       BULK_PRICE_CHANGE_THRESHOLD: Integer
+
+      @bids: Side
+      @asks: Side
+
+      class Side
+        @levels: Hash[price_key, Level]
+        @index: PriceIndex
+        @ordered_levels: Array[Level]?
+
+        def initialize: (Array[untyped] levels, descending: bool) -> void
+        def best: () -> Level?
+        def ordered_levels: () -> Array[Level]
+        def update: (Array[untyped] levels) -> Integer
+
+        private
+
+        def snapshot_levels: (Array[untyped] levels) -> Hash[price_key, Level]
+        def merge_level: (untyped entry) -> Integer
+        def merge_levels: (Array[untyped] levels) -> Integer
+        def update_index: (Array[price_key] additions, Array[price_key] removals, Integer previous_depth) -> void
+        def changed?: (price_key key, Level level) -> bool
+        def check_depth: (Integer depth) -> void
+        def level_updates: (Array[untyped] levels) -> Hash[price_key, Level]
+        def price_key: (number price) -> price_key
+        def parse_level: (untyped entry) -> Level?
+        def valid_level_number?: (untyped value) -> bool
+      end
     end
   end
 end
