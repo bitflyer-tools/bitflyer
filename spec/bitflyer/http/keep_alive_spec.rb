@@ -175,6 +175,11 @@ describe 'HTTPS connection reuse' do
     let(:early_hints) { "HTTP/1.1 103 Early Hints\r\nLink: </hint>; rel=preload\r\n\r\n" }
     let(:proxy_url) { "http://127.0.0.1:#{listener.addr[1]}" }
 
+    before do
+      allow(IPSocket).to receive(:getaddress).and_call_original
+      allow(IPSocket).to receive(:getaddress).with(hostname).and_raise(SocketError)
+    end
+
     around do |example|
       proxy_env = { 'http_proxy' => proxy_url, 'no_proxy' => '', 'NO_PROXY' => '', 'REQUEST_METHOD' => nil }
       previous = ENV.to_h.slice(*proxy_env.keys)
@@ -287,6 +292,21 @@ describe 'HTTPS connection reuse' do
         yield socket if block_given?
         request
       end
+    end
+
+    it 'reports a proxy gateway error when the origin cannot be resolved locally' do
+      serve do
+        with_socket(listener) do |socket|
+          request = read_request(socket)
+          socket.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+          request
+        end
+      end
+
+      expect { client.markets }.to raise_error(Net::HTTPFatalError, /502.*Bad Gateway/) do |error|
+        expect(error.response).to be_a(Net::HTTPBadGateway)
+      end
+      expect(server_result).to eq(connect_line)
     end
 
     it 'reports a proxy authentication challenge and closes the proxy socket before TLS' do
