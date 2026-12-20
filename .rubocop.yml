@@ -14,6 +14,7 @@ AllCops:
     - 'script/**/*.rb'
     - 'spec/bitflyer/http/private/**/*_spec.rb'
     - 'spec/bitflyer/market_data_spec.rb'
+    - 'spec/bitflyer/realtime/order_book/**/*_spec.rb'
     - 'spec/entry_points_spec.rb'
     - 'spec/exe/**/*_spec.rb'
     - 'spec/gem_package_spec.rb'
