@@ -183,6 +183,9 @@ request opens a new connection.
 Invalid chunk-size lines or chunk-data terminators raise `Net::HTTPBadResponse` and close
 the connection. The next request opens a new connection.
 
+Automatic decompression requires gzip members for `gzip` and `x-gzip` and a single
+zlib-wrapped stream for `deflate`. A mismatched format raises `Zlib::DataError`.
+
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
 For gzip responses, the limit applies to the combined output of all members.
 Exceeding this limit raises `Bitflyer::HTTP::ResponseTooLargeError` for any HTTP status and closes
