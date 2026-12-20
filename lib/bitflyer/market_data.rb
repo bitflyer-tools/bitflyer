@@ -14,7 +14,6 @@ module Bitflyer
       previous_value = nil
       size = 0r
       each_timed_execution(executions) do |execution, time|
-        # @type var order: Bucket::order
         start = time.to_i.div(interval) * interval
         price = execution_price(execution.fetch('price'))
         value = execution.fetch('size')
@@ -22,10 +21,10 @@ module Bitflyer
           size = execution_size(value)
           previous_value = value.dup
         end
-        order = [time, execution_id(execution.fetch('id'))]
+        id = execution_id(execution.fetch('id'))
 
         bucket = buckets[start]
-        bucket ? bucket.add(order, price, size) : buckets[start] = Bucket.new(order, price, size)
+        bucket ? bucket.add(time, id, price, size) : buckets[start] = Bucket.new(time, id, price, size)
       end
       buckets.keys.sort.map { |start| buckets.fetch(start).candle(Time.at(start).utc) }
     end
@@ -132,19 +131,21 @@ module Bitflyer
     private_class_method :validated_size_decimal
 
     class Bucket
-      def initialize(order, price, size)
-        @first = @last = order
+      def initialize(time, id, price, size)
+        @first_time = @last_time = time
+        @first_id = @last_id = id
         @open = @high = @low = @close = price
         @volume = size
       end
 
-      def add(order, price, size)
-        if (order <=> @first).to_i.negative?
-          @first = order
+      def add(time, id, price, size)
+        if before_first?(time, id)
+          @first_time = time
+          @first_id = id
           @open = price
-        end
-        if (order <=> @last).to_i.positive?
-          @last = order
+        elsif after_last?(time, id)
+          @last_time = time
+          @last_id = id
           @close = price
         end
         @high = price if price > @high
@@ -157,6 +158,16 @@ module Bitflyer
         raise ArgumentError, 'candle volume must be finite' unless volume.finite?
 
         { start: start, open: @open, high: @high, low: @low, close: @close, volume: volume }
+      end
+
+      private
+
+      def before_first?(time, id)
+        time < @first_time || (time == @first_time && id < @first_id)
+      end
+
+      def after_last?(time, id)
+        time > @last_time || (time == @last_time && id > @last_id)
       end
     end
     private_constant :Bucket
