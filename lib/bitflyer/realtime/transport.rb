@@ -29,7 +29,7 @@ module Bitflyer
         end
       end
 
-      def initialize(ssl_context: nil, close_observers: CloseObserverDispatcher.new,
+      def initialize(lifecycle: nil, ssl_context: nil, close_observers: CloseObserverDispatcher.new,
                      observer_dispatcher: ObserverDispatcher.new)
         @ssl_context = ssl_context
         @close_observers = close_observers
@@ -40,7 +40,7 @@ module Bitflyer
         @outbound_frames = []
         @outbound_bytes = 0
         @close_lock = Mutex.new
-        @lifecycle_handlers = {}
+        @lifecycle = lifecycle
         @observers = {}
         @observer_dispatcher = observer_dispatcher
         @close_state = nil
@@ -199,10 +199,6 @@ module Bitflyer
         raise
       end
 
-      def on_lifecycle(event, &handler)
-        @lifecycle_handlers[event] = handler
-      end
-
       def setup_driver
         @events = []
         # The driver's buffer check counts the full read and up to 128 consumed bytes.
@@ -287,17 +283,23 @@ module Bitflyer
       end
 
       def dispatch_event(event, payload)
-        if event == :message && payload.data.bytesize > MAX_MESSAGE_SIZE
-          return terminate(WebSocket::Driver::ProtocolError.new('WebSocket message length too large'))
-        end
-
         case event
         when :error then terminate(payload)
         when :close then terminate
-        else
-          @lifecycle_handlers[event]&.call(payload)
-          enqueue_observer(event, payload)
+        when :open
+          @lifecycle&.transport_opened(self)
+          enqueue_observer(:open, payload)
+        when :message then dispatch_message(payload)
         end
+      end
+
+      def dispatch_message(payload)
+        if payload.data.bytesize > MAX_MESSAGE_SIZE
+          return terminate(WebSocket::Driver::ProtocolError.new('WebSocket message length too large'))
+        end
+
+        @lifecycle&.transport_message(self, payload)
+        enqueue_observer(:message, payload)
       end
 
       def enqueue_observer(event, payload)
@@ -332,7 +334,7 @@ module Bitflyer
 
       def notify_close(error, close_error)
         failure = @outbound_overflow || @write_timeout || error || close_error
-        @lifecycle_handlers[:close]&.call(failure, -> { @close_state = :closed })
+        @lifecycle&.handle_close(socket: self, error: failure, complete_close: -> { @close_state = :closed })
         @close_state = :closed
         observer = @observers[:close]
         @close_observers.dispatch(observer, failure) if observer
