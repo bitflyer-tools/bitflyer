@@ -167,10 +167,36 @@ bitflyer-record-executions BTC_JPY > btc-jpy-next.ndjson
 
 ## Track an order book
 
-`order_book(product_code:)` subscribes to snapshots and updates and returns a
-read-only handle. Use `book.current` for full depth or `book.top_of_book` for
-the best bid, best ask, and spread. Both return `nil` while waiting for a
-usable snapshot. Call `release_order_book(product_code:)` to release the handle.
+`client.order_book(product_code: 'BTC_JPY')` subscribes to snapshots and
+updates. Repeated calls for the same product return the same read-only handle.
+
+| Method | Result |
+| --- | --- |
+| `book.ready?` | `true` once the book has a valid snapshot and the server has acknowledged the update subscription on the current connection. |
+| `book.top_of_book` | An immutable view with `best_bid`, `best_ask`, and `spread`, or `nil` while the book is unavailable. |
+| `book.current` | The same fields plus `bids` (highest price first) and `asks` (lowest price first), or `nil` while the book is unavailable. |
+
+Each level has a `price` and a `size`. A ready book can have an empty side.
+In that case, the corresponding best level and the spread are both `nil`.
+When both sides have levels, the spread is the best ask price minus the best
+bid price.
+
+Read both sides from one view so they reflect the same update. Check the
+view itself because the client can disconnect between calls:
+
+```ruby
+book = client.order_book(product_code: 'BTC_JPY')
+if (view = book.current)
+  p view.bids.first(5).map { |level| [level.price, level.size] }
+  p view.asks.first(5).map { |level| [level.price, level.size] }
+else
+  puts "Waiting for an order book snapshot"
+end
+```
+
+After a disconnect, keep the handle and wait for a fresh snapshot.
+Calling `release_order_book(product_code:)` makes the handle unavailable
+permanently. A later `order_book` call creates a new handle.
 Releasing the book removes its snapshot and delta feed registrations. Each feed
 stays subscribed if you explicitly registered it with `subscribe`, with or without
 a block.
