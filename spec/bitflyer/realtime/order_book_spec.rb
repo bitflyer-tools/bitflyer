@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require_relative '../../support/realtime_transports'
 require 'timeout'
 require_relative '../../support/blocked_stdout'
 require_relative '../../support/subscription_writes'
 
 RSpec.describe Bitflyer::Realtime::OrderBook do
+  include RealtimeTransports
   include BlockedStdout
   include SubscriptionWrites
 
@@ -19,7 +21,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
 
   before do
     stub_transport(transport, events)
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport)
+    stub_transports(transport)
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
   end
 
@@ -27,7 +29,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
 
   def stub_transport(socket, handlers)
     allow(socket).to receive(:send) { |_frame, &before_write| before_write ? before_write.call : true }
-    allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
+    capture_lifecycle(socket, handlers)
     allow(socket).to receive(:connect) { handlers.fetch(:open).call }
   end
 
@@ -595,7 +597,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     replacement_events = {}
     stub_transport(replacement, replacement_events)
     allow(transport).to receive(:reconnectable?).and_return(true)
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    stub_transports(replacement)
     client.websocket_client.reconnect
     frame('0{}', replacement_events)
     expect(replacement).to have_received(:send).with('421["subscribe","lightning_board_BTC_JPY"]').once
@@ -627,7 +629,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     replacement_events = {}
     stub_transport(replacement, replacement_events)
     allow(transport).to receive(:reconnectable?).and_return(true)
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    stub_transports(replacement)
     client.websocket_client.reconnect
     frame('0{}', replacement_events)
     frame('431[null]')
@@ -794,7 +796,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     replacement_events = {}
     stub_transport(replacement, replacement_events)
     allow(transport).to receive(:reconnectable?).and_return(true)
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    stub_transports(replacement)
     client.websocket_client.reconnect
     frame('0{}', replacement_events)
 

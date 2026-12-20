@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require_relative '../../support/realtime_transports'
 require 'stringio'
 require 'timeout'
 
 RSpec.describe Bitflyer::Realtime::Transport do
+  include RealtimeTransports
   subject(:transport) { described_class.new }
 
   let(:socket) { instance_double(TCPSocket, close: nil) }
@@ -75,7 +77,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
       transport.instance_variable_set(:@driver, driver)
       allow(driver).to receive(:text) { |data| transport.write(data) }
       allow(transport).to receive(:connect)
-      allow(described_class).to receive(:new).and_return(transport)
+      stub_transports(transport)
       allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
       client = Bitflyer.realtime_client('key', 'secret')
       session = client.websocket_client
@@ -167,6 +169,9 @@ RSpec.describe Bitflyer::Realtime::Transport do
   end
 
   context 'with a live reader' do
+    subject(:transport) { described_class.new(lifecycle: lifecycle) }
+
+    let(:lifecycle) { instance_spy(Bitflyer::Realtime::ConnectionLifecycle) }
     let(:incoming) { Queue.new }
     let(:messages) { Queue.new }
     let(:disconnects) { Queue.new }
@@ -188,7 +193,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     it 'discards queued notifications on EOF while an observer is blocked' do
       release = Queue.new
       internally_handled = Queue.new
-      transport.__send__(:on_lifecycle, :message) { |message| internally_handled << message.data }
+      allow(lifecycle).to receive(:transport_message) { |_, message| internally_handled << message.data }
       transport.on(:message) do |message|
         messages << message.data
         release.pop if message.data == 'blocked'
@@ -308,6 +313,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
   end
 
   context 'with the realtime client' do
+    subject(:transport) { build_transport }
+
     let(:incoming) { Queue.new }
     let(:reconnects) { Queue.new }
     let(:replacement) { described_class.new }
@@ -319,7 +326,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
     let(:setup_packet) { '0{}' }
 
     before do
-      allow(described_class).to receive(:new).and_return(transport, replacement)
+      stub_transports(transport, replacement)
       allow(replacement).to receive(:connect) { |url| reconnects << url }
       allow(socket).to receive(:readpartial).with(described_class::READ_SIZE) do
         chunk = incoming.pop

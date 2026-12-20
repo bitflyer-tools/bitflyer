@@ -1,15 +1,17 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require_relative '../../support/realtime_transports'
 
 describe 'Realtime ready notifications' do
+  include RealtimeTransports
   let(:transport) { instance_double(Bitflyer::Realtime::Transport, reconnectable?: false, closed?: false, close_for_shutdown: nil) }
   let(:handlers) { {} }
   let(:notifications) { Queue.new }
   let(:callback) { -> { notifications << :ready } }
 
   before do
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport)
+    stub_transports(transport)
     stub_connection(transport)
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
   end
@@ -17,7 +19,7 @@ describe 'Realtime ready notifications' do
   after { @client&.shutdown }
 
   def stub_connection(socket)
-    allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
+    capture_lifecycle(socket, handlers)
     allow(socket).to receive(:connect) { handlers.fetch(:open).call }
   end
 
@@ -69,7 +71,7 @@ describe 'Realtime ready notifications' do
 
     replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false, close_for_shutdown: nil)
     stub_connection(replacement)
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    stub_transports(replacement)
     allow(transport).to receive(:reconnectable?).and_return(true)
     client.websocket_client.reconnect
     receive_message('0{}')
@@ -104,7 +106,7 @@ describe 'Realtime ready notifications' do
     it "preserves the replacement socket's pending notification after a stale close with #{error&.class || "EOF"}" do
       replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false, close_for_shutdown: nil)
       stub_connection(replacement)
-      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport, replacement)
+      stub_transports(transport, replacement)
       allow(transport).to receive(:reconnectable?).and_return(true)
       client = @client = Bitflyer.realtime_client
       disconnected = []

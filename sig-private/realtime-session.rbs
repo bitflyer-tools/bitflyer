@@ -81,6 +81,8 @@ module Bitflyer
       def inactive?: () -> bool
       def reset_backoff: () -> void
       def reject_authentication: (socket: Transport?) -> bool
+      def transport_opened: (Transport) -> void
+      def transport_message: (Transport, untyped) -> void
       def handle_close: (error: untyped, ?socket: Transport?, ?complete_close: (^() -> void)?) -> void
       def disconnect: (?socket: Transport?) -> void
       def connect: () -> void
@@ -95,11 +97,9 @@ module Bitflyer
       def close_connections: () -> void
       def stop_lifecycle: () -> [Transport?, ConnectionAttempt?]
       def tls_context: () -> OpenSSL::SSL::SSLContext
-      def activate_transport: (Transport) -> void
       def wait_for_monitor_tick: () -> (:retry | :poll)?
       def advance_reconnect_delay: () -> void
       def jittered_reconnect_delay: () -> Float
-      def register_transport_handlers: (Transport) -> void
       def replace_transport: (Transport) -> void
     end
 
