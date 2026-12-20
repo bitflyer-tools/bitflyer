@@ -61,10 +61,10 @@ module Bitflyer
           return unless @registry.registered?(channel_name)
 
           channels = [channel_name].reject { |channel| @feeds.include?(channel) || !subscription_allowed?(channel) }
-          @registry.check_cancellation_capacity(channels) if @session_ready
-          @registry.unregister?(channel_name)
-          @dispatcher.discard_channel_callbacks(channel_name)
-          channels
+          [channels, lambda {
+            @registry.unregister?(channel_name)
+            @dispatcher.discard_channel_callbacks(channel_name)
+          }]
         end
       end
 
@@ -74,9 +74,7 @@ module Bitflyer
           return unless channels
 
           canceled = channels.reject { |channel| @registry.registered?(channel) }
-          @registry.check_cancellation_capacity(canceled) if @session_ready
-          @feeds.release(product_code)
-          canceled
+          [canceled, -> { @feeds.release(product_code) }]
         end
       end
 
@@ -190,15 +188,14 @@ module Bitflyer
       def cancel_subscriptions
         socket, expired = @connection.synchronize do
           @registry.lock.synchronize do
-            channels = yield
+            channels, remove_registration = yield
+            transport = @connection.transport
+            expired = !channels.empty? && @registry.expire_setup_subscriptions
+            @registry.cancel_subscriptions(channels, transport) if @session_ready && !expired
+            remove_registration.call
             return if channels.empty?
 
-            transport = @connection.transport
-            expired = @registry.expire_setup_subscriptions
-            unless expired
-              channels.each { |channel| @registry.cancel_subscription(channel, transport, @session_ready) }
-              schedule_writer(transport)
-            end
+            schedule_writer(transport) unless expired
             [transport, expired]
           end
         end
