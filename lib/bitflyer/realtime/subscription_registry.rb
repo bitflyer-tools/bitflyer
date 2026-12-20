@@ -121,26 +121,16 @@ module Bitflyer
         additions.each { |channel| enqueue_subscription(channel, socket) }
       end
 
-      def check_cancellation_capacity(channels)
-        return if setup_deadline_reached?
+      def cancel_subscriptions(channels, socket)
+        decisions = channels.uniq.map { |channel| cancellation(channel) }
+        unsubscribes = decisions.filter_map { |channel, _, unsubscribe| channel if unsubscribe }
+        removed = decisions.count { |_, queued_id, _| queued_id }
+        check_capacity(@subscription_commands.size, unsubscribes.size - removed)
 
-        growth = channels.sum do |channel|
-          queued_id, unsubscribe = cancellation(channel)
-          (unsubscribe ? 1 : 0) - (queued_id ? 1 : 0)
+        decisions.each { |channel, queued_id, _| clear_subscription(channel, queued_id) }
+        unsubscribes.each do |channel|
+          @subscription_commands[Object.new] = [socket, [:unsubscribe, channel, nil]]
         end
-        check_capacity(@subscription_commands.size, growth)
-      end
-
-      def cancel_subscription(channel, socket, session_ready)
-        queued_id, unsubscribe = cancellation(channel)
-        remove_pending_subscription(channel)
-        @acknowledged_subscriptions.delete(channel)
-        @rejected_setup_channels.delete(channel)
-        @timed_out_subscriptions.delete(channel)
-        @subscription_commands.delete(queued_id) if queued_id
-        return unless session_ready && unsubscribe
-
-        @subscription_commands[Object.new] = [socket, [:unsubscribe, channel, nil]]
       end
 
       # Called under the session lock so enqueueing and scheduling are atomic.
@@ -183,7 +173,15 @@ module Bitflyer
         pending = @pending_subscriptions[id] if id
         unsubscribe = (pending && pending.last != :queued) || acknowledged?(channel) ||
                       @timed_out_subscriptions.key?(channel)
-        [queued_id, unsubscribe]
+        [channel, queued_id, unsubscribe]
+      end
+
+      def clear_subscription(channel, queued_id)
+        remove_pending_subscription(channel)
+        @acknowledged_subscriptions.delete(channel)
+        @rejected_setup_channels.delete(channel)
+        @timed_out_subscriptions.delete(channel)
+        @subscription_commands.delete(queued_id) if queued_id
       end
 
       def timeout_subscription(channel)

@@ -2091,6 +2091,24 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(replacement).not_to have_received(:send).with(/"subscribe","rejected"/)
     end
 
+    it 'keeps the order book registered when its unsubscribe commands exceed capacity' do
+      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+      book = client.order_book(product_code: 'BTC_JPY')
+      wait_for_subscription_writes(websocket)
+      receive_frame('432[null]')
+      receive_frame('433[null]')
+
+      pause_subscription_writer do
+        client.subscribe(:other) {}
+        expect { client.release_order_book(product_code: 'BTC_JPY') }
+          .to raise_error(Bitflyer::Realtime::SubscriptionCapacityError)
+        expect(websocket.channel_names).to include(:lightning_board_BTC_JPY, :lightning_board_snapshot_BTC_JPY)
+        expect(client.order_book(product_code: 'BTC_JPY')).to equal(book)
+      end
+
+      expect(transport).not_to have_received(:send).with(/"unsubscribe"/)
+    end
+
     it 'reuses a canceled order book subscription slot for an unsubscribe when the queue is full' do
       stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
       delta = :lightning_board_BTC_JPY
