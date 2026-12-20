@@ -11,7 +11,8 @@ module Bitflyer
       RESPONSE_TIMEOUT_MS = 10_000
       private_constant :RESPONSE_TIMEOUT_MS
 
-      def initialize(connection, heartbeat, subscriptions, dispatcher, credentials, log)
+      def initialize(connection, heartbeat, subscriptions, dispatcher, credentials, log, decimal_class: nil)
+        @decimal_class = decimal_class
         @connection = connection
         @heartbeat = heartbeat
         @subscriptions = subscriptions
@@ -112,7 +113,7 @@ module Bitflyer
       end
 
       def emit_message(json:, socket: @connection.transport)
-        channel_name, *messages = JSON.parse(json)
+        channel_name, *messages = JSON.parse(json, decimal_class: @decimal_class)
         return unless channel_name
 
         @log.call("Received event on #{channel_name}")

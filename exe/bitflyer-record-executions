@@ -7,6 +7,12 @@ require 'json'
 require 'time'
 
 class ExecutionRecorder
+  # JSON.parse supplies a validated number token, safe to emit without quotes.
+  Decimal = Data.define(:token) do
+    def to_json(*) = token
+  end
+  private_constant :Decimal
+
   CHUNK_BYTES = 16 * 1024
   private_constant :CHUNK_BYTES
 
@@ -26,7 +32,7 @@ class ExecutionRecorder
   def run
     %w[INT TERM].each { |signal| Signal.trap(signal) { @stop << :stop } }
     log("Connecting for #{@channel}")
-    client = Bitflyer.realtime_client
+    client = Bitflyer.realtime_client(decimal_class: Decimal)
     subscribe(client)
     report_overflows_until_stopped(client)
     @state_lock.synchronize { @stopped = true }
