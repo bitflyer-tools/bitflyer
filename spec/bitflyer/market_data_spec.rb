@@ -55,6 +55,37 @@ describe Bitflyer::MarketData do
     end
   end
 
+  it 'orders by timestamp before ID and counts duplicate keys in any traversal order' do
+    early = '2026-12-03T00:00:01Z'
+    late = '2026-12-03T00:00:02Z'
+    records = [
+      execution(8, early, 100, 0.1),
+      execution(9, early, 110, 0.2),
+      execution(9, early, 110, 0.2),
+      execution(1, late, 90, 0.3),
+      execution(2, late, 105, 0.4)
+    ]
+    expected = [{ start: Time.utc(2026, 12, 3), open: 100, high: 110, low: 90, close: 105, volume: 1.2 }]
+
+    [records, records.reverse, records.values_at(3, 1, 4, 0, 2)].each do |input|
+      expect(described_class.ohlcv(input, interval: 60)).to eq(expected)
+    end
+  end
+
+  it 'keeps the first price seen for duplicate opening and closing keys' do
+    timestamp = '2026-12-03T00:00:00Z'
+    records = [
+      execution(1, timestamp, 100, 0.1),
+      execution(2, timestamp, 105, 0.2),
+      execution(1, timestamp, 90, 0.3),
+      execution(2, timestamp, 110, 0.4)
+    ]
+
+    expect(described_class.ohlcv(records, interval: 60)).to eq(
+      [{ start: Time.utc(2026, 12, 3), open: 100, high: 110, low: 90, close: 105, volume: 1.0 }]
+    )
+  end
+
   it 'parses each consecutive run of equal timestamp strings once per traversal' do
     first = '2026-12-03T00:00:00Z'
     second = '2026-12-03T00:01:00Z'

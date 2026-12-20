@@ -14,19 +14,22 @@ module Bitflyer
     private def self.validated_size_decimal: (String) -> String?
 
     class Bucket
-      type order = [Time, Integer]
-
-      @first: order
-      @last: order
+      @first_time: Time
+      @last_time: Time
+      @first_id: Integer
+      @last_id: Integer
       @open: price
       @high: price
       @low: price
       @close: price
       @volume: Rational
 
-      def initialize: (order, price, Rational) -> void
-      def add: (order, price, Rational) -> void
+      def initialize: (Time, Integer, price, Rational) -> void
+      def add: (Time, Integer, price, Rational) -> void
       def candle: (Time) -> candle
+
+      private def before_first?: (Time, Integer) -> bool
+      private def after_last?: (Time, Integer) -> bool
     end
   end
 end
