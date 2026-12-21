@@ -282,12 +282,17 @@ describe 'exe/bitflyer-export' do
     end
   end
 
-  it 'requires both environment credentials' do
-    stdout, stderr, status = run_export(*execution_args, env: credentials.merge('BITFLYER_API_SECRET' => nil))
+  %w[BITFLYER_API_KEY BITFLYER_API_SECRET].each do |variable|
+    { 'missing' => nil, 'empty' => '', 'whitespace-only' => " \t\n" }.each do |kind, value|
+      it "rejects #{kind} values for #{variable} before creating the client" do
+        env = credentials.merge(variable => value, 'EXPORT_TEST_NO_CLIENT' => '1')
+        stdout, stderr, status = run_export(*execution_args, env: env)
 
-    expect(status.exitstatus).to eq(2)
-    expect(stdout).to be_empty
-    expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
+        expect(status.exitstatus).to eq(2), stderr
+        expect(stdout).to be_empty
+        expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
+      end
+    end
   end
 
   [%w[--version], %w[executions --version], %w[balance-history --version]].each do |args|
