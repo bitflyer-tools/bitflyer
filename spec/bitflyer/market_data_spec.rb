@@ -211,6 +211,15 @@ describe Bitflyer::MarketData do
     end
   end
 
+  it 'sums integer sizes without converting them to Rational' do
+    expect(described_class).not_to receive(:Rational)
+    executions = [2**53, 1, 1, -(2**53)].each_with_index.map do |size, id|
+      execution(id, '2026-12-03T00:00:00Z', 100, size)
+    end
+
+    expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eql(2.0)
+  end
+
   it 'adds integer, float, and decimal string sizes exactly before converting the volume to a float' do
     sizes = [(2**53) + 1, 0.1, '0.20', -(2**53), '3e-1']
     executions = sizes.each_with_index.map { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
@@ -326,9 +335,11 @@ describe Bitflyer::MarketData do
   end
 
   it 'raises when individually finite sizes sum to a nonfinite candle volume' do
-    record = execution(1, '2026-12-03T00:00:00Z', 100, '1e308')
-    expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eq(1e308)
-    expect { described_class.ohlcv([record, record], interval: 60) }.to raise_error(ArgumentError, /candle volume/)
+    [Float::MAX.to_i, '1e308'].each do |size|
+      record = execution(1, '2026-12-03T00:00:00Z', 100, size)
+      expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eq(size.to_f)
+      expect { described_class.ohlcv([record, record], interval: 60) }.to raise_error(ArgumentError, /candle volume/)
+    end
   end
 
   it 'rejects intervals that are not positive integers' do
