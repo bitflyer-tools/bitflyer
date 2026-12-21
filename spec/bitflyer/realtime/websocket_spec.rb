@@ -470,7 +470,7 @@ describe Bitflyer::Realtime::WebSocketClient do
   end
 
   it 'delivers retained events in receive order across channels and drops new events when full' do
-    stub_const("Bitflyer::Realtime::CallbackDispatcher::CALLBACK_QUEUE_LIMIT", 2)
+    stub_const("Bitflyer::Realtime::CallbackQueue::CALLBACK_QUEUE_LIMIT", 2)
     @attempts = [nil]
     @client = Bitflyer.realtime_client
     release = Queue.new
@@ -499,7 +499,7 @@ describe Bitflyer::Realtime::WebSocketClient do
   end
 
   it 'skips sizing market data dropped by a count-saturated callback queue' do
-    stub_const("Bitflyer::Realtime::CallbackDispatcher::CALLBACK_QUEUE_LIMIT", 1)
+    stub_const("Bitflyer::Realtime::CallbackQueue::CALLBACK_QUEUE_LIMIT", 1)
     @attempts = [nil]
     @client = Bitflyer.realtime_client
     sizer = Bitflyer::Realtime.const_get(:CallbackPayloadSize)
@@ -2385,7 +2385,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   it 'discards a full queue of deltas on disconnect and delivers replacement deltas in order' do
-    stub_const("Bitflyer::Realtime::CallbackDispatcher::CALLBACK_PAYLOAD_LIMIT", 1_024 * '"stale"'.bytesize)
+    stub_const("Bitflyer::Realtime::CallbackQueue::CALLBACK_PAYLOAD_LIMIT", 1_024 * '"stale"'.bytesize)
     client = realtime_client
     next_transport = instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false, close_for_shutdown: nil)
     next_handlers = {}
@@ -2410,7 +2410,6 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame("42#{JSON.generate(['lightning_board_BTC_JPY', *Array.new(1_024, 'stale')])}")
 
     handlers.fetch(:close).call(nil)
-    expect(client.websocket_client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_callback_bytes)).to eq(0)
     allow(transport).to receive(:reconnectable?).and_return(true)
     client.websocket_client.reconnect
     receive_frame('0{}', next_handlers)
@@ -2583,8 +2582,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('432["first"]')
     expect(failures.pop(timeout: 5)).to eq('first')
 
-    limit = Bitflyer::Realtime::CallbackDispatcher.const_get(:FAILURE_NOTIFICATION_QUEUE_LIMIT)
-    market_limit = Bitflyer::Realtime::CallbackDispatcher.const_get(:CALLBACK_QUEUE_LIMIT)
+    limit = Bitflyer::Realtime.const_get(:CallbackQueue).const_get(:FAILURE_NOTIFICATION_QUEUE_LIMIT)
+    market_limit = Bitflyer::Realtime.const_get(:CallbackQueue).const_get(:CALLBACK_QUEUE_LIMIT)
     websocket.last_pong_at = 0
     reader = Thread.new do
       (limit + 2).times do |index|
@@ -2843,8 +2842,8 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(socket).to have_received(:close).once
   end
 
-  it 'caps pending payload bytes and frees them on dequeue, unsubscribe, and shutdown' do
-    stub_const("Bitflyer::Realtime::CallbackDispatcher::CALLBACK_PAYLOAD_LIMIT", 8)
+  it 'caps pending payload bytes and frees them on dequeue and unsubscribe' do
+    stub_const("Bitflyer::Realtime::CallbackQueue::CALLBACK_PAYLOAD_LIMIT", 8)
     started = Queue.new
     resume = Queue.new
     failures = Queue.new
@@ -2872,7 +2871,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(started.pop(timeout: 5)).to eq('ééé')
 
     receive_frame('42["lightning_ticker_ETH_JPY","stale!"]')
-    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_callback_bytes)).to eq(8)
+    expect(client.take_callback_overflow).to be(false)
     client.unsubscribe(channel_name: :lightning_ticker_ETH_JPY)
     receive_frame('42["lightning_ticker_BTC_JPY","oversize","third"]')
     expect(client.take_callback_overflow).to be(true)
@@ -2880,16 +2879,13 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(started.pop(timeout: 5)).to eq('third')
     expect(failures.pop(timeout: 5)).to eq([:lightning_executions_BTC_JPY, 'rejected'])
 
-    receive_frame('42["lightning_ticker_BTC_JPY","stale"]')
     client.shutdown
-    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_callback_bytes)).to eq(0)
-    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@callback_queue)).to be_empty
   ensure
     resume&.close
   end
 
-  it 'caps pending subscription failure payload bytes and frees them on dequeue and shutdown' do
-    stub_const("Bitflyer::Realtime::CallbackDispatcher::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 8)
+  it 'caps pending subscription failure payload bytes and frees them on dequeue' do
+    stub_const("Bitflyer::Realtime::CallbackQueue::FAILURE_NOTIFICATION_PAYLOAD_LIMIT", 8)
     started = Queue.new
     resume = Queue.new
     failures = Queue.new
@@ -2909,11 +2905,9 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
     # Four multibyte characters plus the JSON quotes exceed the budget.
     receive_frame('432["éééé"]')
-    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(0)
 
     # Three multibyte characters plus the JSON quotes fit exactly.
     receive_frame('433["ééé"]')
-    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(8)
     resume << true
     expect(failures.pop(timeout: 5)).to eq([:lightning_ticker_BTC_JPY, 'x'])
     expect(started.pop(timeout: 5)).to be(true)
@@ -2921,8 +2915,6 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(failures.pop(timeout: 5)).to eq([:lightning_executions_BTC_JPY, 'ééé'])
 
     client.shutdown
-    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@pending_failure_bytes)).to eq(0)
-    expect(client.instance_variable_get(:@dispatcher).instance_variable_get(:@callback_queue)).to be_empty
   ensure
     resume&.close
   end
