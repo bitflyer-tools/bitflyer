@@ -150,7 +150,7 @@ describe Bitflyer::HTTP::Public::Client do
 
     it 'defaults to a budget of ten page fetches' do
       id = 100
-      expect(connection).to receive(:get).exactly(10).times { execution_page(id -= 1) }
+      expect(connection).to(receive(:get).exactly(10).times { execution_page(id -= 1) })
 
       expect(client.each_execution.to_a.size).to eq(10)
     end
@@ -180,7 +180,7 @@ describe Bitflyer::HTTP::Public::Client do
       error = Bitflyer::HTTP::ResponseError.new(429, 'Rate limit exceeded')
       expect(connection).to receive(:get).and_raise(error)
 
-      expect { client.each_execution.to_a }.to raise_error { |raised| expect(raised).to equal(error) }
+      expect { client.each_execution.to_a }.to(raise_error { |raised| expect(raised).to equal(error) })
     end
 
     [{}, ''].each do |body|
@@ -250,7 +250,7 @@ describe 'Public HTTP requests' do
     end
 
     it 'omits a nil product_code when iterating over executions with a block' do
-      client.each_execution(product_code: nil) { |execution| raise "Unexpected execution: #{execution}" }
+      expect { |block| client.each_execution(product_code: nil, &block) }.not_to yield_control
       expect(http).to have_received(:request).with(have_attributes(method: 'GET', path: '/v1/executions'))
     end
 
