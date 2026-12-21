@@ -97,6 +97,22 @@ On `master`, two commands read `BITFLYER_API_KEY` and `BITFLYER_API_SECRET` dire
 
 See [Troubleshooting](docs/troubleshooting.md) for authentication and connection errors.
 
+### Decimal precision in private HTTP responses
+
+**Requires master**. By default, the private HTTP client parses JSON decimals
+as `Float`. To preserve decimal precision in balances and executions, add
+`bigdecimal` to your Gemfile and use the credentials above:
+
+```ruby
+require 'bigdecimal'
+
+private_client = Bitflyer.http_private_client(key, secret, decimal_class: BigDecimal)
+```
+
+This setting affects only responses for this client. JSON integers remain
+`Integer`. Order prices and sizes still require an `Integer` or a finite
+`Float`. Passing a `BigDecimal` for either raises `ArgumentError`.
+
 ### HTTP proxy
 
 The public and authenticated HTTP clients use Ruby's `Net::HTTP` proxy settings.
