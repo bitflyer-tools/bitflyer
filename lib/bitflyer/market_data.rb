@@ -12,7 +12,8 @@ module Bitflyer
       buckets = {}
       # @type var previous_value: (Integer | Float | String)?
       previous_value = nil
-      size = 0r
+      # @type var size: volume
+      size = 0
       each_timed_execution(executions) do |execution, time|
         start = time.to_i.div(interval) * interval
         price = execution_price(execution.fetch('price'))
@@ -96,7 +97,7 @@ module Bitflyer
       when Integer
         raise ArgumentError, SIZE_ERROR if value.abs >= INTEGER_SIZE_LIMIT
 
-        return Rational(value)
+        return value
       when Float
         return float_size(value)
       when String
@@ -150,7 +151,7 @@ module Bitflyer
         end
         @high = price if price > @high
         @low = price if price < @low
-        @volume += size
+        @volume += size # steep:ignore UnresolvedOverloading
       end
 
       def candle(start)

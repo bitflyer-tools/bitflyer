@@ -1,5 +1,7 @@
 module Bitflyer
   module MarketData
+    type volume = Integer | Rational
+
     SIZE_PATTERN: Regexp
     SIZE_ERROR: String
     INTEGER_SIZE_LIMIT: Integer
@@ -9,7 +11,7 @@ module Bitflyer
     private def self.execution_time: (untyped) -> Time
     private def self.timestamp_with_offset: (String) -> String
     private def self.execution_price: (untyped) -> price
-    private def self.execution_size: (untyped) -> Rational
+    private def self.execution_size: (untyped) -> volume
     private def self.float_size: (Float) -> Rational
     private def self.validated_size_decimal: (String) -> String?
 
@@ -22,10 +24,10 @@ module Bitflyer
       @high: price
       @low: price
       @close: price
-      @volume: Rational
+      @volume: volume
 
-      def initialize: (Time, Integer, price, Rational) -> void
-      def add: (Time, Integer, price, Rational) -> void
+      def initialize: (Time, Integer, price, volume) -> void
+      def add: (Time, Integer, price, volume) -> void
       def candle: (Time) -> candle
 
       private def before_first?: (Time, Integer) -> bool
