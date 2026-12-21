@@ -185,25 +185,53 @@ module Bitflyer
       def ensure_capacity: (Integer) -> void
     end
 
-    class CallbackDispatcher
+    class CallbackQueue
       CALLBACK_QUEUE_LIMIT: Integer
       CALLBACK_PAYLOAD_LIMIT: Integer
       FAILURE_NOTIFICATION_QUEUE_LIMIT: Integer
       FAILURE_NOTIFICATION_PAYLOAD_LIMIT: Integer
+      type bounded_kind = :market_data | :subscription_failed
+      type kind = bounded_kind | :ready
+
+      class Entry < Struct[untyped]
+        def self.new: (kind: kind, bytes: Integer, ?channel: Symbol, ?token: Object, message: untyped, socket: Transport?) -> instance
+        attr_reader kind: kind
+        attr_reader bytes: Integer
+        attr_reader channel: Symbol?
+        attr_reader token: Object?
+        attr_reader message: untyped
+        attr_reader socket: Transport?
+      end
+
+      @entries: Hash[Entry, bool]
+      @by_channel: Hash[Symbol, Array[Entry]]
+      @counts: Hash[kind, Integer]
+      @bytes: Hash[kind, Integer]
+
+      def initialize: () -> void
+      def empty?: () -> bool
+      def full?: (bounded_kind) -> bool
+      def available_bytes: (bounded_kind) -> Integer
+      def fits?: (bounded_kind, Integer) -> bool
+      def push: (Entry) -> void
+      def shift: () -> Entry?
+      def discard_channel: (Symbol) -> void
+      def clear: () -> void
+
+      private
+
+      def unindex: (Symbol) -> void
+      def release: (Entry) -> void
+    end
+
+    class CallbackDispatcher
       DIAGNOSTIC_LOCK: Mutex
 
       self.@diagnostic_worker: Thread?
 
-      type callback_event = [Integer, Symbol?, Object?, untyped, Transport?]
-      type callback_kind = :market_data | :ready | :subscription_failed
-
       @lock: Mutex
       @resolve_callback: ^(Symbol, Object?, Transport?) -> message_callback?
-      @callback_queue: Hash[callback_event, callback_kind]
-      @pending_callbacks_by_channel: Hash[Symbol, Array[callback_event]]
-      @pending_callback_counts: Hash[callback_kind, Integer]
-      @pending_callback_bytes: Integer
-      @pending_failure_bytes: Integer
+      @callback_queue: CallbackQueue
       @callback_overflow: bool
       @callback_transport: Transport?
       @callback_wakeup: Thread::ConditionVariable
@@ -228,20 +256,14 @@ module Bitflyer
 
       private
 
-      def market_data_size: (untyped) -> Integer?
-      def market_data_fits?: (Integer) -> bool
-      def market_data_queue_full?: () -> bool
+      def payload_size: (CallbackQueue::bounded_kind, untyped) -> Integer?
       def measure_callback_payload: (untyped) { () -> Integer } -> Integer?
-      def push_callback: (callback_kind, callback_event) -> void
+      def push_callback: (CallbackQueue::Entry) -> void
       def start_callback_worker: () -> void
-      def adjust_payload_bytes: (callback_kind, Integer) -> void
       def deliver_callbacks: () -> void
-      def next_callback_event: () -> callback_event?
-      def unindex_callback: (callback_event) -> void
-      def release_callback_capacity: (callback_kind, callback_event) -> void
-      def deliver_callback: (Symbol?, Object?, untyped, Transport?) -> void
+      def next_callback_event: () -> CallbackQueue::Entry?
+      def deliver_callback: (CallbackQueue::Entry) -> void
       def active_callback_transport?: (Transport?) -> boolish
-      def clear_callback_queue: () -> void
       def notify_disconnected: (untyped, disconnected_callback) -> void
       def report_disconnect_callback_failure: () -> void
     end

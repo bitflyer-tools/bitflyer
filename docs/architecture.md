@@ -52,6 +52,9 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
   coordinates subscriptions, readiness, and routing for the active transport.
 - [Callback dispatcher](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/callback_dispatcher.rb)
   delivers queued events and disconnect notifications on separate workers.
+  The [callback queue](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/callback_queue.rb)
+  preserves delivery order, indexes pending entries by channel, and tracks count
+  and byte limits separately for market data and subscription failures.
 - [Order book feeds](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/order_book_feeds.rb) register
   books and route snapshots and deltas.
 
