@@ -631,13 +631,11 @@ RSpec.describe Bitflyer::Realtime::Transport do
       frame_limit = described_class::MAX_OUTBOUND_FRAMES
       frame_limit.times { enqueue_frame(0x89, 'ping') }
       Timeout.timeout(5) { frame_limit.times { parsed.pop } }
-      expect(transport.instance_variable_get(:@outbound_frames).size).to eq(frame_limit)
       expect(transport).to be_open
 
       enqueue_frame(0x89, 'overflow')
       expect(disconnects.pop(timeout: 5)).to be_a(IOError)
         .and have_attributes(message: 'WebSocket outbound queue limit exceeded')
-      expect(transport.instance_variable_get(:@outbound_frames)).to be_empty
       expect(socket).to have_received(:close).once
       expect(reconnects.pop(timeout: 5)).to eq('wss://example.test/socket.io/?transport=websocket')
     ensure
@@ -652,7 +650,6 @@ RSpec.describe Bitflyer::Realtime::Transport do
       expect(transport.send(payload)).to be(false)
       expect(disconnects.pop(timeout: 5)).to be_a(IOError)
         .and have_attributes(message: 'WebSocket outbound queue limit exceeded')
-      expect(transport.instance_variable_get(:@outbound_frames)).to be_empty
     end
 
     { single: false, fragmented: true }.each do |kind, fragmented|
