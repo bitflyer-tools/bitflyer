@@ -531,6 +531,8 @@ pending payload budget, measured as the sum of the compact JSON byte lengths of 
 data messages or subscription errors, respectively. The client drops a new entry if its
 count limit has already been reached or if adding it would exceed its byte budget.
 Dequeuing or discarding an entry frees its capacity. The limits exclude the running callback.
+If the callback thread cannot start, the client drops the incoming notification without
+using queue capacity and retries thread creation on the next notification.
 Pending entries run in the order they were queued, including `ready` notifications.
 If a callback exits the worker with `Thread.exit`, a new worker delivers pending and future callbacks.
 If an event callback raises a `StandardError`, a separate worker attempts to write a fixed

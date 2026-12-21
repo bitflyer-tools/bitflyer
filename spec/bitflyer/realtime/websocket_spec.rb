@@ -722,7 +722,7 @@ describe Bitflyer::Realtime::WebSocketClient do
     expect(events.pop(timeout: 5)).to eq({ 'ltp' => 100 })
   end
 
-  context 'when a session stalls before readiness' do
+  context 'with a monitored session' do
     let(:pongs) { Queue.new }
     let(:notifications) { Queue.new }
     let(:replacement) do
@@ -759,6 +759,39 @@ describe Bitflyer::Realtime::WebSocketClient do
           true
         end
       end
+    end
+
+    it 'keeps expiring runtime subscriptions and reconnects after callback worker startup fails' do
+      stub_const('Bitflyer::Realtime::CallbackDispatcher::FAILURE_NOTIFICATION_QUEUE_LIMIT', 1)
+      @client = Bitflyer.realtime_client
+      @client.subscription_failed = ->(channel, error) { notifications << [channel, error] }
+      receive_message('0{"pingInterval":120000}')
+      @client.subscribe(:first) {}
+      wait_for_subscription_writes(@client.websocket_client)
+
+      connection = @client.websocket_client.instance_variable_get(:@connection)
+      monitor = connection.instance_variable_get(:@monitor)
+      failed = Queue.new
+      allow(Thread).to receive(:new).and_wrap_original do |create, *args, &work|
+        if Thread.current.equal?(monitor) && !failed.closed?
+          failed.close
+          raise ThreadError, 'cannot start callback worker'
+        end
+        create.call(*args, &work)
+      end
+      @session_time += 10_000
+      failed.pop(timeout: 5)
+      expect(failed).to be_closed
+      expect(monitor).to be_alive
+
+      @client.subscribe(:second) {}
+      wait_for_subscription_writes(@client.websocket_client)
+      @session_time += 10_000
+      expect(notifications.pop(timeout: 5)).to eq([:second, 'Timed out waiting for subscription acknowledgment'])
+
+      socket.close
+      expect(@reconnected.pop(timeout: 5)).to be(true)
+      expect { @client.shutdown }.not_to raise_error
     end
 
     it 'ignores a setup packet received at the deadline before the monitor runs' do
