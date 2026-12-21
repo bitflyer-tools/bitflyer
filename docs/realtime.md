@@ -105,8 +105,12 @@ bitflyer-record-executions BTC_JPY > btc-jpy.ndjson
 
 From a source checkout, use `bundle exec exe/bitflyer-record-executions` in
 place of the installed command. Connection and subscription diagnostics go to
-stderr and include UTC timestamps. A blocked stderr can cause diagnostics to
-be skipped or truncated. A blocked stdout does not delay disconnect warnings.
+stderr and include UTC timestamps. `Connection setup complete` refers
+only to the realtime connection. The server may still need to acknowledge
+the execution subscription and can still reject it.
+
+A blocked stderr can cause diagnostics to be skipped or truncated. A blocked
+stdout does not delay disconnect warnings.
 The client resubscribes on reconnect. Trades can be
 missing across disconnects or when the client's callback queue fills. The
 recorder reports a possible gap on stderr when either callback queue budget
