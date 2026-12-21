@@ -4,8 +4,8 @@ require 'bitflyer/http/public'
 require 'bitflyer/http/private'
 require 'bitflyer/http/transport'
 require 'bitflyer/http/content_decoder'
+require 'bitflyer/response_json'
 require 'uri'
-require 'json'
 require 'openssl'
 require 'timeout'
 
@@ -229,7 +229,7 @@ module Bitflyer
       def parse_body(body)
         return if body.nil?
 
-        JSON.parse(body, decimal_class: @decimal_class)
+        ResponseJSON.parse(body, decimal_class: @decimal_class)
       rescue JSON::ParserError
         body
       end

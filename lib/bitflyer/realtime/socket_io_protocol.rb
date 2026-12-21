@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'json'
+require_relative '../response_json'
 
 module Bitflyer
   module Realtime
@@ -14,7 +14,7 @@ module Bitflyer
       private_constant :AUTHENTICATION_ID, :FIRST_SUBSCRIPTION_ID, :MAX_PING_INTERVAL_MS, :MAX_PING_TIMEOUT_MS
 
       def self.decode_setup(json)
-        body = JSON.parse(json)
+        body = ResponseJSON.parse(json)
         return unless body.is_a?(Hash)
 
         interval_ms = body.fetch('pingInterval', 25_000)
@@ -37,7 +37,7 @@ module Bitflyer
 
       def self.acknowledge_subscription(subscriptions, id, json, socket)
         subscriptions.acknowledge_subscription(id, socket) do
-          arguments = JSON.parse(json)
+          arguments = ResponseJSON.parse(json)
           [arguments.first] if arguments.is_a?(Array)
         end
       end

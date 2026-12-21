@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'json'
 require 'openssl'
 require 'securerandom'
+require_relative '../response_json'
 require_relative 'socket_io_protocol'
 
 module Bitflyer
@@ -73,7 +73,7 @@ module Bitflyer
       end
 
       def authentication_succeeded?(json)
-        arguments = JSON.parse(json)
+        arguments = ResponseJSON.parse(json)
         arguments.is_a?(Array) && !arguments.empty? && arguments.first.nil?
       rescue JSON::ParserError
         false
@@ -112,7 +112,7 @@ module Bitflyer
       end
 
       def emit_message(json:, socket: @connection.transport)
-        channel_name, *messages = JSON.parse(json)
+        channel_name, *messages = ResponseJSON.parse(json)
         return unless channel_name
 
         @log.call("Received event on #{channel_name}")

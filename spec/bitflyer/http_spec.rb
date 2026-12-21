@@ -46,6 +46,22 @@ describe Bitflyer::HTTP::Connection do
       end
     end
 
+    context 'when a JSON key contains an unknown escape' do
+      let(:response_body) { '[{"\id":123}]' }
+
+      it 'preserves the original body instead of creating a pagination cursor' do
+        expect(connection.get('/v1/executions').body).to eq(response_body)
+      end
+    end
+
+    context 'when JSON contains escaped backslashes, quotes and Unicode escapes' do
+      let(:response_body) { '["\\\\q","\"","\u0061"]' }
+
+      it 'decodes each escape once' do
+        expect(connection.get('/v1/example').body).to eq(['\q', '"', 'a'])
+      end
+    end
+
     context 'when the JSON response body exceeds the nesting limit' do
       let(:response_body) { JSON.generate(101.times.reduce(0) { |value, _| [value] }, max_nesting: false) }
 
