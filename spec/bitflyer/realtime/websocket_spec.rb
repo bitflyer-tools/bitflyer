@@ -1554,7 +1554,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     10.times { |index| client.subscribe("runtime_#{index}") { |_message| } }
     wait_for_subscription_writes(client.websocket_client)
     pending = client.websocket_client.instance_variable_get(:@subscriptions).instance_variable_get(:@registry)
-                    .instance_variable_get(:@pending_subscriptions)
+                    .instance_variable_get(:@pending).instance_variable_get(:@by_id)
     expect(pending).not_to receive(:each_key)
 
     (2..6).each { |id| receive_frame("43#{id}[null]") }
@@ -2056,8 +2056,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       end
 
       expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
-      expect(registry.instance_variable_get(:@pending_subscriptions).size).to eq(3)
-      expect(registry.instance_variable_get(:@pending_subscription_ids).keys).to eq(%i[first canceled second])
+      expect(registry.instance_variable_get(:@pending).size).to eq(3)
+      %i[first canceled second].each { |channel| expect(registry).to be_pending(channel) }
       expect(websocket.channel_names).to eq(%i[lightning_executions_BTC_JPY first canceled second])
 
       client.unsubscribe(:lightning_executions_BTC_JPY)
@@ -2166,8 +2166,8 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       end
 
       expect(registry.instance_variable_get(:@subscription_commands)).to be_empty
-      expect(registry.instance_variable_get(:@pending_subscriptions)).to be_empty
-      expect(registry.instance_variable_get(:@pending_subscription_ids)).to be_empty
+      expect(registry.instance_variable_get(:@pending).size).to eq(0)
+      expect(registry).not_to be_pending(:lightning_ticker_BTC_JPY)
       expect(websocket.channel_names).to eq([:lightning_executions_BTC_JPY])
       expect(transport).not_to have_received(:send).with(/"unsubscribe"/)
     end
