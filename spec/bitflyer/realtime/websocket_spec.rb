@@ -1524,6 +1524,19 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
   include_examples 'a stalled setup subscription'
 
+  it 'accepts a corrected setup rejection after malformed Unicode' do
+    client = realtime_client
+    client.ticker_btc_jpy = ->(_message) {}
+    receive_frame('0{}')
+
+    receive_frame('431["\uDC00"]')
+    receive_frame('431["Refusé \uD83D\uDEAB"]')
+
+    expect(failure_notifications.pop(timeout: 5)).to eq([:lightning_ticker_BTC_JPY, 'Refusé 🚫'])
+    expect(subscription_failed).to have_received(:call).once
+    expect(ready_notifications).to be_empty
+  end
+
   it 'waits for every subscription acknowledgment and ignores duplicates and unknown IDs' do
     client = realtime_client
     client.ticker_btc_jpy = ->(_message) {}
@@ -1925,6 +1938,21 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     def poll_after(milliseconds)
       @now += milliseconds
       websocket.send(:poll_transport)&.join(5)
+    end
+
+    it 'keeps the runtime deadline after malformed Unicode in nested values, keys or extra arguments' do
+      client.ticker_btc_jpy = ->(_message) {}
+      wait_for_subscription_writes(websocket)
+      poll_after(9_000)
+
+      receive_frame('432[{"errors":["\uDC00"]}]')
+      receive_frame('432[{"errors":[{"\uDC00":1}]}]')
+      receive_frame('432[null,"\uDC00"]')
+      poll_after(1_000)
+
+      expect(failure_notifications.pop(timeout: 5))
+        .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
+      expect(subscription_failed).to have_received(:call).once
     end
 
     it 'expires a runtime subscription while a heartbeat write is blocked' do

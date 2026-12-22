@@ -90,6 +90,10 @@ acknowledge it within 10 seconds of the writer starting the request. An
 acknowledgment at or after the deadline also triggers the timeout. Call
 `subscribe` again to retry on the same connection.
 
+The client ignores malformed subscription acknowledgments, including those with
+invalid Unicode. A corrected acknowledgment can still arrive before the original
+setup or runtime deadline.
+
 ## Record live executions
 
 **Requires master** for `bitflyer-record-executions`.
