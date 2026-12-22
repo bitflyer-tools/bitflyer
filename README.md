@@ -142,8 +142,8 @@ See [public.rb](./lib/bitflyer/http/public.rb) / [private.rb](./lib/bitflyer/htt
 
 For a successful (2xx) HTTP response, the client returns the parsed Ruby value if the body is valid JSON
 within the default `JSON.parse` nesting limit of 100 levels.
-If the body is non-JSON text, an empty string, or valid JSON that exceeds this limit, the client returns
-the original string.
+If the body is non-JSON text (including JSON with comments outside strings), an empty string,
+or valid JSON that exceeds this limit, the client returns the original string.
 If the response has no body, the client returns `nil`.
 
 If the connection closes before the response headers end or before the declared body length is
