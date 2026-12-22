@@ -21,4 +21,14 @@ RSpec.describe Bitflyer::Realtime.const_get(:CallbackPayloadSize) do
     expect(described_class.measure(payload, expected)).to eq(expected)
     expect(described_class.measure(payload, expected - 1)).to be_nil
   end
+
+  it 'accounts for repeated mixed escapes without encoding the string' do
+    payload = "🙂\x00\b\t\né\f\r\"\\\x1f" * 1_000
+    expected = JSON.generate(payload).bytesize
+    expect(JSON).not_to receive(:generate)
+
+    expect(described_class.measure(payload, expected)).to eq(expected)
+    expect(described_class.measure(payload, expected - 1)).to be_nil
+    expect(described_class.measure(payload, payload.bytesize + 2) { expected }).to eq(expected)
+  end
 end
