@@ -53,6 +53,7 @@ module Bitflyer
         book, delta_channel = feed
         state = yield(delta_channel)
         return unless state
+        return book.invalidate if messages.empty?
 
         messages.each do |message|
           if channel == delta_channel

@@ -1038,6 +1038,25 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   end
 
   %i[delta snapshot].each do |feed|
+    it "waits for a fresh snapshot after a #{feed} event without a payload" do
+      book
+      frame('0{}')
+      frame('431[null]')
+      board(snapshot, bids: [[8, 1]])
+      expect(book).to be_ready
+
+      frame(%(42["#{public_send(feed)}"]))
+      expect(book).not_to be_ready
+      expect(book.current).to be_nil
+      expect(book.top_of_book).to be_nil
+
+      board(delta, bids: [[9, 1]])
+      expect(book).not_to be_ready
+      board(snapshot, bids: [[7, 1]])
+      expect(book).to be_ready
+      expect(book.current.best_bid.price).to eq(7)
+    end
+
     %i[rejected timed_out].each do |failure|
       it "retries only the #{failure.to_s.tr('_', ' ')} #{feed} feed through order_book" do
         failed_channel = public_send(feed)
