@@ -51,7 +51,7 @@ module Bitflyer
       attr_accessor last_ping_at: Integer?
       attr_accessor last_pong_at: Integer?
 
-      def initialize: (?String? key, ?String? secret) -> void
+      def initialize: (?String? key, ?String? secret, ?decimal_class: Class?) -> void
 
       def shutdown: () -> void
 
