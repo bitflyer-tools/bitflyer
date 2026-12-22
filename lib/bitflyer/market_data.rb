@@ -67,6 +67,9 @@ module Bitflyer
         raise ArgumentError, 'execution timestamp must contain a valid calendar date'
       end
 
+      clock = /\A(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?|24:00:00(?:\.0+)?)(?=Z|[+-]|\z)/i
+      raise ArgumentError, 'execution timestamp must contain a valid clock time' unless clock.match?(date.post_match)
+
       Time.iso8601(timestamp_with_offset(timestamp))
     end
     private_class_method :execution_time

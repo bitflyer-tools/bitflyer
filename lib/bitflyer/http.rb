@@ -20,7 +20,9 @@ module Bitflyer
 
     Response = Struct.new(:body)
 
-    class NullHistoryIdError < TypeError; end
+    class InvalidHistoryIdError < TypeError; end
+
+    class NullHistoryIdError < InvalidHistoryIdError; end
 
     class HistoryIdRangeError < RangeError; end
 
@@ -47,10 +49,8 @@ module Bitflyer
 
       def self.advance_page(yielder, cursor, after)
         page = yield
-        raise TypeError, "Expected a bitFlyer history page to be an Array, got #{page.class}" unless page.is_a?(Array)
-        return nil if page.empty?
-
-        next_cursor, highest_id = page.map { |entry| fetch_id(entry) }.minmax
+        next_cursor, highest_id = page_id_bounds(page)
+        return nil unless next_cursor && highest_id
         return nil if cursor && next_cursor >= cursor
 
         validate_bounds(next_cursor, highest_id, cursor, after)
@@ -58,6 +58,13 @@ module Bitflyer
         next_cursor
       end
       private_class_method :advance_page
+
+      def self.page_id_bounds(page)
+        raise TypeError, "Expected a bitFlyer history page to be an Array, got #{page.class}" unless page.is_a?(Array)
+
+        page.map { |entry| fetch_id(entry) }.minmax
+      end
+      private_class_method :page_id_bounds
 
       def self.validate_bounds(lowest_id, highest_id, before, after)
         if before && highest_id >= before
@@ -72,8 +79,9 @@ module Bitflyer
       def self.fetch_id(entry)
         id = entry.fetch('id')
         raise NullHistoryIdError, 'bitFlyer history page contains a null ID' if id.nil?
+        return id if id.is_a?(Integer)
 
-        id
+        raise InvalidHistoryIdError, "Expected a bitFlyer history ID to be an Integer, got #{id.class}"
       end
       private_class_method :fetch_id
 
@@ -228,10 +236,29 @@ module Bitflyer
 
       def parse_body(body)
         return if body.nil?
+        return body if body.include?('/') && slash_outside_string?(body)
 
         JSON.parse(body, decimal_class: @decimal_class)
       rescue JSON::ParserError
         body
+      end
+
+      # Some JSON parsers accept comments, but JSON only allows slashes inside strings.
+      def slash_outside_string?(body)
+        quoted = false
+        escaped = false
+        body.each_byte do |byte|
+          if escaped
+            escaped = false
+          elsif byte == '\\'.ord
+            escaped = true
+          elsif byte == '"'.ord
+            quoted = !quoted
+          elsif byte == '/'.ord && !quoted
+            return true
+          end
+        end
+        false
       end
     end
   end
