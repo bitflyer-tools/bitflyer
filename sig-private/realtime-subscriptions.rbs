@@ -120,14 +120,13 @@ module Bitflyer
       attr_accessor subscription_failed: subscription_failed_callback?
 
       def initialize: (ConnectionLifecycle, SubscriptionRegistry, OrderBookFeeds, CallbackDispatcher, realtime_logger) -> void
-      def before_start: [T] () { () -> T } -> T?
       def channel_names: () -> Array[Symbol]
       def channel_callbacks: () -> WebSocketClient::_ChannelCallbacks
       def subscribe: (channel_name: Symbol) ?{ (untyped) -> void } -> void
       def order_book: (product_code: String) -> OrderBook::Handle
       def release_order_book: (product_code: String) -> void
       def unsubscribe: (channel_name: Symbol) -> void
-      def subscribe_channels: (?socket: Transport?, ?authenticated: bool) -> void
+      def subscribe_channels: (socket: Transport?, authenticated: bool) -> void
       def acknowledge_subscription: (Integer | String, Transport?) { () -> [untyped]? } -> void
       def expire: (Transport) -> void
       def subscribed_callback: (Symbol, Object?, Transport?) -> message_callback?
