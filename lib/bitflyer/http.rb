@@ -229,7 +229,10 @@ module Bitflyer
       def parse_body(body)
         return if body.nil?
 
-        JSON.parse(body, decimal_class: @decimal_class)
+        utf8_body = body.dup.force_encoding(Encoding::UTF_8)
+        return body unless utf8_body.valid_encoding?
+
+        JSON.parse(utf8_body, decimal_class: @decimal_class)
       rescue JSON::ParserError
         body
       end

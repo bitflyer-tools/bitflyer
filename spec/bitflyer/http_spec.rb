@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'bigdecimal'
 
 describe Bitflyer::HTTP::Connection do
   describe '#initialize' do
@@ -35,6 +36,31 @@ describe Bitflyer::HTTP::Connection do
 
       it 'returns integers and floats by default' do
         expect(connection.get('/v1/example').body).to match([an_instance_of(Integer), an_instance_of(Float)])
+      end
+    end
+
+    context 'when the JSON contains multibyte UTF-8' do
+      let(:response_body) { '{"currency":"¥"}'.b }
+
+      it 'parses the response as UTF-8' do
+        expect(connection.get('/v1/example').body).to eq('currency' => '¥')
+      end
+    end
+
+    context 'when a JSON value contains invalid UTF-8' do
+      let(:response_body) { %({"x":"\xff"}).b }
+
+      it 'preserves the original bytes' do
+        expect(connection.get('/v1/example').body).to eq(response_body)
+      end
+    end
+
+    context 'when a JSON key contains invalid UTF-8 and a decimal class is configured' do
+      let(:connection) { described_class.new(nil, nil, decimal_class: BigDecimal) }
+      let(:response_body) { %({"\xff":1.5}).b }
+
+      it 'preserves the original bytes' do
+        expect(connection.get('/v1/example').body).to eq(response_body)
       end
     end
 
