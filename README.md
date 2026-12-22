@@ -97,6 +97,22 @@ On `master`, two commands read `BITFLYER_API_KEY` and `BITFLYER_API_SECRET` dire
 
 See [Troubleshooting](docs/troubleshooting.md) for authentication and connection errors.
 
+### Decimal precision in private HTTP responses
+
+**Requires master**. By default, the private HTTP client parses JSON decimals
+as `Float`. To preserve decimal precision in balances and executions, add
+`bigdecimal` to your Gemfile and use the credentials above:
+
+```ruby
+require 'bigdecimal'
+
+private_client = Bitflyer.http_private_client(key, secret, decimal_class: BigDecimal)
+```
+
+This setting affects only responses for this client. JSON integers remain
+`Integer`. Order prices and sizes still require an `Integer` or a finite
+`Float`. Passing a `BigDecimal` for either raises `ArgumentError`.
+
 ### HTTP proxy
 
 The public and authenticated HTTP clients use Ruby's `Net::HTTP` proxy settings.
@@ -142,8 +158,8 @@ See [public.rb](./lib/bitflyer/http/public.rb) / [private.rb](./lib/bitflyer/htt
 
 For a successful (2xx) HTTP response, the client returns the parsed Ruby value if the body is valid JSON
 within the default `JSON.parse` nesting limit of 100 levels.
-If the body is non-JSON text, an empty string, or valid JSON that exceeds this limit, the client returns
-the original string.
+If the body is non-JSON text (including JSON with comments outside strings), an empty string,
+or valid JSON that exceeds this limit, the client returns the original string.
 If the response has no body, the client returns `nil`.
 
 If the connection closes before the response headers end or before the declared body length is
@@ -182,6 +198,9 @@ request opens a new connection.
 
 Invalid chunk-size lines or chunk-data terminators raise `Net::HTTPBadResponse` and close
 the connection. The next request opens a new connection.
+
+Automatic decompression requires gzip members for `gzip` and `x-gzip` and a single
+zlib-wrapped stream for `deflate`. A mismatched format raises `Zlib::DataError`.
 
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
 For gzip responses, the limit applies to the combined output of all members.
@@ -454,7 +473,8 @@ both exist, and `nil` otherwise.
 and `asks` (lowest price first), along with the same best-level and spread accessors.
 Both methods return `nil` before the first snapshot, after shutdown, and while waiting
 for a fresh snapshot after a disconnect, a rejected or timed-out feed subscription,
-or a delta that fails to apply. Call `order_book` again to retry a failed feed subscription
+an event on either board channel with no payload, or a delta that fails to apply.
+Call `order_book` again to retry a failed feed subscription
 on the same handle. The book ignores deltas while waiting for a fresh snapshot. Raw board
 callbacks still receive decoded messages in arrival order when a book update fails. Views
 already read stay unchanged as new messages arrive.
@@ -502,6 +522,9 @@ the WebSocket opens. The authentication deadline starts when the client accepts 
 packet and includes any time the request spends in the outbound WebSocket queue. The
 WebSocket writer sends the authentication request while the reader continues processing
 frames. If either deadline expires, the client closes the connection and retries.
+The client treats comments outside JSON strings as malformed JSON in setup packets,
+subscription acknowledgments, and events. A malformed subscription acknowledgment
+leaves the subscription pending until a valid acknowledgment arrives.
 The client ignores invalid Socket.IO setup packets and keeps waiting for a valid packet until the setup deadline.
 The inclusive limits are 120,000 milliseconds for `pingInterval` and 60,000 milliseconds
 for `pingTimeout`. Omitted values still default to 25,000 and 60,000 milliseconds, respectively.

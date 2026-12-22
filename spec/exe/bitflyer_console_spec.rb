@@ -8,6 +8,7 @@ require 'tmpdir'
 
 describe 'exe/bitflyer-console' do
   let(:exe) { File.expand_path('../../exe/bitflyer-console', __dir__) }
+  let(:gemspec) { Gem::Specification.load(File.expand_path('../../bitflyer.gemspec', __dir__)) }
 
   let(:input) do
     <<~'RUBY'
@@ -36,9 +37,14 @@ describe 'exe/bitflyer-console' do
   end
 
   it 'is listed as a gem executable' do
-    gemspec = Gem::Specification.load(File.expand_path('../../bitflyer.gemspec', __dir__))
-
     expect(gemspec.executables).to include('bitflyer-console')
+  end
+
+  it 'requires an IRB version with IRB.initialized? for authenticated sessions' do
+    irb = gemspec.runtime_dependencies.find { |dependency| dependency.name == 'irb' }
+
+    expect(irb.requirement).not_to be_satisfied_by(Gem::Version.new('1.11.0'))
+    expect(irb.requirement).to be_satisfied_by(Gem::Version.new('1.12.0'))
   end
 
   {
@@ -52,7 +58,7 @@ describe 'exe/bitflyer-console' do
       expect(status.success?).to be(true), stderr
       expect(stdout).to include('public_client is ready.')
       expect(stdout.lines(chomp: true)).to include('PUBLIC_CLIENT_CLASS=Bitflyer::HTTP::Public::Client',
-                                                 'PRIVATE_CLIENT_CLASS=nil')
+                                                   'PRIVATE_CLIENT_CLASS=nil')
     end
   end
 
@@ -62,7 +68,7 @@ describe 'exe/bitflyer-console' do
     expect(status.success?).to be(true), stderr
     expect(stdout).to include('public_client and private_client are ready')
     expect(stdout.lines(chomp: true)).to include('PUBLIC_CLIENT_CLASS=Bitflyer::HTTP::Public::Client',
-                                               'PRIVATE_CLIENT_CLASS=Bitflyer::HTTP::Private::Client')
+                                                 'PRIVATE_CLIENT_CLASS=Bitflyer::HTTP::Private::Client')
   end
 
   it 'leaves persistent history untouched in an authenticated interactive session' do

@@ -19,6 +19,7 @@ module Bitflyer
       def reset_session: (Transport?, ?stopping: bool) -> bool
       def replace_transport: (Transport, ^() -> void) -> void
       def poll_transport: () -> Thread?
+      def schedule_ping: (Transport) -> Thread?
     end
 
     class DebugLogger
@@ -81,6 +82,8 @@ module Bitflyer
       def inactive?: () -> bool
       def reset_backoff: () -> void
       def reject_authentication: (socket: Transport?) -> bool
+      def transport_opened: (Transport) -> void
+      def transport_message: (Transport, untyped) -> void
       def handle_close: (error: untyped, ?socket: Transport?, ?complete_close: (^() -> void)?) -> void
       def disconnect: (?socket: Transport?) -> void
       def connect: () -> void
@@ -95,11 +98,9 @@ module Bitflyer
       def close_connections: () -> void
       def stop_lifecycle: () -> [Transport?, ConnectionAttempt?]
       def tls_context: () -> OpenSSL::SSL::SSLContext
-      def activate_transport: (Transport) -> void
       def wait_for_monitor_tick: () -> (:retry | :poll)?
       def advance_reconnect_delay: () -> void
       def jittered_reconnect_delay: () -> Float
-      def register_transport_handlers: (Transport) -> void
       def replace_transport: (Transport) -> void
     end
 
@@ -164,11 +165,13 @@ module Bitflyer
 
       type heartbeat_settings = { interval_ms: Integer, timeout_ms: Integer }
 
+      def self.parse_json: (String) -> untyped
       def self.decode_setup: (String) -> heartbeat_settings?
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
       def self.acknowledge_subscription: (SubscriptionSession, Integer | String, String, Transport?) -> void
       def self.subscription_sequence: (Integer | String, Integer) -> Integer?
+      private def self.reject_comments: (String) -> void
       private def self.valid_heartbeat_value?: (untyped, Integer, Integer) -> bool
     end
 

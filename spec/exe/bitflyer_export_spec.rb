@@ -2,6 +2,7 @@
 
 require 'bitflyer/version'
 require 'csv'
+require 'json'
 require 'open3'
 require 'rbconfig'
 
@@ -64,7 +65,7 @@ describe 'exe/bitflyer-export' do
   end
 
   def export_page(page, *args)
-    stub = <<~'RUBY'
+    stub = <<~RUBY
       require 'bitflyer'
 
       class Bitflyer::HTTP::Connection
@@ -82,7 +83,7 @@ describe 'exe/bitflyer-export' do
   end
 
   let(:history_page_stub) do
-    <<~'RUBY'
+    <<~RUBY
       require 'bitflyer'
 
       def Bitflyer.http_private_client(key, secret, **)
@@ -120,21 +121,24 @@ describe 'exe/bitflyer-export' do
 
     expect(status.exitstatus).to eq(0), stderr
     expect(stderr).to be_empty
-    expect(CSV.parse(stdout)).to eq([
+    expected = [
       %w[id product_code exec_date side price size commission child_order_id child_order_acceptance_id],
       ['99', 'BTC_JPY', nil, 'BUY', '10', '0.5', '0', "order,\"with quotes\"\nand a newline", nil],
       ['98', 'BTC_JPY', nil, 'SELL', nil, nil, nil, nil, nil]
-    ])
+    ]
+    expect(CSV.parse(stdout)).to eq(expected)
   end
 
   it 'exports balance history with a currency and resume cursor' do
     stdout, stderr, status = run_export('balance-history', '--currency-code', 'JPY', '--before', '30')
 
     expect(status.exitstatus).to eq(0), stderr
-    expect(CSV.parse(stdout)).to eq([
-      %w[id currency_code trade_date event_date product_code trade_type price amount quantity commission balance order_id],
+    expected = [
+      %w[id currency_code trade_date event_date product_code trade_type price amount
+         quantity commission balance order_id],
       ['29', 'JPY', nil, nil, nil, 'SELL', nil, '-20.5', nil, nil, '50', '']
-    ])
+    ]
+    expect(CSV.parse(stdout)).to eq(expected)
   end
 
   it 'preserves execution decimals and escapes negative-looking text' do
@@ -231,6 +235,17 @@ describe 'exe/bitflyer-export' do
     end
   end
 
+  ['41', false, true, 40.5].each do |id|
+    it "fails the export when the next page has ID #{id.inspect}" do
+      env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => JSON.generate([{ id: id }]))
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *execution_args)
+
+      expect(status.exitstatus).to eq(1)
+      expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
+      expect(stderr).to eq("bitflyer-export: Expected a bitFlyer history ID to be an Integer, got #{id.class}\n")
+    end
+  end
+
   [
     %w[executions --product-code BTC_JPY],
     %w[balance-history --currency-code JPY]
@@ -279,12 +294,17 @@ describe 'exe/bitflyer-export' do
     end
   end
 
-  it 'requires both environment credentials' do
-    stdout, stderr, status = run_export(*execution_args, env: credentials.merge('BITFLYER_API_SECRET' => nil))
+  %w[BITFLYER_API_KEY BITFLYER_API_SECRET].each do |variable|
+    { 'missing' => nil, 'empty' => '', 'whitespace-only' => " \t\n" }.each do |kind, value|
+      it "rejects #{kind} values for #{variable} before creating the client" do
+        env = credentials.merge(variable => value, 'EXPORT_TEST_NO_CLIENT' => '1')
+        stdout, stderr, status = run_export(*execution_args, env: env)
 
-    expect(status.exitstatus).to eq(2)
-    expect(stdout).to be_empty
-    expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
+        expect(status.exitstatus).to eq(2), stderr
+        expect(stdout).to be_empty
+        expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
+      end
+    end
   end
 
   [%w[--version], %w[executions --version], %w[balance-history --version]].each do |args|
