@@ -1,5 +1,7 @@
 module Bitflyer
   module Realtime
+    PUBLIC_EVENT_PREFIXES: Hash[Symbol, String]
+
     type subscription_command = [:subscribe, Symbol, Integer] | [:unsubscribe, Symbol, nil]
 
     class PendingSubscriptions

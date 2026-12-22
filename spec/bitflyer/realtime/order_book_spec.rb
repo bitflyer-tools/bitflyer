@@ -715,6 +715,16 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(eth.current.best_bid.price).to eq(6)
   end
 
+  it 'shares both generated board subscriptions with a managed book through release' do
+    client.board_btc_jpy = ->(_message) {}
+    book
+    client.board_snapshot_btc_jpy = ->(_message) {}
+    expect(client.websocket_client.channel_names).to contain_exactly(delta.to_sym, snapshot.to_sym)
+
+    client.release_order_book(product_code: 'BTC_JPY')
+    expect(client.websocket_client.channel_names).to contain_exactly(delta.to_sym, snapshot.to_sym)
+  end
+
   it 'releases depth and the unshared feed while preserving the raw snapshot callback' do
     book
     raw = Queue.new

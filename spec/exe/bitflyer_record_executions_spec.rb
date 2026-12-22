@@ -17,6 +17,12 @@ describe 'exe/bitflyer-record-executions' do
   end
   let(:large_batch) { Array.new(1000) { |id| { 'id' => id, 'payload' => 'x' * 11 } } }
 
+  let(:expected_channel) do
+    Bitflyer::Realtime::PUBLIC_CHANNEL_NAMES.find do |name|
+      Bitflyer::Realtime.channel_setter_name(name) == 'executions_btc_jpy='
+    end
+  end
+
   let(:stub_client) do
     <<~RUBY
       require 'bitflyer'
@@ -80,7 +86,7 @@ describe 'exe/bitflyer-record-executions' do
         end
 
         def subscribe(channel, &callback)
-          raise "Unexpected channel" unless channel == :lightning_executions_BTC_JPY
+          raise "Unexpected channel" unless channel == #{expected_channel.to_sym.inspect}
 
           @channel = channel
           @callback = callback
@@ -153,6 +159,19 @@ describe 'exe/bitflyer-record-executions' do
       Timeout.timeout(10) { block.call(input, output, error, process) }
     ensure
       Process.kill('KILL', process.pid) if process.alive?
+    end
+  end
+
+  context 'with a product outside the generated catalog' do
+    let(:expected_channel) { 'lightning_executions_NEW_JPY' }
+
+    it 'records executions on the requested channel' do
+      run_recorder(arguments: ['NEW_JPY']) do |input, output, _error, process|
+        input.puts
+        expect(JSON.parse(output.gets)).to eq(executions.first)
+        Process.kill('TERM', process.pid)
+        expect(process.value).to be_success
+      end
     end
   end
 
