@@ -1572,6 +1572,19 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
   include_examples 'a stalled setup subscription'
 
+  it 'accepts a corrected setup rejection after malformed Unicode' do
+    client = realtime_client
+    client.ticker_btc_jpy = ->(_message) {}
+    receive_frame('0{}')
+
+    receive_frame('431["\uDC00"]')
+    receive_frame('431["Refusé \uD83D\uDEAB"]')
+
+    expect(failure_notifications.pop(timeout: 5)).to eq([:lightning_ticker_BTC_JPY, 'Refusé 🚫'])
+    expect(subscription_failed).to have_received(:call).once
+    expect(ready_notifications).to be_empty
+  end
+
   it 'waits for every subscription acknowledgment and ignores duplicates and unknown IDs' do
     client = realtime_client
     client.ticker_btc_jpy = ->(_message) {}
@@ -1973,6 +1986,21 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     def poll_after(milliseconds)
       @now += milliseconds
       websocket.send(:poll_transport)&.join(5)
+    end
+
+    it 'keeps the runtime deadline after malformed Unicode in nested values, keys or extra arguments' do
+      client.ticker_btc_jpy = ->(_message) {}
+      wait_for_subscription_writes(websocket)
+      poll_after(9_000)
+
+      receive_frame('432[{"errors":["\uDC00"]}]')
+      receive_frame('432[{"errors":[{"\uDC00":1}]}]')
+      receive_frame('432[null,"\uDC00"]')
+      poll_after(1_000)
+
+      expect(failure_notifications.pop(timeout: 5))
+        .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
+      expect(subscription_failed).to have_received(:call).once
     end
 
     it 'expires a runtime subscription while a heartbeat write is blocked' do
@@ -3262,6 +3290,25 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
     it 'keeps errors off stdout' do
       expect { client.handle_error(error: IOError.new('connection closed')) }.not_to output.to_stdout
     end
+  end
+
+  it 'discards malformed events without logging their contents and delivers the next valid event' do
+    order = { 'order_id' => 'dummy-private-order' }
+    valid_event = ['child_order_events', [order]]
+    malformed_events = [[valid_event], [order], 'child_order_events']
+    received = Queue.new
+
+    logs = capture_debug_logs do
+      client.subscribe(channel_name: :child_order_events) { |message| received << message }
+      %w[0{} 430[null] 431[null]].each { |data| client.handle_message(payload: double(data: data)) }
+      (malformed_events + [valid_event]).each do |event|
+        client.handle_message(payload: double(data: "42#{event.to_json}"))
+      end
+    end
+
+    expect(logs.join).not_to include('dummy-private-order')
+    expect(logs.grep(/Received event on/)).to eq(['Received event on child_order_events'.inspect])
+    expect(received.pop(timeout: 5)).to eq([order])
   end
 
   %w[child_order_events parent_order_events].each do |channel_name|

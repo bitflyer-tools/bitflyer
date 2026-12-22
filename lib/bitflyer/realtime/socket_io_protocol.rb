@@ -43,7 +43,7 @@ module Bitflyer
       def self.acknowledge_subscription(subscriptions, id, json, socket)
         subscriptions.acknowledge_subscription(id, socket) do
           arguments = parse_json(json)
-          [arguments.first] if arguments.is_a?(Array)
+          [arguments.first] if arguments.is_a?(Array) && valid_unicode?(arguments)
         end
       end
 
@@ -56,6 +56,16 @@ module Bitflyer
         end
         id - FIRST_SUBSCRIPTION_ID if id >= FIRST_SUBSCRIPTION_ID
       end
+
+      def self.valid_unicode?(value)
+        case value
+        when String then value.valid_encoding?
+        when Array then value.all? { |item| valid_unicode?(item) }
+        when Hash then value.all? { |key, item| key.valid_encoding? && valid_unicode?(item) }
+        else true
+        end
+      end
+      private_class_method :valid_unicode?
 
       # Older JSON parsers accept comments. A slash is only valid inside a string.
       def self.reject_comments(json)
