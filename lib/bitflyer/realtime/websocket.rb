@@ -19,13 +19,12 @@ module Bitflyer
       def_delegators :@connection, :connect, :reconnect, :handle_close, :disconnect
       def_delegator :@connection, :transport, :websocket_client
       def_delegators :@protocol, :handle_message, :setup_by_response, :authenticate, :authenticated,
-                     :authentication_succeeded?, :emit_message
+                     :authentication_succeeded?, :subscribe_channels, :emit_message
       def_delegators :@heartbeat, :send_ping, :wait_pong, :receive_pong, :ping_interval, :ping_interval=,
                      :ping_timeout, :ping_timeout=, :last_ping_at, :last_ping_at=, :last_pong_at, :last_pong_at=
       def_delegators :@subscriptions, :subscribe, :unsubscribe, :order_book, :release_order_book,
                      :channel_names, :channel_callbacks,
-                     :ready, :ready=, :subscription_failed, :subscription_failed=,
-                     :subscribe_channels
+                     :ready, :ready=, :subscription_failed, :subscription_failed=
       def_delegators :@dispatcher, :disconnected, :disconnected=, :take_callback_overflow
 
       def initialize(host:, key:, secret:, debug: false)
@@ -114,10 +113,17 @@ module Bitflyer
         return unless socket&.open?
         return if @protocol.session_expired?(socket)
 
-        ping_writer = @heartbeat.schedule_ping(socket)
+        ping_writer = schedule_ping(socket)
         wait_pong
         @subscriptions.expire(socket)
         ping_writer
+      end
+
+      def schedule_ping(socket)
+        @heartbeat.schedule_ping(socket)
+      rescue ThreadError => e
+        debug_log(e)
+        nil
       end
     end
   end

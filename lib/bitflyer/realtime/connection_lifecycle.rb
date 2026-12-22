@@ -5,7 +5,7 @@ require_relative 'transport'
 
 module Bitflyer
   module Realtime
-    class ConnectionLifecycle # rubocop:disable Metrics/ClassLength
+    class ConnectionLifecycle
       RECONNECT_BASE_DELAY = 1.0
       RECONNECT_MAX_DELAY = 30.0
       private_constant :RECONNECT_BASE_DELAY, :RECONNECT_MAX_DELAY
@@ -39,6 +39,20 @@ module Bitflyer
           @monitor_wakeup.signal
           @events.reset.call(socket, stopping: true)
         end
+      end
+
+      def transport_opened(transport)
+        synchronize do
+          return if inactive?
+          return unless @connection&.transport.equal?(transport) || @transport.equal?(transport)
+
+          replace_transport(transport)
+          @events.opened.call
+        end
+      end
+
+      def transport_message(transport, payload)
+        @events.message.call(payload, transport) if @transport.equal?(transport)
       end
 
       def handle_close(error:, socket: @transport, complete_close: nil)
@@ -107,9 +121,8 @@ module Bitflyer
 
           @events.reset.call(socket)
           advance_reconnect_delay
-          transport = Transport.new(ssl_context: tls_context, close_observers: @close_observers,
+          transport = Transport.new(lifecycle: self, ssl_context: tls_context, close_observers: @close_observers,
                                     observer_dispatcher: @observer_dispatcher)
-          register_transport_handlers(transport)
           @connection = ConnectionAttempt.new(transport, "#{@host}/socket.io/?transport=websocket")
         end
       end
@@ -148,16 +161,6 @@ module Bitflyer
 
       def tls_context = @tls_context ||= Transport.default_ssl_context
 
-      def activate_transport(transport)
-        synchronize do
-          return if inactive?
-          return unless @connection&.transport.equal?(transport) || @transport.equal?(transport)
-
-          replace_transport(transport)
-          @events.opened.call
-        end
-      end
-
       def wait_for_monitor_tick
         synchronize do
           return if inactive?
@@ -176,16 +179,6 @@ module Bitflyer
 
       def jittered_reconnect_delay
         (@reconnect_delay || RECONNECT_BASE_DELAY) * (0.5 + (rand * 0.5))
-      end
-
-      def register_transport_handlers(transport)
-        transport.__send__(:on_lifecycle, :open) { activate_transport(transport) }
-        transport.__send__(:on_lifecycle, :message) do |payload|
-          @events.message.call(payload, transport) if @transport.equal?(transport)
-        end
-        transport.__send__(:on_lifecycle, :close) do |error, complete_close|
-          handle_close(error: error, socket: transport, complete_close: complete_close)
-        end
       end
 
       def replace_transport(transport)

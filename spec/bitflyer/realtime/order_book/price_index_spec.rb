@@ -37,7 +37,9 @@ RSpec.describe Bitflyer::Realtime::OrderBook::PriceIndex do
       index.remove(10.to_r)
       expect(index.best).to be_nil
     end
+  end
 
+  shared_examples 'a price index with multiple keys' do
     it 'keeps the heap invariant while building and draining a deeper heap' do
       keys = [50, 10, 90, 30, 70, 20, 80, 40, 60, 100, 5, 95, 15, 85, 25]
       present = []
@@ -70,6 +72,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook::PriceIndex do
     end
 
     include_examples 'a price index'
+    include_examples 'a price index with multiple keys'
 
     it 'tracks the lowest key as keys are added in any order' do
       [30, 10, 20].each { |key| add_price(key) }
@@ -101,6 +104,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook::PriceIndex do
     end
 
     include_examples 'a price index'
+    include_examples 'a price index with multiple keys'
 
     it 'tracks the highest key as keys are added in any order' do
       [10, 30, 20].each { |key| add_price(key) }

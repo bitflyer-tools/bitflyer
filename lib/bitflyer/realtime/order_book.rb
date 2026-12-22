@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative 'order_book/price_index'
+require_relative 'order_book/side'
 
 module Bitflyer
   module Realtime
@@ -87,10 +87,7 @@ module Bitflyer
         @lock.synchronize do
           next unless @state == :ready
 
-          @current ||= View.new(
-            bids: (@sorted_bids ||= @bid_index.ordered_levels(@bids).freeze),
-            asks: (@sorted_asks ||= @ask_index.ordered_levels(@asks).freeze)
-          )
+          @current ||= View.new(bids: @bids.ordered_levels, asks: @asks.ordered_levels)
         end
       end
 
@@ -98,7 +95,7 @@ module Bitflyer
         @lock.synchronize do
           next unless @state == :ready
 
-          @top_of_book ||= TopOfBook.new(best_bid: @best_bid, best_ask: @best_ask)
+          @top_of_book ||= TopOfBook.new(best_bid: @bids.best, best_ask: @asks.best)
         end
       end
 
@@ -111,16 +108,10 @@ module Bitflyer
         @lock.synchronize do
           reset
           bids, asks = message_sides(message)
-          bid_levels = snapshot_side(bids)
-          ask_levels = snapshot_side(asks)
-          bid_index = PriceIndex.new(descending: true, keys: bid_levels.keys)
-          ask_index = PriceIndex.new(descending: false, keys: ask_levels.keys)
-
-          @bids = bid_levels
-          @asks = ask_levels
-          @bid_index = bid_index
-          @ask_index = ask_index
-          refresh_best_levels
+          bid_side = Side.new(bids, descending: true)
+          ask_side = Side.new(asks, descending: false)
+          @bids = bid_side
+          @asks = ask_side
           @state = staged ? :staged : :ready
         end
       end
@@ -148,14 +139,8 @@ module Bitflyer
       private
 
       def reset
-        @bids = {}
-        @asks = {}
-        @bid_index = PriceIndex.new(descending: true)
-        @ask_index = PriceIndex.new(descending: false)
-        @best_bid = nil
-        @best_ask = nil
-        @sorted_bids = nil
-        @sorted_asks = nil
+        @bids = Side.new([], descending: true)
+        @asks = Side.new([], descending: false)
         @current = nil
         @top_of_book = nil
         @state = :empty
@@ -163,9 +148,12 @@ module Bitflyer
 
       def merge(message)
         bids, asks = message_sides(message)
-        @sorted_bids = @current = nil if merge_side(@bids, bids, @bid_index)
-        @sorted_asks = @current = nil if merge_side(@asks, asks, @ask_index)
-        refresh_best_levels
+        changes = @bids.update(bids) + @asks.update(asks)
+        return if changes.zero?
+
+        @current = nil
+        top = @top_of_book
+        @top_of_book = nil if top && !(top.best_bid.equal?(@bids.best) && top.best_ask.equal?(@asks.best))
       end
 
       def message_sides(message)
@@ -174,124 +162,6 @@ module Bitflyer
         raise ArgumentError, 'Order book sides must be arrays' unless bids.is_a?(Array) && asks.is_a?(Array)
 
         [bids, asks]
-      end
-
-      def snapshot_side(levels)
-        side = level_updates(levels).select { |_key, level| level.size.positive? }
-        check_depth(side.size)
-        side
-      end
-
-      def refresh_best_levels
-        best_bid = best_level(@bids, @bid_index)
-        best_ask = best_level(@asks, @ask_index)
-        @top_of_book = nil unless @best_bid.equal?(best_bid) && @best_ask.equal?(best_ask)
-        @best_bid = best_bid
-        @best_ask = best_ask
-      end
-
-      def merge_side(side, levels, index)
-        return false if levels.empty?
-        return !merge_level(side, levels.fetch(0), index).nil? if levels.size == 1
-
-        merge_levels(side, levels, index)
-      end
-
-      def merge_levels(side, levels, index)
-        updates = level_updates(levels)
-        upserts, removals = updates.keys.partition { |key| updates.fetch(key).size.positive? }
-        changes = price_change_count(side, upserts, removals)
-        bulk = changes >= BULK_PRICE_CHANGE_THRESHOLD
-        rebuild = bulk && changes * 2 >= side.size
-        index.invalidate_ordering if bulk && !rebuild
-
-        changed = apply_updates(side, updates, upserts, removals, rebuild ? nil : index)
-        index.rebuild(side.keys) if rebuild
-        changed
-      end
-
-      def apply_updates(side, updates, upserts, removals, index)
-        removed = removals.reduce(false) { |changed, key| !remove_level(side, index, key).nil? || changed }
-        upserts.reduce(removed) { |changed, key| !set_level(side, index, key, updates.fetch(key)).nil? || changed }
-      end
-
-      def merge_level(side, entry, index)
-        level = parse_level(entry)
-        return unless level
-
-        key = price_key(level.price)
-        return remove_level(side, index, key) unless level.size.positive?
-
-        check_depth(side.size + 1) unless side.key?(key)
-        set_level(side, index, key, level)
-      end
-
-      def best_level(side, index)
-        key = index.best
-        key && side[key]
-      end
-
-      def price_change_count(side, upserts, removals)
-        added = upserts.count { |key| !side.key?(key) }
-        removed = removals.count { |key| side.key?(key) }
-        check_depth(side.size + added - removed)
-        added + removed
-      end
-
-      def check_depth(depth)
-        return if depth <= MAX_LEVELS_PER_SIDE
-
-        raise ArgumentError, "Order book side exceeds #{MAX_LEVELS_PER_SIDE} levels"
-      end
-
-      def level_updates(levels)
-        # @type var updates: Hash[price_key, Level]
-        updates = {}
-        levels.each do |entry|
-          level = parse_level(entry)
-          updates[price_key(level.price)] = level if level
-        end
-        updates
-      end
-
-      def price_key(price)
-        return price if price.is_a?(Integer)
-
-        integer = price.to_i
-        price == integer ? integer : price.to_r
-      end
-
-      def parse_level(entry)
-        price = entry.fetch('price')
-        size = entry.fetch('size')
-        unless valid_level_number?(price) && valid_level_number?(size)
-          raise ArgumentError, 'Order book price and size must be finite non-negative numbers ' \
-                               "(integers limited to #{MAX_LEVEL_INTEGER_BITS} bits)"
-        end
-
-        Level.new(price: price, size: size) unless price.zero?
-      end
-
-      def set_level(side, index, key, level)
-        existing = side[key]
-        return if existing && existing.price.eql?(level.price) && existing.size.eql?(level.size)
-
-        index&.add(key) unless existing
-        side[key] = level
-      end
-
-      def remove_level(side, index, key)
-        removed = side.delete(key)
-        index&.remove(key) if removed
-        removed
-      end
-
-      def valid_level_number?(value)
-        case value
-        when Integer then value >= 0 && value.bit_length <= MAX_LEVEL_INTEGER_BITS
-        when Float then value.finite? && value >= 0
-        else false
-        end
       end
     end
   end

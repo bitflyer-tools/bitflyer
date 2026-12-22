@@ -25,10 +25,6 @@ module Bitflyer
 
       def_delegators :@notifications, :ready, :subscription_failed, :subscription_failed=
 
-      def before_start
-        @registry.lock.synchronize { yield unless @session_ready }
-      end
-
       def channel_names = @registry.lock.synchronize { registered_channels.freeze }
 
       def channel_callbacks = @registry.lock.synchronize { @registry.callbacks }
@@ -56,10 +52,10 @@ module Bitflyer
           return unless @registry.registered?(channel_name)
 
           channels = [channel_name].reject { |channel| @feeds.include?(channel) || !subscription_allowed?(channel) }
-          @registry.check_cancellation_capacity(channels) if @session_ready
-          @registry.unregister?(channel_name)
-          @dispatcher.discard_channel_callbacks(channel_name)
-          channels
+          [channels, lambda {
+            @registry.unregister?(channel_name)
+            @dispatcher.discard_channel_callbacks(channel_name)
+          }]
         end
       end
 
@@ -69,13 +65,11 @@ module Bitflyer
           return unless channels
 
           canceled = channels.reject { |channel| @registry.registered?(channel) }
-          @registry.check_cancellation_capacity(canceled) if @session_ready
-          @feeds.release(product_code)
-          canceled
+          [canceled, -> { @feeds.release(product_code) }]
         end
       end
 
-      def subscribe_channels(socket: @connection.transport, authenticated: false)
+      def subscribe_channels(socket:, authenticated:)
         rejected, writer = @registry.lock.synchronize do
           return if !@connection.transport.equal?(socket) || @session_ready
 
@@ -168,7 +162,11 @@ module Bitflyer
       end
 
       def schedule_writer(socket)
-        @registry.flush_in_background do |error|
+        @registry.flush_in_background(&writer_error_handler(socket))
+      end
+
+      def writer_error_handler(socket)
+        lambda do |error|
           @log.call(error)
           socket&.close
         end
@@ -183,21 +181,21 @@ module Bitflyer
       end
 
       def schedule_subscriptions(channels, socket)
-        @registry.schedule_subscriptions(channels, socket) { schedule_writer(socket) }
+        @registry.queue_subscriptions(channels, socket, &writer_error_handler(socket))
       end
 
       def cancel_subscriptions
         socket, expired = @connection.synchronize do
           @registry.lock.synchronize do
-            channels = yield
+            channels, remove_registration = yield
+            transport = @connection.transport
+            expired = !channels.empty? && @registry.expire_setup_subscriptions
+            if @session_ready && !expired
+              @registry.cancel_subscriptions(channels, transport, &writer_error_handler(transport))
+            end
+            remove_registration.call
             return if channels.empty?
 
-            transport = @connection.transport
-            expired = @registry.expire_setup_subscriptions
-            unless expired
-              channels.each { |channel| @registry.cancel_subscription(channel, transport, @session_ready) }
-              schedule_writer(transport)
-            end
             [transport, expired]
           end
         end
