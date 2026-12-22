@@ -46,6 +46,58 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     frame("42#{[channel, sides].to_json}", handlers)
   end
 
+  context 'when the runtime subscription writer cannot start' do
+    let(:websocket) { client.websocket_client }
+    let(:registry) { subscription_registry(websocket) }
+
+    before { frame('0{}') }
+
+    def fail_writer_start(&registration)
+      allow(Thread).to receive(:new).and_raise(ThreadError, 'cannot start writer')
+      expect(&registration).to raise_error(ThreadError, 'cannot start writer')
+      allow(Thread).to receive(:new).and_call_original
+    end
+
+    it 'discards both book feeds before an unrelated subscription' do
+      fail_writer_start { book }
+      expect(websocket.channel_names).to be_empty
+      expect(registry).not_to be_pending(delta.to_sym)
+      expect(registry).not_to be_pending(snapshot.to_sym)
+
+      client.subscribe(:ticker) {}
+      wait_for_subscription_writes(websocket)
+      expect(transport).to have_received(:send).with(/"subscribe"/).once
+      expect(transport).to have_received(:send).with('421["subscribe","ticker"]')
+    end
+
+    it 'keeps a pending raw subscription and adds only the missing feed on retry' do
+      callback = ->(_message) {}
+      client.subscribe(delta, &callback)
+      wait_for_subscription_writes(websocket)
+      fail_writer_start { book }
+      expect(websocket.channel_names).to eq([delta.to_sym])
+      expect(websocket.channel_callbacks.fetch(delta.to_sym)).to equal(callback)
+      expect(registry).to be_pending(delta.to_sym)
+      expect(registry).not_to be_pending(snapshot.to_sym)
+
+      book
+      wait_for_subscription_writes(websocket)
+      expect(transport).to have_received(:send).with(/"subscribe"/).twice
+      expect(transport).to have_received(:send).with('422["subscribe","lightning_board_snapshot_BTC_JPY"]')
+    end
+
+    it 'discards an ordinary subscription and its callback' do
+      fail_writer_start { client.subscribe(:ticker) {} }
+      expect(websocket.channel_callbacks).to be_empty
+      expect(registry).not_to be_pending(:ticker)
+
+      client.subscribe(:executions) {}
+      wait_for_subscription_writes(websocket)
+      expect(transport).to have_received(:send).with(/"subscribe"/).once
+      expect(transport).to have_received(:send).with('421["subscribe","executions"]')
+    end
+  end
+
   it 'waits for a snapshot, then applies absolute sizes and removes zero-size levels in delivery order' do
     expect(book).to equal(client.order_book(product_code: 'BTC_JPY'))
     frame('0{}')

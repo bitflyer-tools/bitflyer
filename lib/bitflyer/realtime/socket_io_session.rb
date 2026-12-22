@@ -11,7 +11,8 @@ module Bitflyer
       RESPONSE_TIMEOUT_MS = 10_000
       private_constant :RESPONSE_TIMEOUT_MS
 
-      def initialize(connection, heartbeat, subscriptions, dispatcher, credentials, log)
+      def initialize(connection, heartbeat, subscriptions, dispatcher, credentials, log, decimal_class: nil)
+        @decimal_class = decimal_class
         @connection = connection
         @heartbeat = heartbeat
         @subscriptions = subscriptions
@@ -120,7 +121,8 @@ module Bitflyer
       end
 
       def emit_message(json:, socket: @connection.transport)
-        channel_name, *messages = Array.try_convert(SocketIOProtocol.parse_json(json))
+        event = SocketIOProtocol.parse_json(json, decimal_class: @decimal_class)
+        channel_name, *messages = Array.try_convert(event)
         return unless channel_name.is_a?(String)
 
         @log.call("Received event on #{channel_name}")
@@ -191,9 +193,7 @@ module Bitflyer
         @key && @secret ? [monotonic_milliseconds + RESPONSE_TIMEOUT_MS, :authentication] : :public
       end
 
-      def session_deadline_elapsed?(deadline)
-        monotonic_milliseconds >= deadline[0]
-      end
+      def session_deadline_elapsed?(deadline) = monotonic_milliseconds >= deadline[0]
 
       def monotonic_milliseconds = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
     end

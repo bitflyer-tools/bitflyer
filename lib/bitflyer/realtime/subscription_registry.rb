@@ -102,10 +102,11 @@ module Bitflyer
         queue_subscriptions([channel], socket)
       end
 
-      def queue_subscriptions(channels, socket)
+      def queue_subscriptions(channels, socket, &on_error)
         additions = channels.uniq.reject { |channel| subscribed_or_pending?(channel) }
         check_capacity(@subscription_commands.size, additions.size)
         check_capacity(@pending.size, additions.size)
+        start_writer(&on_error) if on_error && !additions.empty?
         additions.each { |channel| enqueue_subscription(channel, socket) }
       end
 

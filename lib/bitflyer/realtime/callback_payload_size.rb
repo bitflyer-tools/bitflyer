@@ -71,8 +71,11 @@ module Bitflyer
         consume(string.bytesize + 2)
         return unless ESCAPED_CHARACTERS.match?(string)
 
-        string.scan(ESCAPED_CHARACTERS) do |character|
-          consume("\b\t\n\f\r\"\\".include?(character.to_s) ? 1 : 5)
+        string.each_byte do |byte|
+          case byte
+          when 8, 9, 10, 12, 13, 34, 92 then consume(1) # \b, \t, \n, \f, \r, \" and \\
+          when 0..31 then consume(5) # \u00XX
+          end
         end
       end
 

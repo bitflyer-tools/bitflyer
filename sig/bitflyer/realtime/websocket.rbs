@@ -45,7 +45,7 @@ module Bitflyer
       def take_callback_overflow: () -> bool
       attr_accessor subscription_failed: subscription_failed_callback?
 
-      def initialize: (host: String, key: String?, secret: String?, ?debug: bool) -> void
+      def initialize: (host: String, key: String?, secret: String?, ?debug: bool, ?decimal_class: Class?) -> void
 
       def shutdown: () -> void
 
