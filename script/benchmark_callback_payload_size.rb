@@ -5,8 +5,7 @@ require_relative '../lib/bitflyer/realtime/callback_payload_size'
 
 sizer = Bitflyer::Realtime.const_get(:CallbackPayloadSize)
 budget = 8 * 1024 * 1024
-iterations = 500
-payload = Array.new(500) do |index|
+executions = Array.new(500) do |index|
   {
     'id' => 1_000_000 + index,
     'side' => index.even? ? 'BUY' : 'SELL',
@@ -18,18 +17,23 @@ payload = Array.new(500) do |index|
   }
 end
 
-expected = JSON.generate(payload, allow_nan: true).bytesize
-abort 'Unexpected payload size' unless sizer.measure(payload, budget) == expected
-abort 'Accepted an over-budget payload' unless sizer.measure(payload, expected - 1).nil?
-
-50.times { sizer.measure(payload, budget) }
-GC.start
-before = GC.stat(:total_allocated_objects)
-started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-iterations.times { sizer.measure(payload, budget) }
-elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
-allocated = GC.stat(:total_allocated_objects) - before
-
 puts "Ruby #{RUBY_VERSION}, JSON #{JSON::VERSION}"
-puts "#{payload.size} executions, #{expected} JSON bytes, #{iterations} iterations"
-puts format('%<elapsed>.3f seconds, %<allocated>d allocated objects', elapsed: elapsed, allocated: allocated)
+[
+  ['500 executions', executions, 500],
+  ['400,000 newlines', "\n" * 400_000, 3]
+].each do |label, payload, iterations|
+  expected = JSON.generate(payload, allow_nan: true).bytesize
+  abort 'Unexpected payload size' unless sizer.measure(payload, budget) == expected
+  abort 'Accepted an over-budget payload' unless sizer.measure(payload, expected - 1).nil?
+
+  [iterations, 50].min.times { sizer.measure(payload, budget) }
+  GC.start
+  before = GC.stat(:total_allocated_objects)
+  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  iterations.times { sizer.measure(payload, budget) }
+  elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+  allocated = GC.stat(:total_allocated_objects) - before
+
+  puts "#{label}, #{expected} JSON bytes, #{iterations} iterations"
+  puts format('%<elapsed>.3f seconds, %<allocated>d allocated objects', elapsed: elapsed, allocated: allocated)
+end
