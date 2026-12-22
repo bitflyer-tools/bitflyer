@@ -69,8 +69,10 @@ or finite floats), and `:volume` (the total execution size as a Float).
 Buckets start at multiples of the interval from the Unix epoch. A trade at
 the end of one bucket belongs to the next. Timestamps without an offset are
 interpreted as UTC. Execution timestamps raise `ArgumentError` if the supplied
-calendar date is invalid, the timezone offset minutes exceed 59, the timestamp
-exceeds 64 bytes, or the fractional seconds exceed nine digits. Open and close follow
+calendar date or clock time is invalid, the timezone offset minutes exceed 59,
+the timestamp exceeds 64 bytes, or the fractional seconds exceed nine digits.
+Seconds must be between 00 and 59. Hour 24 is allowed only at exact midnight
+(`24:00:00` with an optional all-zero fraction). Open and close follow
 execution timestamps, with lower execution IDs first when timestamps tie.
 
 Execution sizes accept integers, finite floats, and decimal strings with an
