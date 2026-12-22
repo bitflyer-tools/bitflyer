@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Bitflyer::Realtime.const_get(:CallbackPayloadSize) do
   it 'matches compact JSON at integer and float formatting boundaries' do
-    integers = [0, 9, 10, 99, 100, 2**63 - 1, 2**63, 2**63 + 1, 10**100 - 1, 10**100]
+    integers = [0, 9, 10, 99, 100, (2**63) - 1, 2**63, (2**63) + 1, (10**100) - 1, 10**100]
     floats = [-0.0, 0.1, 1e-10, 1e20, Float::MIN, Float::MAX, Float::NAN, Float::INFINITY, -Float::INFINITY]
     payload = [integers, integers.map(&:-@), floats]
     expected = JSON.generate(payload, allow_nan: true).bytesize
