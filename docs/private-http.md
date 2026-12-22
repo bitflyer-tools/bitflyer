@@ -84,8 +84,10 @@ Both `send_child_order` and `send_parent_order` send `"GTC"` when you omit
 `time_in_force: nil` to omit the field from the JSON request body.
 
 Both streaming methods fetch pages on demand and use the lowest ID on each
-page as the next exclusive `before` cursor. A page containing a null ID raises
-`Bitflyer::HTTP::NullHistoryIdError` before yielding any rows from that page.
+page as the next exclusive `before` cursor. Each ID must be an integer.
+Before yielding any rows from a page, the iterator raises
+`Bitflyer::HTTP::NullHistoryIdError` for a null ID or
+`Bitflyer::HTTP::InvalidHistoryIdError` for any other non-integer ID.
 If the lowest ID is at or above `before`, iteration stops. Otherwise, any ID
 at or above `before` or at or below `after` raises `Bitflyer::HTTP::HistoryIdRangeError`
 before the iterator yields any rows from that page.
@@ -96,10 +98,30 @@ See [Troubleshooting](troubleshooting.md) for HTTP errors and authentication pro
 
 ## Export account history as CSV
 
-**Requires master**. The installed gem provides `bitflyer-export`. From a source
-checkout, invoke it as `bundle exec ruby exe/bitflyer-export`. Set
-`BITFLYER_API_KEY` and `BITFLYER_API_SECRET` for an API key with read access to the
-chosen endpoint.
+**Requires master**. Install the gem from source to use `bitflyer-export`, or
+run `bundle exec ruby exe/bitflyer-export` from a checkout. Use `-h` or `--help`
+without credentials to see usage. Put the dataset first to see only
+the options it accepts, for example `bitflyer-export executions --help`.
+
+| Dataset | Required option |
+| --- | --- |
+| `executions` | `--product-code CODE` (for example, `BTC_JPY`) |
+| `balance-history` | `--currency-code CODE` (for example, `JPY`) |
+
+Both datasets accept these optional arguments:
+
+| Option | Accepted values | Effect if omitted |
+| --- | --- | --- |
+| `--count N` | Positive integer specifying records per page | The API chooses the page size. |
+| `--before ID` | Non-negative integer, exclusive upper ID bound | No initial upper bound. |
+| `--after ID` | Non-negative integer, exclusive lower ID bound | No lower bound. |
+| `--max-pages N` | Non-negative integer limiting the number of pages | Fetch up to 10 pages. |
+
+Set both `BITFLYER_API_KEY` and `BITFLYER_API_SECRET` to nonblank values for
+an API key with read access to the chosen endpoint. With `--max-pages 0`, the
+command still requires credentials but writes only the CSV header and makes
+no HTTP requests. A successful export can reach its page limit while older
+records are still available.
 
 ```sh
 (
@@ -137,11 +159,6 @@ fractional zeros. For example, the JSON number `-20.5000` exports as `-20.5000`.
 | --- | --- |
 | `executions` | `id,product_code,exec_date,side,price,size,commission,child_order_id,child_order_acceptance_id` |
 | `balance-history` | `id,currency_code,trade_date,event_date,product_code,trade_type,price,amount,quantity,commission,balance,order_id` |
-
-Use `--before ID` for an exclusive upper bound and `--after ID` for an exclusive
-lower bound. `--count` sets the page size. `--max-pages` defaults to 10 and accepts
-0 for a header-only export. A successful run can stop at its page budget while
-older records are still available.
 
 Run `bitflyer-export --version` to print the gem version to stdout and exit
 with status 0. You can also pass `--version` after `executions` or

@@ -72,6 +72,43 @@ describe Bitflyer::HTTP::Connection do
       end
     end
 
+    context 'when the JSON parser accepts comments by default' do
+      before do
+        allow(JSON).to receive(:parse).and_wrap_original do |parse, source, **options|
+          parse.call(source, allow_comments: true, **options)
+        end
+      end
+
+      context 'when the response contains a block comment' do
+        let(:response_body) { '{"id":1/*comment*/}' }
+
+        it 'returns the original response body' do
+          expect(connection.get('/v1/example').body).to eq(response_body)
+        end
+      end
+
+      context 'when a line comment precedes an empty array' do
+        let(:response_body) { "// text\n[]" }
+
+        it 'returns the original response body' do
+          expect(connection.get('/v1/executions').body).to eq(response_body)
+        end
+
+        it 'raises a page type error during pagination' do
+          expect { Bitflyer.http_public_client.each_execution.to_a }.to raise_error(TypeError, /Array, got String/)
+        end
+      end
+    end
+
+    context 'when JSON strings contain comment markers' do
+      let(:values) { ['https://example.com', '"/*comment*/"', 'backslash\\', '// text'] }
+      let(:response_body) { JSON.generate(values) }
+
+      it 'parses the strings including escaped quotes and backslashes' do
+        expect(connection.get('/v1/example').body).to eq(values)
+      end
+    end
+
     context 'when the JSON response body exceeds the nesting limit' do
       let(:response_body) { JSON.generate(101.times.reduce(0) { |value, _| [value] }, max_nesting: false) }
 
