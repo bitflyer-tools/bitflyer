@@ -11,7 +11,7 @@ RSpec.describe Bitflyer::Realtime::SocketIOProtocol do
       end
       invalid = "\xED\xB0\x80"
       json = '[{"errors":[{"\uDC00":1}]}]'
-      allow(JSON).to receive(:parse).with(json).and_return([{ 'errors' => [{ invalid => 1 }] }])
+      allow(described_class).to receive(:parse_json).with(json).and_return([{ 'errors' => [{ invalid => 1 }] }])
 
       described_class.acknowledge_subscription(subscriptions, 1, json, nil)
       expect(subscriptions).to have_received(:acknowledge_subscription).with(1, nil)
