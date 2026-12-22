@@ -8,7 +8,6 @@ module Bitflyer
       class Side
         def initialize(levels, descending:)
           @levels = snapshot_levels(levels)
-          check_depth(@levels.size)
           @index = PriceIndex.new(descending: descending, keys: @levels.keys)
           @ordered_levels = nil
         end
@@ -33,35 +32,22 @@ module Bitflyer
         private
 
         def snapshot_levels(levels)
-          # @type var side: Hash[price_key, Level]
-          side = {}
-          levels.each do |entry|
-            level = parse_level(entry)
-            next unless level
-
-            key = price_key(level.price)
-            if level.size.positive?
-              side[key] = level
-            else
-              side.delete(key)
-            end
-          end
-          side
+          entries = level_updates(levels)
+          entries.keep_if { |_, entry| entry.fetch('size').positive? }
+          check_depth(entries.size)
+          entries.transform_values { |entry| build_level(entry) }
         end
 
         def merge_level(entry)
-          level = parse_level(entry)
-          return 0 unless level
+          key = validated_price_key(entry)
+          return 0 unless key && changed?(key, entry)
 
-          key = price_key(level.price)
-          return 0 unless changed?(key, level)
-
-          if level.size.positive?
+          if entry.fetch('size').positive?
             unless @levels.key?(key)
               check_depth(@levels.size + 1)
               @index.add(key)
             end
-            @levels[key] = level
+            @levels[key] = build_level(entry)
           else
             @levels.delete(key)
             @index.remove(key)
@@ -71,16 +57,16 @@ module Bitflyer
 
         def merge_levels(levels)
           updates = level_updates(levels)
-          updates.keep_if { |key, level| changed?(key, level) }
+          updates.keep_if { |key, entry| changed?(key, entry) }
           return 0 if updates.empty?
 
-          upserts, removals = updates.keys.partition { |key| updates.fetch(key).size.positive? }
+          upserts, removals = updates.keys.partition { |key| updates.fetch(key).fetch('size').positive? }
           additions = upserts.reject { |key| @levels.key?(key) }
           depth = @levels.size
           check_depth(depth + additions.size - removals.size)
 
           removals.each { |key| @levels.delete(key) }
-          upserts.each { |key| @levels[key] = updates.fetch(key) }
+          upserts.each { |key| @levels[key] = build_level(updates.fetch(key)) }
           update_index(additions, removals, depth)
           updates.size
         end
@@ -97,11 +83,11 @@ module Bitflyer
           additions.each { |key| @index.add(key) }
         end
 
-        def changed?(key, level)
+        def changed?(key, entry)
           existing = @levels[key]
-          return level.size.positive? unless existing
+          return entry.fetch('size').positive? unless existing
 
-          !existing.price.eql?(level.price) || !existing.size.eql?(level.size)
+          !existing.price.eql?(entry.fetch('price')) || !existing.size.eql?(entry.fetch('size'))
         end
 
         def check_depth(depth)
@@ -111,11 +97,11 @@ module Bitflyer
         end
 
         def level_updates(levels)
-          # @type var updates: Hash[price_key, Level]
+          # @type var updates: Hash[price_key, level_entry]
           updates = {}
           levels.each do |entry|
-            level = parse_level(entry)
-            updates[price_key(level.price)] = level if level
+            key = validated_price_key(entry)
+            updates[key] = entry if key
           end
           updates
         end
@@ -127,7 +113,7 @@ module Bitflyer
           price == integer ? integer : price
         end
 
-        def parse_level(entry)
+        def validated_price_key(entry)
           price = entry.fetch('price')
           size = entry.fetch('size')
           unless valid_level_number?(price) && valid_level_number?(size)
@@ -135,7 +121,11 @@ module Bitflyer
                                  "(integers limited to #{MAX_LEVEL_INTEGER_BITS} bits)"
           end
 
-          Level.new(price: price, size: size) unless price.zero?
+          price_key(price) unless price.zero?
+        end
+
+        def build_level(entry)
+          Level.new(price: entry.fetch('price'), size: entry.fetch('size'))
         end
 
         def valid_level_number?(value)

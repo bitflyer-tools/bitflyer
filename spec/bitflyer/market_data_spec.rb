@@ -148,6 +148,28 @@ describe Bitflyer::MarketData do
     end
   end
 
+  %w[2026-01-01T12:34:60Z 2026-01-01T24:00:00.5Z 2026-01-01T24:00:00.000000001+09:00].each do |timestamp|
+    it "rejects the impossible clock time in #{timestamp} before parsing the timestamp" do
+      record = execution(1, timestamp, 100, 1)
+      expect(Time).not_to receive(:iso8601)
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /clock time/)
+    end
+  end
+
+  it 'separates executions across UTC midnight and accepts hour 24 only at exact midnight' do
+    executions = [
+      execution(1, '2026-01-01T23:59:59.999999999Z', 100, 1),
+      execution(2, '2026-01-01T24:00:00.000Z', 101, 1),
+      execution(3, '2026-01-02T09:00:00.000000001+09:00', 102, 1)
+    ]
+
+    expected = [
+      { start: Time.utc(2026, 1, 1, 23, 59), open: 100, high: 100, low: 100, close: 100, volume: 1.0 },
+      { start: Time.utc(2026, 1, 2), open: 101, high: 102, low: 101, close: 102, volume: 2.0 }
+    ]
+    expect(described_class.ohlcv(executions, interval: 60)).to eq(expected)
+  end
+
   %w[+01:75 -00:60 +0960].each do |offset|
     it "rejects invalid offset minutes in #{offset} before parsing the timestamp" do
       record = execution(1, "2026-01-01T01:10:00#{offset}", 100, 1)
@@ -209,6 +231,15 @@ describe Bitflyer::MarketData do
       record = execution(1, '2026-12-03T00:00:00Z', price, 1)
       expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /execution price/)
     end
+  end
+
+  it 'sums integer sizes without converting them to Rational' do
+    expect(described_class).not_to receive(:Rational)
+    executions = [2**53, 1, 1, -(2**53)].each_with_index.map do |size, id|
+      execution(id, '2026-12-03T00:00:00Z', 100, size)
+    end
+
+    expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eql(2.0)
   end
 
   it 'adds integer, float, and decimal string sizes exactly before converting the volume to a float' do
@@ -326,9 +357,11 @@ describe Bitflyer::MarketData do
   end
 
   it 'raises when individually finite sizes sum to a nonfinite candle volume' do
-    record = execution(1, '2026-12-03T00:00:00Z', 100, '1e308')
-    expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eq(1e308)
-    expect { described_class.ohlcv([record, record], interval: 60) }.to raise_error(ArgumentError, /candle volume/)
+    [Float::MAX.to_i, '1e308'].each do |size|
+      record = execution(1, '2026-12-03T00:00:00Z', 100, size)
+      expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eq(size.to_f)
+      expect { described_class.ohlcv([record, record], interval: 60) }.to raise_error(ArgumentError, /candle volume/)
+    end
   end
 
   it 'rejects intervals that are not positive integers' do

@@ -2,6 +2,7 @@
 
 require 'bitflyer/version'
 require 'csv'
+require 'json'
 require 'open3'
 require 'rbconfig'
 
@@ -234,6 +235,17 @@ describe 'exe/bitflyer-export' do
     end
   end
 
+  ['41', false, true, 40.5].each do |id|
+    it "fails the export when the next page has ID #{id.inspect}" do
+      env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => JSON.generate([{ id: id }]))
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *execution_args)
+
+      expect(status.exitstatus).to eq(1)
+      expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
+      expect(stderr).to eq("bitflyer-export: Expected a bitFlyer history ID to be an Integer, got #{id.class}\n")
+    end
+  end
+
   [
     %w[executions --product-code BTC_JPY],
     %w[balance-history --currency-code JPY]
@@ -282,12 +294,17 @@ describe 'exe/bitflyer-export' do
     end
   end
 
-  it 'requires both environment credentials' do
-    stdout, stderr, status = run_export(*execution_args, env: credentials.merge('BITFLYER_API_SECRET' => nil))
+  %w[BITFLYER_API_KEY BITFLYER_API_SECRET].each do |variable|
+    { 'missing' => nil, 'empty' => '', 'whitespace-only' => " \t\n" }.each do |kind, value|
+      it "rejects #{kind} values for #{variable} before creating the client" do
+        env = credentials.merge(variable => value, 'EXPORT_TEST_NO_CLIENT' => '1')
+        stdout, stderr, status = run_export(*execution_args, env: env)
 
-    expect(status.exitstatus).to eq(2)
-    expect(stdout).to be_empty
-    expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
+        expect(status.exitstatus).to eq(2), stderr
+        expect(stdout).to be_empty
+        expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
+      end
+    end
   end
 
   [%w[--version], %w[executions --version], %w[balance-history --version]].each do |args|

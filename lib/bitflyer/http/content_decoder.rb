@@ -19,10 +19,11 @@ module Bitflyer
       end
 
       def self.decode_chunks(encoding, chunks, &block)
-        inflater = Zlib::Inflate.new(32 + Zlib::MAX_WBITS)
+        deflate = encoding == 'deflate'
+        inflater = Zlib::Inflate.new(deflate ? Zlib::MAX_WBITS : 16 + Zlib::MAX_WBITS)
         begin
           result = chunks.each do |chunk|
-            if encoding == 'deflate'
+            if deflate
               inflate_deflate_chunk(inflater, chunk, &block)
             else
               inflate_members(inflater, chunk, &block)

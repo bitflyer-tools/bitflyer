@@ -51,6 +51,36 @@ RSpec.describe Bitflyer::Realtime::OrderBook.const_get(:Side) do
     expect(original.map(&:size)).to eq([1, 1, 1])
   end
 
+  it 'constructs no levels for unchanged entries or removals' do
+    original = side.ordered_levels
+    expect(Bitflyer::Realtime::OrderBook::Level).not_to receive(:new)
+
+    expect(side.update(levels([1]))).to eq(0)
+    expect(side.update(levels([2], 5) + levels([2, 3]))).to eq(0)
+    expect(side.ordered_levels).to equal(original)
+    expect(side.update(levels([1], 0))).to eq(1)
+    expect(side.update(levels([2, 3, 4], 0))).to eq(2)
+    expect(side.ordered_levels).to be_empty
+  end
+
+  it 'constructs only the final positive change for duplicate prices' do
+    original = side.ordered_levels
+    expect(Bitflyer::Realtime::OrderBook::Level).to receive(:new).with(price: 3.0, size: 4).once.and_call_original
+    delta = levels([2, 3], 5) + levels([2.0], 0) + levels([3.0], 4)
+
+    expect(side.update(delta)).to eq(2)
+    expect(side.best).to be_frozen
+    expect(side.best.price).to eql(3.0)
+    expect(side.best.size).to eq(4)
+    expect(original.first.size).to eq(1)
+  end
+
+  it 'validates even entries superseded by a later price' do
+    original = side.ordered_levels
+    expect { side.update(levels([2], Float::NAN) + levels([2], 1)) }.to raise_error(ArgumentError, /finite/)
+    expect(side.ordered_levels).to equal(original)
+  end
+
   it 'reuses price ordering across single and bulk size changes' do
     side = described_class.new(levels(1..100), descending: false)
     original = side.ordered_levels
