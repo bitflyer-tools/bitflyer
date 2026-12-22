@@ -357,12 +357,38 @@ describe 'exe/bitflyer-record-executions' do
     end
   end
 
-  it 'rejects invalid arguments before making a connection' do
-    run_recorder(arguments: %w[BTC_JPY ETH_JPY]) do |input, output, error, process|
-      input.close
-      expect(output.read).to be_empty
-      expect(error.read).to eq("Usage: bitflyer-record-executions PRODUCT_CODE\n")
-      expect(process.value.exitstatus).to eq(1)
+  describe 'command-line arguments' do
+    let(:usage) { "Usage: bitflyer-record-executions PRODUCT_CODE\n" }
+    let(:stub_client) do
+      <<~RUBY
+        require 'bitflyer'
+
+        def Bitflyer.realtime_client
+          abort 'Unexpected client creation'
+        end
+
+        load ARGV.shift
+      RUBY
+    end
+
+    %w[-h --help].each do |flag|
+      it "prints usage to stdout for #{flag} without connecting" do
+        run_recorder(arguments: [flag]) do |_input, output, error, process|
+          expect(output.read).to eq(usage)
+          expect(error.read).to be_empty
+          expect(process.value.exitstatus).to eq(0)
+        end
+      end
+    end
+
+    [[], %w[BTC_JPY ETH_JPY], [''], ['btc_jpy'], ['BTC-JPY'], ['BTC__JPY'], ["BTC_JPY\n"]].each do |arguments|
+      it "rejects #{arguments.inspect} before connecting" do
+        run_recorder(arguments: arguments) do |_input, output, error, process|
+          expect(output.read).to be_empty
+          expect(error.read).to eq(usage)
+          expect(process.value.exitstatus).to eq(1)
+        end
+      end
     end
   end
 end
