@@ -11,7 +11,10 @@ module Bitflyer
       def self.new: (untyped body) -> instance
     end
 
-    class NullHistoryIdError < TypeError
+    class InvalidHistoryIdError < TypeError
+    end
+
+    class NullHistoryIdError < InvalidHistoryIdError
     end
 
     class HistoryIdRangeError < RangeError
@@ -74,6 +77,8 @@ module Bitflyer
       def close_session: () -> void
 
       def parse_body: (String? body) -> untyped
+
+      def slash_outside_string?: (String body) -> bool
     end
   end
 end

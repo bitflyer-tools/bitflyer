@@ -28,12 +28,26 @@ describe Bitflyer::HTTP.const_get(:ContentDecoder) do
     expect(output).to eq('firstsecond')
   end
 
+  %w[gzip x-gzip].each do |encoding|
+    it "rejects zlib-wrapped input declared as #{encoding}" do
+      expect { decode(encoding, [deflated]) }.to raise_error(Zlib::DataError)
+    end
+
+    it "rejects a zlib stream after a valid #{encoding} member" do
+      expect { decode(encoding, [first + deflated]) }.to raise_error(Zlib::DataError)
+    end
+  end
+
   it 'rejects a truncated final gzip member' do
     expect { decode('gzip', [first + second.byteslice(0...-1)]) }.to raise_error(Zlib::BufError)
   end
 
   it 'decodes deflate input split across single-byte chunks' do
     expect(decode('deflate', deflated.bytes.map(&:chr))).to eq('payload')
+  end
+
+  it 'rejects gzip input declared as deflate' do
+    expect { decode('deflate', [first]) }.to raise_error(Zlib::DataError)
   end
 
   it 'rejects a truncated deflate stream' do

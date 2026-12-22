@@ -27,6 +27,40 @@ describe 'Realtime ready notifications' do
     handlers.fetch(:message).call(Struct.new(:data).new(data))
   end
 
+  [[], %w[key secret]].each do |credentials|
+    it "ignores replay until #{credentials.empty? ? 'public setup' : 'authentication'} succeeds" do
+      allow(transport).to receive(:queue_text).and_yield
+      client = @client = Bitflyer.realtime_client(*credentials)
+      session = client.websocket_client
+      connection = session.instance_variable_get(:@connection)
+      allow(connection).to receive(:reset_backoff).and_call_original
+
+      session.subscribe_channels
+      client.ready = callback
+      expect(notifications).to be_empty
+      expect(connection).not_to have_received(:reset_backoff)
+
+      receive_message('0{}')
+      unless credentials.empty?
+        expect(transport).to have_received(:queue_text).with(start_with('420["auth",')).once
+        session.subscribe_channels(socket: transport)
+        expect(notifications).to be_empty
+        expect(connection).not_to have_received(:reset_backoff)
+        receive_message('430[null]')
+      end
+
+      expect(notifications.pop(timeout: 5)).to eq(:ready)
+      session.subscribe_channels
+      expect(connection).to have_received(:reset_backoff).once
+      expect(notifications).to be_empty
+    end
+  end
+
+  it 'rejects caller-supplied authentication during replay' do
+    client = @client = Bitflyer.realtime_client
+    expect { client.websocket_client.subscribe_channels(authenticated: true) }.to raise_error(ArgumentError, /authenticated/)
+  end
+
   it 'notifies a callback registered before setup once' do
     client = @client = Bitflyer.realtime_client
     client.ready = callback
