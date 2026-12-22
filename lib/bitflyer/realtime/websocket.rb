@@ -27,7 +27,7 @@ module Bitflyer
                      :ready, :ready=, :subscription_failed, :subscription_failed=
       def_delegators :@dispatcher, :disconnected, :disconnected=, :take_callback_overflow
 
-      def initialize(host:, key:, secret:, debug: false)
+      def initialize(host:, key:, secret:, debug: false, decimal_class: nil)
         log = ->(message) { debug_log(message) }
         @connection = ConnectionLifecycle.new(host, log, connection_events)
         @heartbeat = Heartbeat.new(@connection, log)
@@ -40,7 +40,8 @@ module Bitflyer
           @subscriptions.subscribed_callback(channel, token, socket)
         end
         @subscriptions = SubscriptionSession.new(@connection, registry, OrderBookFeeds.new, @dispatcher, log)
-        @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret], log)
+        @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret], log,
+                                        decimal_class:)
         start(debug)
       end
 

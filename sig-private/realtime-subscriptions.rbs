@@ -80,7 +80,7 @@ module Bitflyer
       def acknowledge: (Integer) { () -> [untyped]? } -> ([Symbol, untyped] | :expired)?
       def expire_runtime_subscriptions: () -> Array[Symbol]
       def queue_subscription: (Symbol, Transport?) -> void
-      def queue_subscriptions: (Array[Symbol], Transport?) -> void
+      def queue_subscriptions: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> void
       def cancel_subscriptions: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> void
       def flush_in_background: () { (StandardError) -> void } -> Thread?
       def expire_setup_subscriptions: () -> bool?
@@ -137,6 +137,7 @@ module Bitflyer
 
       private
 
+      def schedule_subscriptions: (Array[Symbol], Transport?) -> void
       def queue_or_reject_subscription: (Symbol channel_name) -> Transport?
 
       def cancel_subscriptions: () { () -> [Array[Symbol], ^() -> void] } -> void

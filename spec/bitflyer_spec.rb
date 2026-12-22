@@ -88,6 +88,13 @@ describe Bitflyer do
       frames.shift
     end
 
+    it 'delivers integer and float execution values by default' do
+      received = Queue.new
+      client.subscribe(:lightning_executions_BTC_JPY) { |batch| received << batch }
+      session.emit_message(json: '["lightning_executions_BTC_JPY",[{"price":100,"size":0.25}]]')
+      expect(received.pop(timeout: 2)).to match([{ 'price' => an_instance_of(Integer), 'size' => an_instance_of(Float) }])
+    end
+
     it 'returns a Realtime::Client instance' do
       @client = Bitflyer.realtime_client
       expect(@client).to be_a(Bitflyer::Realtime::Client)

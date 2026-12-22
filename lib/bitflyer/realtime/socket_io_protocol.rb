@@ -13,9 +13,9 @@ module Bitflyer
       MAX_PING_TIMEOUT_MS = 60_000
       private_constant :AUTHENTICATION_ID, :FIRST_SUBSCRIPTION_ID, :MAX_PING_INTERVAL_MS, :MAX_PING_TIMEOUT_MS
 
-      def self.parse_json(json)
+      def self.parse_json(json, decimal_class: nil)
         reject_comments(json) if json.include?('/')
-        ResponseJSON.parse(json)
+        ResponseJSON.parse(json, decimal_class:)
       end
 
       def self.decode_setup(json)

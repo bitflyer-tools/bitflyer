@@ -165,7 +165,7 @@ module Bitflyer
 
       type heartbeat_settings = { interval_ms: Integer, timeout_ms: Integer }
 
-      def self.parse_json: (String) -> untyped
+      def self.parse_json: (String, ?decimal_class: Class?) -> untyped
       def self.decode_setup: (String) -> heartbeat_settings?
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
@@ -188,9 +188,10 @@ module Bitflyer
       @secret: String?
       @log: realtime_logger
       @session_deadline: session_deadline
+      @decimal_class: Class?
       @authentication_state: (:queued | :sending)?
 
-      def initialize: (ConnectionLifecycle, Heartbeat, SubscriptionSession, CallbackDispatcher, [String?, String?], realtime_logger) -> void
+      def initialize: (ConnectionLifecycle, Heartbeat, SubscriptionSession, CallbackDispatcher, [String?, String?], realtime_logger, ?decimal_class: Class?) -> void
       def opened: () -> void
       def reset: () -> void
       def replace: () -> void

@@ -34,7 +34,6 @@ module Bitflyer
         rejected_socket = @registry.lock.synchronize do
           rejected = queue_or_reject_subscription(channel_name) if @session_ready
           @registry.register(channel_name, block)
-          schedule_writer(@connection.transport) if @session_ready
           rejected
         end
         @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED) if rejected_socket
@@ -43,11 +42,7 @@ module Bitflyer
       def order_book(product_code:)
         @registry.lock.synchronize do
           @feeds.register(product_code) do |delta, snapshot|
-            next unless @session_ready
-
-            socket = @connection.transport
-            @registry.queue_subscriptions([delta, snapshot], socket)
-            schedule_writer(socket)
+            schedule_subscriptions([delta, snapshot], @connection.transport) if @session_ready
           end
         end
       end
@@ -181,8 +176,12 @@ module Bitflyer
         socket = @connection.transport
         return socket unless subscription_allowed?(channel_name)
 
-        @registry.queue_subscription(channel_name, socket)
+        schedule_subscriptions([channel_name], socket)
         nil
+      end
+
+      def schedule_subscriptions(channels, socket)
+        @registry.queue_subscriptions(channels, socket, &writer_error_handler(socket))
       end
 
       def cancel_subscriptions
