@@ -103,6 +103,7 @@ describe 'exe/bitflyer-record-executions' do
               warn JSON.generate(STDOUT.chunk_sizes) if ENV['COUNT_STDOUT_WRITES']
               disconnected.call(EOFError.new('connection lost'))
               callback.call
+              STDIN.gets # Keep the simulated connection alive until shutdown.
             end
           end
         end

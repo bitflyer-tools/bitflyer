@@ -11,7 +11,10 @@ module Bitflyer
       def self.new: (untyped body) -> instance
     end
 
-    class NullHistoryIdError < TypeError
+    class InvalidHistoryIdError < TypeError
+    end
+
+    class NullHistoryIdError < InvalidHistoryIdError
     end
 
     class HistoryIdRangeError < RangeError
