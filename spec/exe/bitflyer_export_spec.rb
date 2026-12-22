@@ -32,7 +32,7 @@ describe 'exe/bitflyer-export' do
               raise Bitflyer::HTTP::ResponseError.new(503, 'private response body')
             end
 
-            rows << { 'id' => 98, 'side' => 'SELL' }
+            rows << { 'id' => 98, 'product_code' => 'ETH_JPY', 'side' => 'SELL' }
           end
         end
 
@@ -44,7 +44,8 @@ describe 'exe/bitflyer-export' do
           when { currency_code: 'JPY', max_pages: 0 }
             [].each
           when { currency_code: 'JPY', before: 30 }
-            [{ 'id' => 29, 'trade_type' => 'SELL', 'amount' => -20.5, 'balance' => 50, 'order_id' => '' }].each
+            [{ 'id' => 29, 'trade_type' => 'SELL', 'amount' => -20.5, 'balance' => 50, 'order_id' => '' },
+             { 'id' => 28, 'currency_code' => 'BTC', 'product_code' => 'BTC_JPY' }].each
           else
             raise 'Incorrect balance arguments'
           end
@@ -135,7 +136,8 @@ describe 'exe/bitflyer-export' do
     expected = [
       %w[id currency_code trade_date event_date product_code trade_type price amount
          quantity commission balance order_id],
-      ['29', 'JPY', nil, nil, nil, 'SELL', nil, '-20.5', nil, nil, '50', '']
+      ['29', 'JPY', nil, nil, nil, 'SELL', nil, '-20.5', nil, nil, '50', ''],
+      ['28', 'JPY', nil, nil, 'BTC_JPY', nil, nil, nil, nil, nil, nil, nil]
     ]
     expect(CSV.parse(stdout)).to eq(expected)
   end

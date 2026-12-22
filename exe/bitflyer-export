@@ -96,8 +96,10 @@ def export_csv(iterator, options, columns, code)
 
   client = Bitflyer.http_private_client(*credentials, decimal_class: ExportDecimal)
   csv = CSV.new($stdout, headers: columns, write_headers: true, write_converters: method(:escape_formula).to_proc)
+  code_column = code.name
+  code_value = options.fetch(code)
   client.public_send(iterator, **options).each do |record|
-    csv << columns.map { |column| column == code.to_s ? options.fetch(code) : record[column] }
+    csv << columns.map { |column| column == code_column ? code_value : record[column] }
   end
   $stdout.flush
 ensure
