@@ -112,9 +112,10 @@ module Bitflyer
       end
 
       def emit_message(json:, socket: @connection.transport)
-        channel_name, *messages = JSON.parse(json)
-        return unless channel_name
+        event = JSON.parse(json)
+        return unless event.is_a?(Array) && event.first.is_a?(String)
 
+        channel_name, *messages = event
         @log.call("Received event on #{channel_name}")
         @subscriptions.deliver(channel_name.to_sym, messages, socket)
       end

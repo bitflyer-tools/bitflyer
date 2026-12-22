@@ -3125,6 +3125,25 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
     end
   end
 
+  it 'discards malformed events without logging their contents and delivers the next valid event' do
+    order = { 'order_id' => 'dummy-private-order' }
+    valid_event = ['child_order_events', [order]]
+    malformed_events = [[valid_event], [order], 'child_order_events']
+    received = Queue.new
+
+    logs = capture_debug_logs do
+      client.subscribe(channel_name: :child_order_events) { |message| received << message }
+      %w[0{} 430[null] 431[null]].each { |data| client.handle_message(payload: double(data: data)) }
+      (malformed_events + [valid_event]).each do |event|
+        client.handle_message(payload: double(data: "42#{event.to_json}"))
+      end
+    end
+
+    expect(logs.join).not_to include('dummy-private-order')
+    expect(logs.grep(/Received event on/)).to eq(['Received event on child_order_events'.inspect])
+    expect(received.pop(timeout: 5)).to eq([order])
+  end
+
   %w[child_order_events parent_order_events].each do |channel_name|
     it "logs only packet metadata and delivers the original #{channel_name} event" do
       event = [{ "#{channel_name.delete_suffix('_events')}_id" => 'dummy-private-order', 'size' => 0.1 }]
