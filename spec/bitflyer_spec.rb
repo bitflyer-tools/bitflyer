@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require_relative 'support/realtime_transports'
 require 'socket'
 require 'timeout'
 
 describe Bitflyer do
+  include RealtimeTransports
   it 'has a version number' do
     expect(Bitflyer::VERSION).not_to be_nil
   end
@@ -34,12 +36,12 @@ describe Bitflyer do
 
   describe '.realtime_client' do
     let(:socket) do
-      double('websocket transport', thread: nil, open?: true, closed?: false, reconnectable?: false, connect: nil, on_lifecycle: nil, close: nil,
+      double('websocket transport', thread: nil, open?: true, closed?: false, reconnectable?: false, connect: nil, close: nil,
              close_for_shutdown: nil, send: nil, queue_text: nil)
     end
 
     before do
-      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket)
+      stub_transports(socket)
     end
 
     after { @client&.shutdown }
@@ -51,7 +53,7 @@ describe Bitflyer do
 
     before do
       allow(socket).to receive(:queue_text).and_yield
-      allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
+      capture_lifecycle(socket, handlers)
       allow(Time).to receive(:now).and_return(connected_at)
       allow(Process).to receive(:clock_gettime).and_call_original
       allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(10_000)
@@ -178,10 +180,10 @@ describe Bitflyer do
     end
 
     it 'automatically reconnects after the transport closes while active' do
-      replacement = double('replacement transport', thread: nil, open?: true, closed?: false, reconnectable?: false, connect: nil, on_lifecycle: nil, close: nil,
+      replacement = double('replacement transport', thread: nil, open?: true, closed?: false, reconnectable?: false, connect: nil, close: nil,
                            close_for_shutdown: nil)
       reconnected = Queue.new
-      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
+      stub_transports(socket, replacement)
       allow(replacement).to receive(:connect) { reconnected << true }
       @client = Bitflyer.realtime_client
       allow(socket).to receive(:open?).and_return(false)
@@ -194,12 +196,12 @@ describe Bitflyer do
 
     it 'closes the socket to interrupt a blocked ping before joining the monitor' do
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
-      transport = Bitflyer::Realtime::Transport.new
+      transport = build_transport
       ping_started = Queue.new
       write_released = Queue.new
       raw_socket = double('socket')
       driver = instance_double(WebSocket::Driver, state: :open)
-      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport)
+      stub_transports(transport)
       allow(transport).to receive(:connect) do
         transport.instance_variable_set(:@socket, raw_socket)
         transport.instance_variable_set(:@driver, driver)
@@ -231,12 +233,12 @@ describe Bitflyer do
 
     it 'stops the monitor when shutdown clears the socket before the ping writes' do
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
-      transport = Bitflyer::Realtime::Transport.new
+      transport = build_transport
       ping_started = Queue.new
       write_released = Queue.new
       raw_socket = double('socket', close: nil)
       driver = instance_double(WebSocket::Driver, state: :open)
-      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport)
+      stub_transports(transport)
       allow(transport).to receive(:connect) do
         transport.instance_variable_set(:@socket, raw_socket)
         transport.instance_variable_set(:@driver, driver)
@@ -268,12 +270,12 @@ describe Bitflyer do
 
     it 'stops the monitor when shutdown interrupts the pong timeout close frame' do
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
-      transport = Bitflyer::Realtime::Transport.new
+      transport = build_transport
       close_started = Queue.new
       write_released = Queue.new
       raw_socket = double('socket')
       driver = instance_double(WebSocket::Driver, state: :open)
-      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport)
+      stub_transports(transport)
       allow(transport).to receive(:connect) do
         transport.instance_variable_set(:@socket, raw_socket)
         transport.instance_variable_set(:@driver, driver)
@@ -311,9 +313,9 @@ describe Bitflyer do
       replacement = double('replacement transport', thread: nil, closed?: false, reconnectable?: false, close_for_shutdown: nil, close: nil)
       callbacks = {}
       ready = Queue.new
-      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
+      stub_transports(socket, replacement)
       allow(socket).to receive(:send)
-      allow(replacement).to receive(:on_lifecycle) { |event, &callback| callbacks[event] = callback }
+      capture_lifecycle(replacement, callbacks)
       allow(replacement).to receive(:queue_text).and_yield
       allow(replacement).to receive(:send) { |_, &before_write| before_write.call }
       allow(replacement).to receive(:connect) do
@@ -367,8 +369,8 @@ describe Bitflyer do
 
     it 'stops the monitor and closes the socket during a stalled TLS reconnect' do
       allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
-      replacement = Bitflyer::Realtime::Transport.new
-      allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, replacement)
+      replacement = build_transport
+      stub_transports(socket, replacement)
 
       TCPServer.open('127.0.0.1', 0) do |server|
         stub_const('Bitflyer::Realtime::SOCKET_HOST', "https://127.0.0.1:#{server.addr[1]}")
@@ -619,9 +621,9 @@ describe Bitflyer do
     %i[reset eof].each do |disconnect|
       it "reconnects after #{disconnect} closes the socket during a ping write" do
         allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
-        transport = Bitflyer::Realtime::Transport.new
-        replacement = double('replacement transport', thread: nil, open?: true, on_lifecycle: nil, close_for_shutdown: nil)
-        allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport, replacement)
+        transport = build_transport
+        replacement = double('replacement transport', thread: nil, open?: true, close_for_shutdown: nil)
+        stub_transports(transport, replacement)
         ping_started = Queue.new
         write_released = Queue.new
         reconnected = Queue.new
@@ -662,12 +664,12 @@ describe Bitflyer do
     [Errno::ECONNRESET, OpenSSL::SSL::SSLError].each do |write_error|
       it "retries when #{write_error} interrupts the handshake request" do
         allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
-        interrupted_transport = Bitflyer::Realtime::Transport.new
-        replacement = double('replacement transport', thread: nil, open?: true, on_lifecycle: nil, close_for_shutdown: nil)
+        interrupted_transport = build_transport
+        replacement = double('replacement transport', thread: nil, open?: true, close_for_shutdown: nil)
         peer = double('socket', close: nil)
         allow(peer).to receive(:write).and_raise(write_error)
         allow(interrupted_transport).to receive(:connect_tls).and_return(peer)
-        allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(socket, interrupted_transport, replacement)
+        stub_transports(socket, interrupted_transport, replacement)
 
         reconnected = Queue.new
         allow(replacement).to receive(:connect) { reconnected << true }

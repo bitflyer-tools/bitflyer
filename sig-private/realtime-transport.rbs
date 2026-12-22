@@ -1,7 +1,43 @@
 module Bitflyer
   module Realtime
+    interface _TransportLifecycle
+      def transport_opened: (Transport) -> void
+      def transport_message: (Transport, untyped) -> void
+      def handle_close: (socket: Transport, error: untyped, complete_close: ^() -> void) -> void
+    end
+
     class Transport
+      def initialize: (lifecycle: _TransportLifecycle, ?ssl_context: OpenSSL::SSL::SSLContext?,
+                       ?close_observers: CloseObserverDispatcher, ?observer_dispatcher: ObserverDispatcher) -> void
+                    | ...
+
       MAX_PENDING_OBSERVERS: Integer
+
+      type write_guard = ^() -> bool
+      type write_completion = ^() -> void
+      type outbound_frame = [String, write_guard?, write_completion?]
+
+      class OutboundQueue
+        attr_reader overflow: IOError?
+        @lock: Mutex
+        @ready: Thread::ConditionVariable
+        @frames: Array[outbound_frame]
+        @bytes: Integer
+        @stopped: bool
+        @close_event: [Symbol, untyped]?
+
+        def initialize: () -> void
+        def publish: (String, write_guard?, write_completion?) -> Integer
+        def take: () -> outbound_frame?
+        def wait_for_work: () -> (:frames | [Symbol, untyped])?
+        def defer_close: (Symbol, untyped) -> void
+        def closing?: () -> bool
+        def stop: () -> void
+
+        private
+
+        def check_limit: (Integer) -> void
+      end
 
       @ssl_context: OpenSSL::SSL::SSLContext?
       @close_observers: CloseObserverDispatcher
@@ -11,20 +47,11 @@ module Bitflyer
       @driver: WebSocket::Driver?
       @driver_lock: Mutex
       @write_lock: Mutex
-      @outbound_lock: Mutex
-      @outbound_ready: Thread::ConditionVariable
-      @reply_close: [Symbol, untyped]?
-      type write_guard = ^() -> bool
-      type write_completion = ^() -> void
-      type outbound_frame = [String, write_guard?, write_completion?]
-
+      @outbound: OutboundQueue
       @frame_write_guard: write_guard?
       @frame_write_completion: write_completion?
-      @outbound_frames: Array[outbound_frame]
-      @outbound_bytes: Integer
-      @outbound_overflow: IOError?
       @close_lock: Mutex
-      @lifecycle_handlers: Hash[Symbol, ^(untyped, ?(^() -> void)?) -> void]
+      @lifecycle: _TransportLifecycle?
       @observers: Hash[Symbol, (^(untyped) -> void)?]
       @observer_dispatcher: ObserverDispatcher
       @events: Array[[Symbol, untyped]]
@@ -35,12 +62,9 @@ module Bitflyer
       private
 
       def encode_text: (String, write_guard?, write_completion?) -> bool?
-      def check_outbound_limit: (Integer bytes) -> void
-      def on_lifecycle: (Symbol event) { (untyped, ?(^() -> void)?) -> void } -> void
       def flush_writes: (?wait: bool) ?{ () -> bool? } -> bool?
       def next_outbound_frame: () -> outbound_frame?
       def write_outbound_frames: () -> void
-      def wait_for_outbound_frames: () -> bool
       def write_frame: (outbound_frame) -> void
 
       def setup_driver: () -> WebSocket::Driver
@@ -53,8 +77,8 @@ module Bitflyer
       def read_handshake: (OpenSSL::SSL::SSLSocket | TCPSocket) -> void
 
       def parse: (String) -> void
-      def queue_reply_close: (Symbol, untyped) -> void
 
+      def dispatch_message: (untyped payload) -> void
       def dispatch_event: (Symbol, untyped) -> void
 
       def terminate: (?untyped error, ?notify: bool) -> void

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'channels'
 require_relative 'order_book'
 
 module Bitflyer
@@ -52,6 +53,7 @@ module Bitflyer
         book, delta_channel = feed
         state = yield(delta_channel)
         return unless state
+        return book.invalidate if messages.empty?
 
         messages.each do |message|
           if channel == delta_channel
@@ -67,7 +69,8 @@ module Bitflyer
       private
 
       def product_channels(product_code)
-        [:"lightning_board_#{product_code}", :"lightning_board_snapshot_#{product_code}"]
+        [Realtime.public_channel_name(:board, product_code).to_sym,
+         Realtime.public_channel_name(:board_snapshot, product_code).to_sym]
       end
 
       def validate_channels(delta_channel, snapshot_channel)

@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require_relative '../../support/realtime_transports'
 require 'timeout'
 require_relative '../../support/blocked_stdout'
 require_relative '../../support/subscription_writes'
 
 RSpec.describe Bitflyer::Realtime::OrderBook do
+  include RealtimeTransports
   include BlockedStdout
   include SubscriptionWrites
 
@@ -19,7 +21,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
 
   before do
     stub_transport(transport, events)
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(transport)
+    stub_transports(transport)
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring)
   end
 
@@ -27,7 +29,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
 
   def stub_transport(socket, handlers)
     allow(socket).to receive(:send) { |_frame, &before_write| before_write ? before_write.call : true }
-    allow(socket).to receive(:on_lifecycle) { |event, &handler| handlers[event] = handler }
+    capture_lifecycle(socket, handlers)
     allow(socket).to receive(:connect) { handlers.fetch(:open).call }
   end
 
@@ -595,7 +597,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     replacement_events = {}
     stub_transport(replacement, replacement_events)
     allow(transport).to receive(:reconnectable?).and_return(true)
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    stub_transports(replacement)
     client.websocket_client.reconnect
     frame('0{}', replacement_events)
     expect(replacement).to have_received(:send).with('421["subscribe","lightning_board_BTC_JPY"]').once
@@ -627,7 +629,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     replacement_events = {}
     stub_transport(replacement, replacement_events)
     allow(transport).to receive(:reconnectable?).and_return(true)
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    stub_transports(replacement)
     client.websocket_client.reconnect
     frame('0{}', replacement_events)
     frame('431[null]')
@@ -713,6 +715,16 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(eth.current.best_bid.price).to eq(6)
   end
 
+  it 'shares both generated board subscriptions with a managed book through release' do
+    client.board_btc_jpy = ->(_message) {}
+    book
+    client.board_snapshot_btc_jpy = ->(_message) {}
+    expect(client.websocket_client.channel_names).to contain_exactly(delta.to_sym, snapshot.to_sym)
+
+    client.release_order_book(product_code: 'BTC_JPY')
+    expect(client.websocket_client.channel_names).to contain_exactly(delta.to_sym, snapshot.to_sym)
+  end
+
   it 'releases depth and the unshared feed while preserving the raw snapshot callback' do
     book
     raw = Queue.new
@@ -794,7 +806,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     replacement_events = {}
     stub_transport(replacement, replacement_events)
     allow(transport).to receive(:reconnectable?).and_return(true)
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    stub_transports(replacement)
     client.websocket_client.reconnect
     frame('0{}', replacement_events)
 
@@ -1026,6 +1038,25 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   end
 
   %i[delta snapshot].each do |feed|
+    it "waits for a fresh snapshot after a #{feed} event without a payload" do
+      book
+      frame('0{}')
+      frame('431[null]')
+      board(snapshot, bids: [[8, 1]])
+      expect(book).to be_ready
+
+      frame(%(42["#{public_send(feed)}"]))
+      expect(book).not_to be_ready
+      expect(book.current).to be_nil
+      expect(book.top_of_book).to be_nil
+
+      board(delta, bids: [[9, 1]])
+      expect(book).not_to be_ready
+      board(snapshot, bids: [[7, 1]])
+      expect(book).to be_ready
+      expect(book.current.best_bid.price).to eq(7)
+    end
+
     %i[rejected timed_out].each do |failure|
       it "retries only the #{failure.to_s.tr('_', ' ')} #{feed} feed through order_book" do
         failed_channel = public_send(feed)

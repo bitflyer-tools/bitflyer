@@ -80,7 +80,7 @@ module Bitflyer
 
       def authentication_succeeded?: (String json) -> bool
 
-      def subscribe_channels: (?socket: Transport?, ?authenticated: bool) -> void
+      def subscribe_channels: (?socket: Transport?) -> void
 
       def acknowledge_subscription: (id: Integer, json: String, ?socket: Transport?) -> void
 

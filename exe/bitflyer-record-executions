@@ -23,7 +23,7 @@ class ExecutionRecorder
   end
 
   def initialize(product_code)
-    @channel = :"lightning_executions_#{product_code}"
+    @channel = Bitflyer::Realtime.public_channel_name(:executions, product_code).to_sym
     @stop = Queue.new
     @state_lock = Mutex.new
     @output_lock = Mutex.new
@@ -63,7 +63,7 @@ class ExecutionRecorder
     client.subscribe(@channel) do |executions|
       @output_lock.synchronize { handle_callback { write(executions) } }
     end
-    client.ready = -> { handle_callback { log("Connection ready for #{@channel}") } }
+    client.ready = -> { handle_callback { log('Connection setup complete') } }
   end
 
   def handle_callback

@@ -200,10 +200,25 @@ module Bitflyer
         read_body = lambda do |response|
           @socket.line_limit_error = ResponseChunkMetadataTooLargeError
           @socket.line_bytes_remaining = response.chunked? ? MAX_RESPONSE_CHUNK_METADATA_BYTES : nil
-          response.extend(StrictChunkFraming) if response.chunked?
+          if response.chunked?
+            response.extend(StrictChunkFraming)
+          else
+            validate_content_length(response['Content-Length'])
+          end
           on_response&.call(response)
         end
         super(request, &read_body)
+      end
+
+      def validate_content_length(header)
+        return unless header
+
+        lengths = header.split(',', -1)
+        unless lengths.any? && lengths.all? { |value| /\A[ \t]*[0-9]+[ \t]*\z/.match?(value) }
+          raise Net::HTTPBadResponse, 'Invalid Content-Length'
+        end
+
+        raise Net::HTTPBadResponse, 'Conflicting Content-Length values' unless lengths.uniq(&:to_i).one?
       end
     end
     private_constant :Transport

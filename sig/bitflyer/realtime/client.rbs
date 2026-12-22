@@ -28,6 +28,7 @@ module Bitflyer
       def size: () -> Integer
     end
 
+    def self.public_channel_name: (Symbol event, String product_code) -> String
     def self.channel_setter_name: (String channel_name) -> String
 
     type message_callback = ^(untyped message) -> void

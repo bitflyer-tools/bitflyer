@@ -7,6 +7,7 @@ require 'uri'
 require 'websocket/driver'
 require_relative 'close_observer_dispatcher'
 require_relative 'observer_dispatcher'
+require_relative 'transport/outbound_queue'
 
 module Bitflyer
   module Realtime
@@ -29,18 +30,15 @@ module Bitflyer
         end
       end
 
-      def initialize(ssl_context: nil, close_observers: CloseObserverDispatcher.new,
+      def initialize(lifecycle: nil, ssl_context: nil, close_observers: CloseObserverDispatcher.new,
                      observer_dispatcher: ObserverDispatcher.new)
         @ssl_context = ssl_context
         @close_observers = close_observers
         @driver_lock = Mutex.new
         @write_lock = Mutex.new
-        @outbound_lock = Mutex.new
-        @outbound_ready = ConditionVariable.new
-        @outbound_frames = []
-        @outbound_bytes = 0
+        @outbound = OutboundQueue.new
         @close_lock = Mutex.new
-        @lifecycle_handlers = {}
+        @lifecycle = lifecycle
         @observers = {}
         @observer_dispatcher = observer_dispatcher
         @close_state = nil
@@ -72,7 +70,7 @@ module Bitflyer
       end
 
       def closed?
-        @socket.nil? || !@close_state.nil? || !@write_timeout.nil? || !@outbound_overflow.nil?
+        @socket.nil? || !@close_state.nil? || !@write_timeout.nil? || !@outbound.overflow.nil?
       end
 
       def reconnectable?
@@ -91,7 +89,6 @@ module Bitflyer
 
       def queue_text(data, &before_write)
         encode_text(data, before_write, nil)
-        @outbound_lock.synchronize { @outbound_ready.signal unless @outbound_frames.empty? }
       rescue IOError => e
         terminate(e)
       end
@@ -112,15 +109,9 @@ module Bitflyer
       def write(data)
         # The driver writes while encoding or parsing under its lock. Drain the
         # resulting frames separately so TLS writes cannot hold that lock.
-        @outbound_lock.synchronize do
-          raise IOError, 'WebSocket is closed' if closed?
+        raise IOError, 'WebSocket is closed' if closed?
 
-          bytes = data.bytesize
-          check_outbound_limit(bytes)
-          @outbound_frames << [data, @frame_write_guard, @frame_write_completion]
-          @outbound_bytes += bytes
-          bytes
-        end
+        @outbound.publish(data, @frame_write_guard, @frame_write_completion)
       end
 
       private
@@ -134,14 +125,6 @@ module Bitflyer
         ensure
           @frame_write_guard = @frame_write_completion = nil
         end
-      end
-
-      def check_outbound_limit(bytes)
-        return if @outbound_frames.size < MAX_OUTBOUND_FRAMES && @outbound_bytes + bytes <= MAX_OUTBOUND_BYTES
-
-        error = IOError.new('WebSocket outbound queue limit exceeded')
-        @outbound_overflow = error
-        raise error
       end
 
       def flush_writes(wait: true)
@@ -159,31 +142,17 @@ module Bitflyer
       end
 
       def next_outbound_frame
-        @driver_lock.synchronize do
-          frame = @outbound_lock.synchronize do
-            queued = @outbound_frames.shift unless closed?
-            @outbound_bytes -= queued.first.bytesize if queued
-            queued
-          end
-          frame
-        end
+        @driver_lock.synchronize { @outbound.take unless closed? }
       end
 
       def write_outbound_frames
-        while wait_for_outbound_frames
-          close_event = @outbound_lock.synchronize { @reply_close }
+        while (work = @outbound.wait_for_work)
+          # A synchronous sender may still be writing the last frame when the queue is empty.
           flush_writes
-          return dispatch_event(*close_event) if close_event
+          return dispatch_event(*work) if work.is_a?(Array)
         end
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
         terminate(e)
-      end
-
-      def wait_for_outbound_frames
-        @outbound_lock.synchronize do
-          @outbound_ready.wait(@outbound_lock) while @outbound_frames.empty? && !@reply_close && !closed?
-          !closed?
-        end
       end
 
       def write_frame(frame)
@@ -197,10 +166,6 @@ module Bitflyer
       rescue Timeout::Error => e
         @write_timeout = e
         raise
-      end
-
-      def on_lifecycle(event, &handler)
-        @lifecycle_handlers[event] = handler
       end
 
       def setup_driver
@@ -243,18 +208,18 @@ module Bitflyer
         return unless socket
 
         read_handshake(socket)
-        parse(socket.readpartial(READ_SIZE)) until closed? || @reply_close
+        parse(socket.readpartial(READ_SIZE)) until closed? || @outbound.closing?
       rescue EOFError
         nil
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
         failure = e
       ensure
-        terminate(failure) unless @reply_close
+        terminate(failure) unless @outbound.closing?
       end
 
       def read_handshake(socket)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HANDSHAKE_TIMEOUT
-        until closed? || open? || @reply_close
+        until closed? || open? || @outbound.closing?
           remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
           raise Timeout::Error, 'WebSocket upgrade timed out' unless remaining.positive?
 
@@ -265,46 +230,43 @@ module Bitflyer
       def parse(data)
         events = @driver_lock.synchronize do
           @driver&.parse(data)
-          @outbound_lock.synchronize { @outbound_ready.signal unless @outbound_frames.empty? }
           @events.shift(@events.size)
         end
         # Callbacks can send messages or shut down the client.
         events.each do |event, payload|
           break if closed?
 
-          return queue_reply_close(event, payload) if %i[error close].include?(event)
+          return @outbound.defer_close(event, payload) if %i[error close].include?(event)
 
           dispatch_event(event, payload)
         end
       end
 
-      def queue_reply_close(event, payload)
-        # Let the writer send the driver's close frame before closing the socket.
-        @outbound_lock.synchronize do
-          @reply_close = [event, payload]
-          @outbound_ready.signal
-        end
-      end
-
       def dispatch_event(event, payload)
-        if event == :message && payload.data.bytesize > MAX_MESSAGE_SIZE
-          return terminate(WebSocket::Driver::ProtocolError.new('WebSocket message length too large'))
-        end
-
         case event
         when :error then terminate(payload)
         when :close then terminate
-        else
-          @lifecycle_handlers[event]&.call(payload)
-          enqueue_observer(event, payload)
+        when :open
+          @lifecycle&.transport_opened(self)
+          enqueue_observer(:open, payload)
+        when :message then dispatch_message(payload)
         end
+      end
+
+      def dispatch_message(payload)
+        if payload.data.bytesize > MAX_MESSAGE_SIZE
+          return terminate(WebSocket::Driver::ProtocolError.new('WebSocket message length too large'))
+        end
+
+        @lifecycle&.transport_message(self, payload)
+        enqueue_observer(:message, payload)
       end
 
       def enqueue_observer(event, payload)
         observer = @observers[event]
         return unless observer
 
-        @outbound_lock.synchronize do
+        @close_lock.synchronize do
           @observer_dispatcher.dispatch(self, observer, payload) unless @close_state
         end
       end
@@ -316,13 +278,9 @@ module Bitflyer
           return if @close_state
 
           closing = true
-          @outbound_lock.synchronize do
-            @observer_dispatcher.discard(self)
-            @close_state = :closing
-            @outbound_frames.clear
-            @outbound_bytes = 0
-            @outbound_ready.signal
-          end
+          @observer_dispatcher.discard(self)
+          @close_state = :closing
+          @outbound.stop
           [@socket, close_socket(@socket)]
         end
         notify_close(error, close_error) if socket && notify
@@ -331,8 +289,8 @@ module Bitflyer
       end
 
       def notify_close(error, close_error)
-        failure = @outbound_overflow || @write_timeout || error || close_error
-        @lifecycle_handlers[:close]&.call(failure, -> { @close_state = :closed })
+        failure = @outbound.overflow || @write_timeout || error || close_error
+        @lifecycle&.handle_close(socket: self, error: failure, complete_close: -> { @close_state = :closed })
         @close_state = :closed
         observer = @observers[:close]
         @close_observers.dispatch(observer, failure) if observer
@@ -340,7 +298,7 @@ module Bitflyer
 
       def close_socket(socket)
         # SSLSocket#close flushes pending writes, which can stall on the same peer.
-        socket = socket.io if (@write_timeout || @outbound_overflow) && socket.is_a?(OpenSSL::SSL::SSLSocket)
+        socket = socket.io if (@write_timeout || @outbound.overflow) && socket.is_a?(OpenSSL::SSL::SSLSocket)
         socket&.close
         nil
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e

@@ -1,5 +1,7 @@
 module Bitflyer
   module MarketData
+    type volume = Integer | Rational
+
     SIZE_PATTERN: Regexp
     SIZE_ERROR: String
     INTEGER_SIZE_LIMIT: Integer
@@ -9,24 +11,27 @@ module Bitflyer
     private def self.execution_time: (untyped) -> Time
     private def self.timestamp_with_offset: (String) -> String
     private def self.execution_price: (untyped) -> price
-    private def self.execution_size: (untyped) -> Rational
+    private def self.execution_size: (untyped) -> volume
     private def self.float_size: (Float) -> Rational
     private def self.validated_size_decimal: (String) -> String?
 
     class Bucket
-      type order = [Time, Integer]
-
-      @first: order
-      @last: order
+      @first_time: Time
+      @last_time: Time
+      @first_id: Integer
+      @last_id: Integer
       @open: price
       @high: price
       @low: price
       @close: price
-      @volume: Rational
+      @volume: volume
 
-      def initialize: (order, price, Rational) -> void
-      def add: (order, price, Rational) -> void
+      def initialize: (Time, Integer, price, volume) -> void
+      def add: (Time, Integer, price, volume) -> void
       def candle: (Time) -> candle
+
+      private def before_first?: (Time, Integer) -> bool
+      private def after_last?: (Time, Integer) -> bool
     end
   end
 end

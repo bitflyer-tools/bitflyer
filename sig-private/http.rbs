@@ -21,9 +21,11 @@ module Bitflyer
 
       private def self.advance_page: (Enumerator::Yielder yielder, Integer? cursor, Integer? after) { () -> untyped } -> Integer?
 
+      private def self.page_id_bounds: (untyped page) -> [Integer?, Integer?]
+
       private def self.validate_bounds: (Integer lowest_id, Integer highest_id, Integer? before, Integer? after) -> void
 
-      private def self.fetch_id: (untyped entry) -> untyped
+      private def self.fetch_id: (untyped entry) -> Integer
 
       private def self.validate_page_budget: (Integer max_pages) -> void
     end
@@ -141,6 +143,8 @@ module Bitflyer
       def buffered_socket: (TCPSocket | OpenSSL::SSL::SSLSocket stream) -> BoundedBufferedIO
 
       def begin_transport: (Net::HTTPRequest request) -> void
+
+      def validate_content_length: (String? header) -> void
 
       def transport_request: (Net::HTTPRequest request) ?{ (Net::HTTPResponse response) -> void } -> Net::HTTPResponse
     end

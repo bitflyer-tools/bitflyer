@@ -175,6 +175,11 @@ describe 'HTTPS connection reuse' do
     let(:early_hints) { "HTTP/1.1 103 Early Hints\r\nLink: </hint>; rel=preload\r\n\r\n" }
     let(:proxy_url) { "http://127.0.0.1:#{listener.addr[1]}" }
 
+    before do
+      allow(IPSocket).to receive(:getaddress).and_call_original
+      allow(IPSocket).to receive(:getaddress).with(hostname).and_raise(SocketError)
+    end
+
     around do |example|
       proxy_env = { 'http_proxy' => proxy_url, 'no_proxy' => '', 'NO_PROXY' => '', 'REQUEST_METHOD' => nil }
       previous = ENV.to_h.slice(*proxy_env.keys)
@@ -287,6 +292,21 @@ describe 'HTTPS connection reuse' do
         yield socket if block_given?
         request
       end
+    end
+
+    it 'reports a proxy gateway error when the origin cannot be resolved locally' do
+      serve do
+        with_socket(listener) do |socket|
+          request = read_request(socket)
+          socket.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+          request
+        end
+      end
+
+      expect { client.markets }.to raise_error(Net::HTTPFatalError, /502.*Bad Gateway/) do |error|
+        expect(error.response).to be_a(Net::HTTPBadGateway)
+      end
+      expect(server_result).to eq(connect_line)
     end
 
     it 'reports a proxy authentication challenge and closes the proxy socket before TLS' do
@@ -507,6 +527,40 @@ describe 'HTTPS connection reuse' do
       end
 
       2.times { expect(client.ticker).to eq({}) }
+      server_result
+    end
+  end
+
+  context 'with fixed-length response framing' do
+    ["2\r\nContent-Length: 8", '2, 8', '9, 2', '-2', '2x', '2,', ''].each do |length|
+      it "rejects Content-Length #{length.inspect} and opens a fresh connection on the next request" do
+        serve do
+          disconnected = with_socket do |socket|
+            read_request(socket)
+            socket.write("HTTP/1.1 200 OK\r\nContent-Length: #{length}\r\n\r\n{}123456")
+            socket.gets
+          end
+          with_socket { |socket| respond(socket) }
+          disconnected
+        end
+
+        expect { client.ticker }.to raise_error(Net::HTTPBadResponse)
+        expect(client.ticker).to eq('status' => 'ok')
+        expect(server_result).to be_nil
+      end
+    end
+
+    it 'accepts equivalent lengths on a reusable connection' do
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 02,\t2\r\n\r\n{}")
+          respond(socket)
+        end
+      end
+
+      expect(client.ticker).to eq({})
+      expect(client.ticker).to eq('status' => 'ok')
       server_result
     end
   end

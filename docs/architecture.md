@@ -34,7 +34,9 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
 `WebSocketClient` wires together the realtime collaborators:
 
 - [Socket.IO session](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/socket_io_session.rb) decodes
-  packets and tracks setup and authentication. The authentication timeout starts
+  packets and authorizes subscription replay after setup and, when credentials
+  are configured, successful authentication. Earlier calls to
+  `WebSocketClient#subscribe_channels` have no effect. The authentication timeout starts
   when setup is accepted, including time in the outbound queue. The session
   ignores authentication acknowledgments until the transport starts writing the request.
 - [Connection lifecycle](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/connection_lifecycle.rb)
@@ -45,6 +47,7 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
   The client drops new messages when the queue is full and discards pending messages on shutdown.
 - [Heartbeat](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/heartbeat.rb) tracks ping writes and
   pong deadlines. It ignores pongs while a ping waits for the writer and accepts replies during the write.
+  If a ping worker cannot start, the monitor still checks pong and subscription deadlines and retries on the next tick.
   A pong received at or after its deadline leaves the timeout pending so the monitor can close the transport.
 - [Subscription registry](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_registry.rb)
   tracks callbacks and acknowledgment deadlines. The
@@ -52,6 +55,9 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
   coordinates subscriptions, readiness, and routing for the active transport.
 - [Callback dispatcher](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/callback_dispatcher.rb)
   delivers queued events and disconnect notifications on separate workers.
+  The [callback queue](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/callback_queue.rb)
+  preserves delivery order, indexes pending entries by channel, and tracks count
+  and byte limits separately for market data and subscription failures.
 - [Order book feeds](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/order_book_feeds.rb) register
   books and route snapshots and deltas.
 

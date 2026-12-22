@@ -18,6 +18,12 @@ describe 'exe/bitflyer-record-executions' do
   end
   let(:large_batch) { Array.new(1000) { |id| { 'id' => id, 'payload' => 'x' * 11 } } }
 
+  let(:expected_channel) do
+    Bitflyer::Realtime::PUBLIC_CHANNEL_NAMES.find do |name|
+      Bitflyer::Realtime.channel_setter_name(name) == 'executions_btc_jpy='
+    end
+  end
+
   let(:stub_client) do
     <<~RUBY
       require 'bitflyer'
@@ -81,9 +87,8 @@ describe 'exe/bitflyer-record-executions' do
         end
 
         def subscribe(channel, &callback)
-          raise "Unexpected channel" unless channel == :lightning_executions_BTC_JPY
+          raise "Unexpected channel" unless channel == #{expected_channel.to_sym.inspect}
 
-          @channel = channel
           @callback = callback
         end
 
@@ -91,9 +96,7 @@ describe 'exe/bitflyer-record-executions' do
           Thread.new do
             STDIN.gets
             callback.call
-            if ENV['REJECT_SUBSCRIPTION']
-              subscription_failed.call(@channel, 'invalid channel')
-            elsif ENV['DISCONNECT_ON_WAIT']
+            if ENV['DISCONNECT_ON_WAIT']
               Thread.new { @callback.call(execution_batch) }
               STDOUT_BLOCKED.pop
               disconnected.call(EOFError.new('connection lost'))
@@ -104,6 +107,7 @@ describe 'exe/bitflyer-record-executions' do
               warn JSON.generate(STDOUT.chunk_sizes) if ENV['COUNT_STDOUT_WRITES']
               disconnected.call(EOFError.new('connection lost'))
               callback.call
+              STDIN.gets # Keep the simulated connection alive until shutdown.
             end
           end
         end
@@ -192,6 +196,19 @@ describe 'exe/bitflyer-record-executions' do
     end
   end
 
+  context 'with a product outside the generated catalog' do
+    let(:expected_channel) { 'lightning_executions_NEW_JPY' }
+
+    it 'records executions on the requested channel' do
+      run_recorder(arguments: ['NEW_JPY']) do |input, output, _error, process|
+        input.puts
+        expect(JSON.parse(output.gets)).to eq(executions.first)
+        Process.kill('TERM', process.pid)
+        expect(process.value).to be_success
+      end
+    end
+  end
+
   it 'writes 1000 executions in at most three bounded chunks' do
     run_recorder(env: { 'COUNT_STDOUT_WRITES' => '1' }) do |input, output, error, process|
       input.puts
@@ -265,9 +282,9 @@ describe 'exe/bitflyer-record-executions' do
         diagnostics = 4.times.map { error.gets }
         expected = [
           /\A\S+Z Connecting for lightning_executions_BTC_JPY/,
-          /\A\S+Z Connection ready/,
+          /\A\S+Z Connection setup complete$/,
           /\A\S+Z Disconnected \(possible data gap\): connection lost/,
-          /\A\S+Z Connection ready/
+          /\A\S+Z Connection setup complete$/
         ]
         expect(diagnostics).to match(expected)
         Process.kill(signal, process.pid)
@@ -336,13 +353,44 @@ describe 'exe/bitflyer-record-executions' do
     end
   end
 
-  it 'reports a subscription rejection without writing to stdout' do
-    run_recorder(env: { 'REJECT_SUBSCRIPTION' => '1' }) do |input, output, error, process|
-      input.puts
+  describe 'subscription rejection after early connection setup' do
+    let(:stub_client) do
+      <<~RUBY
+        require 'bitflyer'
 
-      expect(output.read).to be_empty
-      expect(error.read).to include('Subscription failed for lightning_executions_BTC_JPY', 'invalid channel')
-      expect(process.value.exitstatus).to eq(1)
+        class Bitflyer::Realtime::Transport
+          Frame = Data.define(:data)
+
+          def connect(_url)
+            @lifecycle.transport_opened(self)
+            @lifecycle.transport_message(self, Frame.new('0{}'))
+          end
+
+          def closed? = false
+
+          def send(_frame)
+            return false unless yield
+
+            STDIN.gets
+            @lifecycle.transport_message(self, Frame.new('431["invalid channel"]'))
+            true
+          end
+        end
+
+        load ARGV.shift
+      RUBY
+    end
+
+    it 'reports only connection setup until the server rejects the pending subscription' do
+      run_recorder do |input, output, error, process|
+        expect(error.gets).to include('Connecting for lightning_executions_BTC_JPY')
+        expect(error.gets).to match(/\A\S+Z Connection setup complete$/)
+        input.puts
+
+        expect(output.read).to be_empty
+        expect(error.read).to include('Subscription failed for lightning_executions_BTC_JPY', 'invalid channel')
+        expect(process.value.exitstatus).to eq(1)
+      end
     end
   end
 

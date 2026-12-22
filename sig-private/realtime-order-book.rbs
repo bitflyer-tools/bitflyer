@@ -9,6 +9,8 @@ module Bitflyer
       @asks: Side
 
       class Side
+        type level_entry = Hash[String, number]
+
         @levels: Hash[price_key, Level]
         @index: PriceIndex
         @ordered_levels: Array[Level]?
@@ -24,11 +26,12 @@ module Bitflyer
         def merge_level: (untyped entry) -> Integer
         def merge_levels: (Array[untyped] levels) -> Integer
         def update_index: (Array[price_key] additions, Array[price_key] removals, Integer previous_depth) -> void
-        def changed?: (price_key key, Level level) -> bool
+        def changed?: (price_key key, level_entry entry) -> bool
         def check_depth: (Integer depth) -> void
-        def level_updates: (Array[untyped] levels) -> Hash[price_key, Level]
+        def level_updates: (Array[untyped] levels) -> Hash[price_key, level_entry]
         def price_key: (number price) -> price_key
-        def parse_level: (untyped entry) -> Level?
+        def validated_price_key: (untyped entry) -> price_key?
+        def build_level: (level_entry entry) -> Level
         def valid_level_number?: (untyped value) -> bool
       end
     end

@@ -8,6 +8,7 @@ require 'tmpdir'
 
 describe 'exe/bitflyer-console' do
   let(:exe) { File.expand_path('../../exe/bitflyer-console', __dir__) }
+  let(:gemspec) { Gem::Specification.load(File.expand_path('../../bitflyer.gemspec', __dir__)) }
 
   let(:input) do
     <<~'RUBY'
@@ -36,9 +37,14 @@ describe 'exe/bitflyer-console' do
   end
 
   it 'is listed as a gem executable' do
-    gemspec = Gem::Specification.load(File.expand_path('../../bitflyer.gemspec', __dir__))
-
     expect(gemspec.executables).to include('bitflyer-console')
+  end
+
+  it 'requires an IRB version with IRB.initialized? for authenticated sessions' do
+    irb = gemspec.runtime_dependencies.find { |dependency| dependency.name == 'irb' }
+
+    expect(irb.requirement).not_to be_satisfied_by(Gem::Version.new('1.11.0'))
+    expect(irb.requirement).to be_satisfied_by(Gem::Version.new('1.12.0'))
   end
 
   {
