@@ -109,12 +109,10 @@ module Bitflyer
         additions.each { |channel| enqueue_subscription(channel, socket) }
       end
 
-      def cancel_subscriptions(channels, socket)
-        decisions = channels.uniq.map { |channel| cancellation(channel) }
-        unsubscribes = decisions.filter_map { |channel, _, unsubscribe| channel if unsubscribe }
-        removed = decisions.count { |_, queued_id, _| queued_id }
-        check_capacity(@subscription_commands.size, unsubscribes.size - removed)
-
+      def cancel_subscriptions(channels, socket, &on_error)
+        decisions, unsubscribes = plan_cancellation(channels)
+        # The writer cannot take commands until the session releases the lock.
+        start_writer(&on_error) if on_error && !unsubscribes.empty?
         decisions.each { |channel, queued_id, _| clear_subscription(channel, queued_id) }
         unsubscribes.each do |channel|
           @subscription_commands[Object.new] = [socket, [:unsubscribe, channel, nil]]
@@ -122,15 +120,8 @@ module Bitflyer
       end
 
       # Called under the session lock so enqueueing and scheduling are atomic.
-      def flush_in_background(&on_error)
-        return if @subscription_writer || @subscription_commands.empty?
-
-        generation = @writer_generation
-        @subscription_writer = Thread.new do
-          flush(generation)
-        rescue StandardError => e
-          on_error.call(e)
-        end
+      def flush_in_background(&)
+        start_writer(&) unless @subscription_commands.empty?
       end
 
       def expire_setup_subscriptions
@@ -146,6 +137,25 @@ module Bitflyer
       end
 
       private
+
+      def start_writer(&on_error)
+        return if @subscription_writer
+
+        generation = @writer_generation
+        @subscription_writer = Thread.new do
+          flush(generation)
+        rescue StandardError => e
+          on_error.call(e)
+        end
+      end
+
+      def plan_cancellation(channels)
+        decisions = channels.uniq.map { |channel| cancellation(channel) }
+        unsubscribes = decisions.filter_map { |channel, _, unsubscribe| channel if unsubscribe }
+        removed = decisions.count { |_, queued_id, _| queued_id }
+        check_capacity(@subscription_commands.size, unsubscribes.size - removed)
+        [decisions, unsubscribes]
+      end
 
       def cancellation(channel)
         pending = @pending.by_channel(channel)

@@ -89,6 +89,15 @@ describe Bitflyer::HTTP::Public::Client do
       expect(history.map { |execution| execution.fetch('id') }).to eq([95, 90, 92, 80])
     end
 
+    it 'uses the numeric minimum across digit boundaries' do
+      expect(connection).to receive(:get).with('/v1/executions', latest_page_params)
+                                         .ordered.and_return(execution_page(10, 9, 11))
+      expect(connection).to receive(:get).with('/v1/executions', latest_page_params.merge(before: 9))
+                                         .ordered.and_return(execution_page(8))
+
+      expect(client.each_execution(max_pages: 2).map { |entry| entry.fetch('id') }).to eq([10, 9, 11, 8])
+    end
+
     it 'skips requests when no integer ID fits between the exclusive bounds' do
       [101, 100, 99].each do |before|
         expect(client.each_execution(before: before, after: 100).to_a).to be_empty
@@ -189,6 +198,17 @@ describe Bitflyer::HTTP::Public::Client do
                                            .and_return(Bitflyer::HTTP::Response.new(body))
 
         expect { client.each_execution.to_a }.to raise_error(TypeError, /Array, got #{body.class}/)
+      end
+    end
+
+    ['9', false, true, 9.5].each do |id|
+      it "rejects #{id.inspect} before yielding any rows from the page" do
+        expect(connection).to receive(:get).and_return(execution_page(10, id))
+
+        yielded = []
+        expect { client.each_execution(max_pages: 1) { |entry| yielded << entry } }
+          .to raise_error(Bitflyer::HTTP::InvalidHistoryIdError, /history ID to be an Integer, got #{id.class}/)
+        expect(yielded).to be_empty
       end
     end
 

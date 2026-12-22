@@ -148,6 +148,27 @@ describe Bitflyer::MarketData do
     end
   end
 
+  %w[2026-01-01T12:34:60Z 2026-01-01T24:00:00.5Z 2026-01-01T24:00:00.000000001+09:00].each do |timestamp|
+    it "rejects the impossible clock time in #{timestamp} before parsing the timestamp" do
+      record = execution(1, timestamp, 100, 1)
+      expect(Time).not_to receive(:iso8601)
+      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError, /clock time/)
+    end
+  end
+
+  it 'separates executions across UTC midnight and accepts hour 24 only at exact midnight' do
+    executions = [
+      execution(1, '2026-01-01T23:59:59.999999999Z', 100, 1),
+      execution(2, '2026-01-01T24:00:00.000Z', 101, 1),
+      execution(3, '2026-01-02T09:00:00.000000001+09:00', 102, 1)
+    ]
+
+    expect(described_class.ohlcv(executions, interval: 60)).to eq([
+      { start: Time.utc(2026, 1, 1, 23, 59), open: 100, high: 100, low: 100, close: 100, volume: 1.0 },
+      { start: Time.utc(2026, 1, 2), open: 101, high: 102, low: 101, close: 102, volume: 2.0 }
+    ])
+  end
+
   %w[+01:75 -00:60 +0960].each do |offset|
     it "rejects invalid offset minutes in #{offset} before parsing the timestamp" do
       record = execution(1, "2026-01-01T01:10:00#{offset}", 100, 1)
