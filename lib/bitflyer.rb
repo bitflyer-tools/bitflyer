@@ -6,8 +6,8 @@ require 'bitflyer/market_data'
 require 'bitflyer/realtime'
 
 module Bitflyer
-  def realtime_client(key = nil, secret = nil)
-    Bitflyer::Realtime::Client.new(key, secret)
+  def realtime_client(key = nil, secret = nil, decimal_class: nil)
+    Bitflyer::Realtime::Client.new(key, secret, decimal_class:)
   end
 
   def http_public_client

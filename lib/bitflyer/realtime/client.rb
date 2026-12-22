@@ -25,8 +25,8 @@ module Bitflyer
         end
       end
 
-      def initialize(key = nil, secret = nil)
-        @websocket_client = Bitflyer::Realtime::WebSocketClient.new(host: SOCKET_HOST, key: key, secret: secret)
+      def initialize(key = nil, secret = nil, decimal_class: nil)
+        @websocket_client = Bitflyer::Realtime::WebSocketClient.new(host: SOCKET_HOST, key:, secret:, decimal_class:)
       end
 
       def subscribe(channel_name, &)
