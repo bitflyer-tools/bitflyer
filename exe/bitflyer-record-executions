@@ -57,7 +57,7 @@ class ExecutionRecorder
     client.subscribe(@channel) do |executions|
       @output_lock.synchronize { handle_callback { write(executions) } }
     end
-    client.ready = -> { handle_callback { log("Connection ready for #{@channel}") } }
+    client.ready = -> { handle_callback { log('Connection setup complete') } }
   end
 
   def handle_callback
