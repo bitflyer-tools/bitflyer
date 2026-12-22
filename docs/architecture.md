@@ -45,6 +45,7 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
   The client drops new messages when the queue is full and discards pending messages on shutdown.
 - [Heartbeat](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/heartbeat.rb) tracks ping writes and
   pong deadlines. It ignores pongs while a ping waits for the writer and accepts replies during the write.
+  If a ping worker cannot start, the monitor still checks pong and subscription deadlines and retries on the next tick.
   A pong received at or after its deadline leaves the timeout pending so the monitor can close the transport.
 - [Subscription registry](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_registry.rb)
   tracks callbacks and acknowledgment deadlines. The

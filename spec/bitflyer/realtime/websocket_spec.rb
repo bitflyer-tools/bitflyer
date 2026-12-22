@@ -1465,6 +1465,51 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
   end
 
+  it 'checks deadlines after ping worker startup fails, retries and reconnects on pong timeout' do
+    websocket = realtime_client.websocket_client
+    connection = websocket.instance_variable_get(:@connection)
+    subscriptions = websocket.instance_variable_get(:@subscriptions)
+    allow(websocket).to receive(:wait_pong).and_call_original
+    allow(subscriptions).to receive(:expire).and_call_original
+    allow(transport).to receive(:open?).and_return(true)
+    receive_frame('0{"pingInterval":1,"pingTimeout":0}')
+    websocket.last_ping_at = Time.now.to_i - 1
+
+    replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false, reconnectable?: false)
+    stub_transport(replacement, {})
+    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    allow(transport).to receive(:close) do
+      handlers.fetch(:close).call(nil)
+      allow(transport).to receive_messages(open?: false, reconnectable?: true)
+    end
+    allow(transport).to receive(:send).with('2', after_write: kind_of(Proc)) do |_, after_write:, &before_write|
+      before_write.call
+      after_write.call
+      true
+    end
+
+    workers = class_double(Thread)
+    stub_const('Bitflyer::Realtime::Heartbeat::Thread', workers)
+    expect(workers).to receive(:new).ordered.and_raise(ThreadError, 'cannot start ping thread')
+    expect(workers).to receive(:new).ordered do |&write|
+      expect(websocket).to have_received(:wait_pong).once
+      expect(subscriptions).to have_received(:expire).with(transport).once
+      Thread.new(&write).join(5)
+    end
+
+    ticks = %i[failed_ping retry_and_timeout reconnect]
+    allow(connection.instance_variable_get(:@monitor_wakeup)).to receive(:wait)
+    allow(connection).to receive(:wait_for_monitor_tick).and_wrap_original do |wait|
+      wait.call if ticks.shift
+    end
+    allow(connection).to receive(:start_monitoring).and_call_original
+    expect(connection.start_monitoring.join(5)).to be_a(Thread)
+
+    expect(transport).to have_received(:send).with('2', after_write: kind_of(Proc)).once
+    expect(websocket.websocket_client).to equal(replacement)
+    expect { websocket.shutdown }.not_to raise_error
+  end
+
   shared_examples 'a stalled setup subscription' do
     it 'reconnects despite fresh pongs and notifies readiness once after replay' do
       now = 100_000
