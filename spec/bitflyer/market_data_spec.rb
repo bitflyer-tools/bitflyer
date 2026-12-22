@@ -162,11 +162,12 @@ describe Bitflyer::MarketData do
       execution(2, '2026-01-01T24:00:00.000Z', 101, 1),
       execution(3, '2026-01-02T09:00:00.000000001+09:00', 102, 1)
     ]
-
-    expect(described_class.ohlcv(executions, interval: 60)).to eq([
+    expected = [
       { start: Time.utc(2026, 1, 1, 23, 59), open: 100, high: 100, low: 100, close: 100, volume: 1.0 },
       { start: Time.utc(2026, 1, 2), open: 101, high: 102, low: 101, close: 102, volume: 2.0 }
-    ])
+    ]
+
+    expect(described_class.ohlcv(executions, interval: 60)).to eq(expected)
   end
 
   %w[+01:75 -00:60 +0960].each do |offset|

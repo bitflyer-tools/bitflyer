@@ -1479,7 +1479,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false, reconnectable?: false)
     stub_transport(replacement, {})
-    allow(Bitflyer::Realtime::Transport).to receive(:new).and_return(replacement)
+    stub_transports(replacement)
     allow(transport).to receive(:close) do
       handlers.fetch(:close).call(nil)
       allow(transport).to receive_messages(open?: false, reconnectable?: true)
