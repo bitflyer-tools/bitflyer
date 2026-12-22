@@ -81,6 +81,7 @@ describe Bitflyer::Realtime::Client do
       board_snapshot_btc_jpy: :lightning_board_snapshot_BTC_JPY,
       board_eth_btc: :lightning_board_ETH_BTC,
       ticker_btcjpy_mat1wk: :lightning_ticker_BTCJPY_MAT1WK,
+      executions_btc_jpy: :lightning_executions_BTC_JPY,
       executions_fx_btc_jpy: :lightning_executions_FX_BTC_JPY,
       child_order_events: :child_order_events,
       parent_order_events: :parent_order_events

@@ -171,7 +171,8 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       expect { registry.queue_subscription(:excess, transport) }
         .to raise_error(Bitflyer::Realtime::SubscriptionCapacityError)
       registry.reset
-      expect(registry.instance_variable_get(:@pending_subscription_ids)).to be_empty
+      expect(registry).not_to be_pending(:first)
+      expect(registry).not_to be_pending(:second)
       registry.setup(%i[first second], replacement)
     end
     drain(registry)
@@ -282,12 +283,10 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     ])
   end
 
-  it 'polls runtime deadlines without enumerating pending setup or queued runtime subscriptions' do
+  it 'keeps setup and queued runtime subscriptions out of runtime expiry' do
     registry.lock.synchronize { registry.setup(%i[setup_first setup_second], transport) }
     drain(registry)
 
-    pending = registry.instance_variable_get(:@pending_subscriptions)
-    expect(pending).not_to receive(:values)
     registry.lock.synchronize do
       registry.queue_subscription(:unsent, transport)
       @now += 10_000

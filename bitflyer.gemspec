@@ -26,7 +26,7 @@ Gem::Specification.new do |spec|
   spec.require_paths = ['lib']
 
   spec.add_dependency 'csv', '>= 3.0.9'
-  spec.add_dependency 'irb'
+  spec.add_dependency 'irb', '>= 1.12.0'
   # BoundedResponseLineReads uses Net::BufferedIO's buffer offset and size helper.
   spec.add_dependency 'net-protocol', '>= 0.2.0'
   spec.add_dependency 'websocket-driver', '~> 0.9', '>= 0.9.2'

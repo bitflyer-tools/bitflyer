@@ -1,10 +1,51 @@
 module Bitflyer
   module Realtime
+    PUBLIC_EVENT_PREFIXES: Hash[Symbol, String]
+
     type subscription_command = [:subscribe, Symbol, Integer] | [:unsubscribe, Symbol, nil]
+
+    class PendingSubscriptions
+      ACK_TIMEOUT_MS: Integer
+
+      class Request < Data
+        type state = :queued | :started
+        attr_reader id: Integer
+        attr_reader channel: Symbol
+        attr_reader state: state
+        def self.new: (Integer, Symbol, state) -> instance
+        def with: (state: state) -> instance
+        def queued?: () -> bool
+        def started?: () -> bool
+      end
+
+      @clock: ^() -> Integer
+      @by_id: Hash[Integer, Request]
+      @ids_by_channel: Hash[Symbol, Integer]
+      @runtime_deadlines: Hash[Symbol, Integer]
+      @setup_limit: Integer
+      @setup_count: Integer
+      @setup_deadline: Integer?
+
+      attr_reader next_sequence: Integer
+
+      def initialize: () { () -> Integer } -> void
+      def clear: () -> void
+      def size: () -> Integer
+      def by_id: (Integer) -> Request?
+      def by_channel: (Symbol) -> Request?
+      def enqueue: (Symbol) -> Integer
+      def mark_setup: () -> void
+      def setup?: (Integer) -> bool
+      def setup_pending?: () -> bool
+      def start_write?: (Integer) -> bool
+      def remove: (Symbol) -> void
+      def expire_setup: () -> bool?
+      def expire_runtime_request: (Symbol) -> bool?
+      def expire_runtime: () -> Array[Symbol]
+    end
 
     class SubscriptionRegistry
       COMMAND_LIMIT: Integer
-      ACK_TIMEOUT_MS: Integer
       RUNTIME_TIMEOUT_ERROR: String
 
       @dispatch: ^(Transport?, subscription_command, Transport::write_guard?) -> void
@@ -12,21 +53,16 @@ module Bitflyer
       @subscription_writer: Thread?
       @channel_callbacks: Hash[Symbol, message_callback?]
       @subscription_tokens: Hash[Symbol, Object]
-      @setup_subscription_limit: Integer
-      @pending_setup_subscription_count: Integer
-      @pending_subscription_ids: Hash[Symbol, Integer]
-      @pending_subscriptions: Hash[Integer, [Symbol, (:queued | nil)]]
-      @runtime_subscription_deadlines: Hash[Symbol, Integer]
+      @pending: PendingSubscriptions
       @acknowledged_subscriptions: Hash[Symbol, bool]
       @timed_out_subscriptions: Hash[Symbol, bool]
       @subscription_rejected: bool
       @rejected_setup_channels: Hash[Symbol, bool]
       @setup_expired: bool
-      @subscription_ack_deadline: Integer?
       @subscription_commands: Hash[Object, [Transport?, subscription_command]]
 
       attr_reader lock: Mutex
-      attr_reader next_subscription_sequence: Integer
+      def next_subscription_sequence: () -> Integer
 
       def initialize: () { (Transport?, subscription_command, Transport::write_guard?) -> void } -> void
       def reset: () -> void
@@ -45,7 +81,7 @@ module Bitflyer
       def expire_runtime_subscriptions: () -> Array[Symbol]
       def queue_subscription: (Symbol, Transport?) -> void
       def queue_subscriptions: (Array[Symbol], Transport?) -> void
-      def cancel_subscriptions: (Array[Symbol], Transport?) -> void
+      def cancel_subscriptions: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> void
       def flush_in_background: () { (StandardError) -> void } -> Thread?
       def expire_setup_subscriptions: () -> bool?
       def setup_acknowledged?: () -> bool
@@ -53,19 +89,17 @@ module Bitflyer
 
       private
 
+      def start_writer: () { (StandardError) -> void } -> Thread?
+      def plan_cancellation: (Array[Symbol]) -> [Array[[Symbol, Integer?, bool]], Array[Symbol]]
       def cancellation: (Symbol) -> [Symbol, Integer?, bool]
       def clear_subscription: (Symbol, Integer?) -> void
-      def timeout_subscription: (Symbol) -> void
       def check_capacity: (Integer, Integer) -> void
       def subscribed_or_pending?: (Symbol) -> bool
       def enqueue_subscription: (Symbol, Transport?) -> void
-      def setup_deadline_reached?: () -> bool
       def flush: (Object) -> void
       def take_subscription_command: (Object) -> [Transport?, subscription_command, Transport::write_guard?]?
       def begin_subscription_write?: (Object, Integer) -> bool
       def record_subscription_result: (Integer, Symbol, untyped) -> void
-      def remove_pending_subscription: (Symbol) -> void
-      def setup_subscriptions_pending?: () -> bool
       def monotonic_milliseconds: () -> Integer
     end
 
@@ -88,14 +122,13 @@ module Bitflyer
       attr_accessor subscription_failed: subscription_failed_callback?
 
       def initialize: (ConnectionLifecycle, SubscriptionRegistry, OrderBookFeeds, CallbackDispatcher, realtime_logger) -> void
-      def before_start: [T] () { () -> T } -> T?
       def channel_names: () -> Array[Symbol]
       def channel_callbacks: () -> WebSocketClient::_ChannelCallbacks
       def subscribe: (channel_name: Symbol) ?{ (untyped) -> void } -> void
       def order_book: (product_code: String) -> OrderBook::Handle
       def release_order_book: (product_code: String) -> void
       def unsubscribe: (channel_name: Symbol) -> void
-      def subscribe_channels: (?socket: Transport?, ?authenticated: bool) -> void
+      def subscribe_channels: (socket: Transport?, authenticated: bool) -> void
       def acknowledge_subscription: (Integer | String, Transport?) { () -> [untyped]? } -> void
       def expire: (Transport) -> void
       def subscribed_callback: (Symbol, Object?, Transport?) -> message_callback?
@@ -116,6 +149,7 @@ module Bitflyer
       def subscription_allowed?: (Symbol) -> bool
       def callback_channel_ready?: (Symbol) -> bool
       def await_replay: (Thread?, Transport?) -> void
+      def writer_error_handler: (Transport?) -> ^(StandardError) -> void
       def schedule_writer: (Transport?) -> Thread?
       def close_subscription_timeout: (Transport?) -> void
       def finish_setup: (Transport?) -> void
@@ -185,25 +219,53 @@ module Bitflyer
       def ensure_capacity: (Integer) -> void
     end
 
-    class CallbackDispatcher
+    class CallbackQueue
       CALLBACK_QUEUE_LIMIT: Integer
       CALLBACK_PAYLOAD_LIMIT: Integer
       FAILURE_NOTIFICATION_QUEUE_LIMIT: Integer
       FAILURE_NOTIFICATION_PAYLOAD_LIMIT: Integer
+      type bounded_kind = :market_data | :subscription_failed
+      type kind = bounded_kind | :ready
+
+      class Entry < Struct[untyped]
+        def self.new: (kind: kind, bytes: Integer, ?channel: Symbol, ?token: Object, message: untyped, socket: Transport?) -> instance
+        attr_reader kind: kind
+        attr_reader bytes: Integer
+        attr_reader channel: Symbol?
+        attr_reader token: Object?
+        attr_reader message: untyped
+        attr_reader socket: Transport?
+      end
+
+      @entries: Hash[Entry, bool]
+      @by_channel: Hash[Symbol, Array[Entry]]
+      @counts: Hash[kind, Integer]
+      @bytes: Hash[kind, Integer]
+
+      def initialize: () -> void
+      def empty?: () -> bool
+      def full?: (bounded_kind) -> bool
+      def available_bytes: (bounded_kind) -> Integer
+      def fits?: (bounded_kind, Integer) -> bool
+      def push: (Entry) -> void
+      def shift: () -> Entry?
+      def discard_channel: (Symbol) -> void
+      def clear: () -> void
+
+      private
+
+      def unindex: (Symbol) -> void
+      def release: (Entry) -> void
+    end
+
+    class CallbackDispatcher
       DIAGNOSTIC_LOCK: Mutex
 
       self.@diagnostic_worker: Thread?
 
-      type callback_event = [Integer, Symbol?, Object?, untyped, Transport?]
-      type callback_kind = :market_data | :ready | :subscription_failed
-
       @lock: Mutex
       @resolve_callback: ^(Symbol, Object?, Transport?) -> message_callback?
-      @callback_queue: Hash[callback_event, callback_kind]
-      @pending_callbacks_by_channel: Hash[Symbol, Array[callback_event]]
-      @pending_callback_counts: Hash[callback_kind, Integer]
-      @pending_callback_bytes: Integer
-      @pending_failure_bytes: Integer
+      @callback_queue: CallbackQueue
       @callback_overflow: bool
       @callback_transport: Transport?
       @callback_wakeup: Thread::ConditionVariable
@@ -228,20 +290,14 @@ module Bitflyer
 
       private
 
-      def market_data_size: (untyped) -> Integer?
-      def market_data_fits?: (Integer) -> bool
-      def market_data_queue_full?: () -> bool
+      def payload_size: (CallbackQueue::bounded_kind, untyped) -> Integer?
       def measure_callback_payload: (untyped) { () -> Integer } -> Integer?
-      def push_callback: (callback_kind, callback_event) -> void
+      def push_callback: (CallbackQueue::Entry) -> void
       def start_callback_worker: () -> Thread?
-      def adjust_payload_bytes: (callback_kind, Integer) -> void
       def deliver_callbacks: () -> void
-      def next_callback_event: () -> callback_event?
-      def unindex_callback: (callback_event) -> void
-      def release_callback_capacity: (callback_kind, callback_event) -> void
-      def deliver_callback: (Symbol?, Object?, untyped, Transport?) -> void
+      def next_callback_event: () -> CallbackQueue::Entry?
+      def deliver_callback: (CallbackQueue::Entry) -> void
       def active_callback_transport?: (Transport?) -> boolish
-      def clear_callback_queue: () -> void
       def notify_disconnected: (untyped, disconnected_callback) -> void
       def report_disconnect_callback_failure: () -> void
     end
