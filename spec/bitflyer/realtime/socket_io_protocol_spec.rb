@@ -3,6 +3,21 @@
 require 'spec_helper'
 
 RSpec.describe Bitflyer::Realtime::SocketIOProtocol do
+  describe '.acknowledge_subscription' do
+    it 'ignores invalid strings returned by permissive JSON parsers' do
+      subscriptions = instance_double(Bitflyer::Realtime::SubscriptionSession)
+      allow(subscriptions).to receive(:acknowledge_subscription) do |&decode|
+        expect(decode.call).to be_nil
+      end
+      invalid = "\xED\xB0\x80"
+      json = '[{"errors":[{"\uDC00":1}]}]'
+      allow(described_class).to receive(:parse_json).with(json).and_return([{ 'errors' => [{ invalid => 1 }] }])
+
+      described_class.acknowledge_subscription(subscriptions, 1, json, nil)
+      expect(subscriptions).to have_received(:acknowledge_subscription).with(1, nil)
+    end
+  end
+
   describe '.subscription_sequence' do
     it 'accepts the latest issued ID when its width increases' do
       expect(described_class.subscription_sequence('10', 9)).to be_nil
