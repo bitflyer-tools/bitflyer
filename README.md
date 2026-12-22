@@ -502,6 +502,9 @@ the WebSocket opens. The authentication deadline starts when the client accepts 
 packet and includes any time the request spends in the outbound WebSocket queue. The
 WebSocket writer sends the authentication request while the reader continues processing
 frames. If either deadline expires, the client closes the connection and retries.
+The client treats comments outside JSON strings as malformed JSON in setup packets,
+subscription acknowledgments, and events. A malformed subscription acknowledgment
+leaves the subscription pending until a valid acknowledgment arrives.
 The client ignores invalid Socket.IO setup packets and keeps waiting for a valid packet until the setup deadline.
 The inclusive limits are 120,000 milliseconds for `pingInterval` and 60,000 milliseconds
 for `pingTimeout`. Omitted values still default to 25,000 and 60,000 milliseconds, respectively.

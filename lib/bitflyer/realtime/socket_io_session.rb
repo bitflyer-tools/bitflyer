@@ -115,7 +115,7 @@ module Bitflyer
       end
 
       def emit_message(json:, socket: @connection.transport)
-        channel_name, *messages = JSON.parse(json)
+        channel_name, *messages = SocketIOProtocol.parse_json(json)
         return unless channel_name
 
         @log.call("Received event on #{channel_name}")

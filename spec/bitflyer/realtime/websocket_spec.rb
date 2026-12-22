@@ -806,6 +806,8 @@ describe Bitflyer::Realtime::WebSocketClient do
       [
         '0"pingInterval"',
         '0[]',
+        '0{/*bad*/"pingInterval":500}',
+        "0{//bad\n\"pingInterval\":500}",
         '0{"pingInterval":"invalid"}',
         '0{"pingInterval":0.5}',
         '0{"pingInterval":1e999}',
@@ -820,7 +822,7 @@ describe Bitflyer::Realtime::WebSocketClient do
         expect(session.ping_timeout).to be_nil
       end
 
-      receive_message('0{"pingInterval":1000.9}')
+      receive_message('0{"sid":"//session/*id*/","pingInterval":1000.9}')
       expect(socket).to have_received(:queue_text).with(start_with('420["auth",')).once
       expect(session.ping_interval).to eq(1000)
       expect(session.ping_timeout).to eq(60_000)
@@ -2810,12 +2812,34 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(socket).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]')
 
     expect { receive_frame('431[') }.not_to output.to_stdout
+    receive_frame('431[null/*bad*/]')
+    receive_frame("431[null//bad\n]")
     client.ready = ready
     expect(ready_notifications).to be_empty
     expect(socket).not_to have_received(:close)
 
-    receive_frame('431[null]')
+    receive_frame('431[null,"//ok/*ok*/"]')
     expect(ready_notifications.pop(timeout: 5)).to be(true)
+  end
+
+  it 'discards commented snapshots before updating the book or dispatching callbacks' do
+    events = Queue.new
+    book = client.order_book(product_code: 'BTC_JPY')
+    client.subscribe(channel_name: :lightning_board_snapshot_BTC_JPY) { |message| events << message }
+    receive_frame('0{}')
+    receive_frame('431[null]')
+    receive_frame('432[null]')
+
+    snapshot = { 'bids' => [{ 'price' => 8, 'size' => 1 }], 'asks' => [] }
+    ['/*bad*/', "//bad\n"].each do |comment|
+      receive_frame(%(42["lightning_board_snapshot_BTC_JPY",#{comment}#{snapshot.to_json}]))
+      expect(book.current).to be_nil
+    end
+
+    snapshot['note'] = 'quoted " //ok /*ok*/'
+    receive_frame("42#{['lightning_board_snapshot_BTC_JPY', snapshot].to_json}")
+    expect(book.current.best_bid.price).to eq(8)
+    expect(events.pop(timeout: 5)).to eq(snapshot)
   end
 
   it 'ignores an oversized acknowledgment ID before integer conversion or JSON decoding' do
