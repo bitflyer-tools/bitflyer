@@ -98,19 +98,32 @@ setup or runtime deadline.
 
 **Requires master** for `bitflyer-record-executions`.
 
-Run the installed command with one product code. It subscribes to public
-executions without API credentials and writes one JSON object per line in
-arrival order. Press Ctrl-C or send SIGTERM to stop the capture. If output is
-blocked when you stop, the final line may be incomplete.
+Pass one product code from the [market list](getting-started.md#list-markets-and-fetch-an-order-book).
+The recorder accepts groups of uppercase ASCII letters and digits separated
+by single underscores. Use `BTC_JPY`, for example, instead of `BTC/JPY`.
 
 ```sh
 bitflyer-record-executions BTC_JPY > btc-jpy.ndjson
 ```
 
+Run `bitflyer-record-executions --help` or `bitflyer-record-executions -h`
+to print usage to stdout and exit with status 0. A missing or malformed
+product code or an extra argument prints usage to stderr and exits with
+status 1. Neither case opens a connection.
+
+The recorder subscribes to public executions without API credentials and
+writes one JSON object per line in arrival order. Press Ctrl-C or send SIGTERM
+to stop the capture. If output is blocked when you stop, the final line may
+be incomplete.
+
 From a source checkout, use `bundle exec exe/bitflyer-record-executions` in
 place of the installed command. Connection and subscription diagnostics go to
-stderr and include UTC timestamps. A blocked stderr can cause diagnostics to
-be skipped or truncated. A blocked stdout does not delay disconnect warnings.
+stderr and include UTC timestamps. `Connection setup complete` refers
+only to the realtime connection. The server may still need to acknowledge
+the execution subscription and can still reject it.
+
+A blocked stderr can cause diagnostics to be skipped or truncated. A blocked
+stdout does not delay disconnect warnings.
 The client resubscribes on reconnect. Trades can be
 missing across disconnects or when the client's callback queue fills. The
 recorder reports a possible gap on stderr when either callback queue budget
@@ -171,10 +184,36 @@ bitflyer-record-executions BTC_JPY > btc-jpy-next.ndjson
 
 ## Track an order book
 
-`order_book(product_code:)` subscribes to snapshots and updates and returns a
-read-only handle. Use `book.current` for full depth or `book.top_of_book` for
-the best bid, best ask, and spread. Both return `nil` while waiting for a
-usable snapshot. Call `release_order_book(product_code:)` to release the handle.
+`client.order_book(product_code: 'BTC_JPY')` subscribes to snapshots and
+updates. Repeated calls for the same product return the same read-only handle.
+
+| Method | Result |
+| --- | --- |
+| `book.ready?` | `true` once the book has a valid snapshot and the server has acknowledged the update subscription on the current connection. |
+| `book.top_of_book` | An immutable view with `best_bid`, `best_ask`, and `spread`, or `nil` while the book is unavailable. |
+| `book.current` | The same fields plus `bids` (highest price first) and `asks` (lowest price first), or `nil` while the book is unavailable. |
+
+Each level has a `price` and a `size`. A ready book can have an empty side.
+In that case, the corresponding best level and the spread are both `nil`.
+When both sides have levels, the spread is the best ask price minus the best
+bid price.
+
+Read both sides from one view so they reflect the same update. Check the
+view itself because the client can disconnect between calls:
+
+```ruby
+book = client.order_book(product_code: 'BTC_JPY')
+if (view = book.current)
+  p view.bids.first(5).map { |level| [level.price, level.size] }
+  p view.asks.first(5).map { |level| [level.price, level.size] }
+else
+  puts "Waiting for an order book snapshot"
+end
+```
+
+After a disconnect, keep the handle and wait for a fresh snapshot.
+Calling `release_order_book(product_code:)` makes the handle unavailable
+permanently. A later `order_book` call creates a new handle.
 Releasing the book removes its snapshot and delta feed registrations. Each feed
 stays subscribed if you explicitly registered it with `subscribe`, with or without
 a block.
