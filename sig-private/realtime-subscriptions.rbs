@@ -81,8 +81,8 @@ module Bitflyer
       def acknowledge: (Integer) { () -> [untyped]? } -> ([Symbol, untyped] | :expired)?
       def expire_runtime_subscriptions: () -> Array[Symbol]
       def queue_subscription: (Symbol, Transport?) -> void
-      def queue_subscriptions: (Array[Symbol], Transport?) -> void
-      def cancel_subscriptions: (Array[Symbol], Transport?) -> void
+      def queue_subscriptions: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> void
+      def cancel_subscriptions: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> void
       def flush_in_background: () { (StandardError) -> void } -> Thread?
       def expire_setup_subscriptions: () -> bool?
       def setup_acknowledged?: () -> bool
@@ -90,6 +90,8 @@ module Bitflyer
 
       private
 
+      def start_writer: () { (StandardError) -> void } -> Thread?
+      def plan_cancellation: (Array[Symbol]) -> [Array[[Symbol, Integer?, bool]], Array[Symbol]]
       def cancellation: (Symbol) -> [Symbol, Integer?, bool]
       def clear_subscription: (Symbol, Integer?) -> void
       def check_capacity: (Integer, Integer) -> void
@@ -121,14 +123,13 @@ module Bitflyer
       attr_accessor subscription_failed: subscription_failed_callback?
 
       def initialize: (ConnectionLifecycle, SubscriptionRegistry, OrderBookFeeds, CallbackDispatcher, realtime_logger) -> void
-      def before_start: [T] () { () -> T } -> T?
       def channel_names: () -> Array[Symbol]
       def channel_callbacks: () -> WebSocketClient::_ChannelCallbacks
       def subscribe: (channel_name: Symbol) ?{ (untyped) -> void } -> void
       def order_book: (product_code: String) -> OrderBook::Handle
       def release_order_book: (product_code: String) -> void
       def unsubscribe: (channel_name: Symbol) -> void
-      def subscribe_channels: (?socket: Transport?, ?authenticated: bool) -> void
+      def subscribe_channels: (socket: Transport?, authenticated: bool) -> void
       def acknowledge_subscription: (Integer | String, Transport?) { () -> [untyped]? } -> void
       def expire: (Transport) -> void
       def subscribed_callback: (Symbol, Object?, Transport?) -> message_callback?
@@ -137,6 +138,7 @@ module Bitflyer
 
       private
 
+      def schedule_subscriptions: (Array[Symbol], Transport?) -> void
       def queue_or_reject_subscription: (Symbol channel_name) -> Transport?
 
       def cancel_subscriptions: () { () -> [Array[Symbol], ^() -> void] } -> void
@@ -150,6 +152,7 @@ module Bitflyer
       def callback_channel_ready?: (Symbol) -> bool
       def guarded_channel: (Symbol) -> [Symbol, (^() -> bool)?]
       def await_replay: (Thread?, Transport?) -> void
+      def writer_error_handler: (Transport?) -> ^(StandardError) -> void
       def schedule_writer: (Transport?) -> Thread?
       def close_subscription_timeout: (Transport?) -> void
       def finish_setup: (Transport?) -> void

@@ -25,10 +25,6 @@ module Bitflyer
 
       def_delegators :@notifications, :ready, :subscription_failed, :subscription_failed=
 
-      def before_start
-        @registry.lock.synchronize { yield unless @session_ready }
-      end
-
       def channel_names = @registry.lock.synchronize { registered_channels.freeze }
 
       def channel_callbacks = @registry.lock.synchronize { @registry.callbacks }
@@ -38,7 +34,6 @@ module Bitflyer
         rejected_socket, guard = @registry.lock.synchronize do
           rejected = queue_or_reject_subscription(channel_name) if @session_ready
           @registry.register(channel_name, block)
-          schedule_writer(@connection.transport) if @session_ready
           [rejected, @registry.registration_guard(channel_name)] if rejected
         end
         @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED, guard) if rejected_socket
@@ -47,11 +42,7 @@ module Bitflyer
       def order_book(product_code:)
         @registry.lock.synchronize do
           @feeds.register(product_code) do |delta, snapshot|
-            next unless @session_ready
-
-            socket = @connection.transport
-            @registry.queue_subscriptions([delta, snapshot], socket)
-            schedule_writer(socket)
+            schedule_subscriptions([delta, snapshot], @connection.transport) if @session_ready
           end
         end
       end
@@ -78,7 +69,7 @@ module Bitflyer
         end
       end
 
-      def subscribe_channels(socket: @connection.transport, authenticated: false)
+      def subscribe_channels(socket:, authenticated:)
         rejected, writer = @registry.lock.synchronize do
           return if !@connection.transport.equal?(socket) || @session_ready
 
@@ -180,7 +171,11 @@ module Bitflyer
       end
 
       def schedule_writer(socket)
-        @registry.flush_in_background do |error|
+        @registry.flush_in_background(&writer_error_handler(socket))
+      end
+
+      def writer_error_handler(socket)
+        lambda do |error|
           @log.call(error)
           socket&.close
         end
@@ -190,8 +185,12 @@ module Bitflyer
         socket = @connection.transport
         return socket unless subscription_allowed?(channel_name)
 
-        @registry.queue_subscription(channel_name, socket)
+        schedule_subscriptions([channel_name], socket)
         nil
+      end
+
+      def schedule_subscriptions(channels, socket)
+        @registry.queue_subscriptions(channels, socket, &writer_error_handler(socket))
       end
 
       def cancel_subscriptions
@@ -200,11 +199,12 @@ module Bitflyer
             channels, remove_registration = yield
             transport = @connection.transport
             expired = !channels.empty? && @registry.expire_setup_subscriptions
-            @registry.cancel_subscriptions(channels, transport) if @session_ready && !expired
+            if @session_ready && !expired
+              @registry.cancel_subscriptions(channels, transport, &writer_error_handler(transport))
+            end
             remove_registration.call
             return if channels.empty?
 
-            schedule_writer(transport) unless expired
             [transport, expired]
           end
         end

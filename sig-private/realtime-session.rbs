@@ -165,7 +165,7 @@ module Bitflyer
 
       type heartbeat_settings = { interval_ms: Integer, timeout_ms: Integer }
 
-      def self.parse_json: (String) -> untyped
+      def self.parse_json: (String, ?decimal_class: Class?) -> untyped
       def self.decode_setup: (String) -> heartbeat_settings?
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
@@ -178,7 +178,7 @@ module Bitflyer
     class SocketIOSession
       RESPONSE_TIMEOUT_MS: Integer
       type deadline = [Integer, :setup | :authentication]
-      type session_deadline = deadline | :expired | :established | nil
+      type session_deadline = deadline | :expired | :public | :authenticated | :closed | nil
 
       @connection: ConnectionLifecycle
       @heartbeat: Heartbeat
@@ -188,15 +188,17 @@ module Bitflyer
       @secret: String?
       @log: realtime_logger
       @session_deadline: session_deadline
+      @decimal_class: Class?
       @authentication_state: (:queued | :sending)?
 
-      def initialize: (ConnectionLifecycle, Heartbeat, SubscriptionSession, CallbackDispatcher, [String?, String?], realtime_logger) -> void
+      def initialize: (ConnectionLifecycle, Heartbeat, SubscriptionSession, CallbackDispatcher, [String?, String?], realtime_logger, ?decimal_class: Class?) -> void
       def opened: () -> void
       def reset: () -> void
       def replace: () -> void
       def handle_message: (payload: untyped, ?socket: Transport?) -> void
       def setup_by_response: (json: String, ?socket: Transport?) -> void
       def authenticate: (?socket: Transport?) -> void
+      def subscribe_channels: (?socket: Transport?) -> void
       def authenticated: (json: String, ?socket: Transport?) -> void
       def authentication_succeeded?: (String) -> bool
       def session_expired?: (Transport) -> bool
@@ -204,13 +206,14 @@ module Bitflyer
 
       private
 
+      def active_socket?: (Transport?) -> bool
       def authentication_pending?: (Transport?) -> bool
       def start_authentication_write: (Transport?) -> bool
-      def accept_authentication_response: (Transport?) -> bool
+      def accept_authentication_response: (Transport?, String) -> bool?
       def reject_authentication: (String, socket: Transport?) -> void
       def apply_setup: (SocketIOProtocol::heartbeat_settings?, Transport?) -> bool
       def awaiting_setup?: (session_deadline) -> bool
-      def authentication_deadline: () -> [Integer, :authentication]?
+      def session_after_setup: () -> ([Integer, :authentication] | :public)
       def session_deadline_elapsed?: (deadline) -> bool
       def monotonic_milliseconds: () -> Integer
     end

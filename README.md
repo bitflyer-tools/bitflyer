@@ -196,8 +196,9 @@ extensions, and trailer section, including their line endings. Exceeding this li
 `Bitflyer::HTTP::ResponseChunkMetadataTooLargeError` and closes the connection. The next
 request opens a new connection.
 
-Invalid chunk-size lines or chunk-data terminators raise `Net::HTTPBadResponse` and close
-the connection. The next request opens a new connection.
+Malformed or conflicting `Content-Length` values in fixed-length responses, invalid chunk-size
+lines, or invalid chunk-data terminators raise `Net::HTTPBadResponse` and close the connection.
+The next request opens a new connection.
 
 Automatic decompression requires gzip members for `gzip` and `x-gzip` and a single
 zlib-wrapped stream for `deflate`. A mismatched format raises `Zlib::DataError`.

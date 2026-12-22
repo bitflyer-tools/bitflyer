@@ -19,16 +19,15 @@ module Bitflyer
       def_delegators :@connection, :connect, :reconnect, :handle_close, :disconnect
       def_delegator :@connection, :transport, :websocket_client
       def_delegators :@protocol, :handle_message, :setup_by_response, :authenticate, :authenticated,
-                     :authentication_succeeded?, :emit_message
+                     :authentication_succeeded?, :subscribe_channels, :emit_message
       def_delegators :@heartbeat, :send_ping, :wait_pong, :receive_pong, :ping_interval, :ping_interval=,
                      :ping_timeout, :ping_timeout=, :last_ping_at, :last_ping_at=, :last_pong_at, :last_pong_at=
       def_delegators :@subscriptions, :subscribe, :unsubscribe, :order_book, :release_order_book,
                      :channel_names, :channel_callbacks,
-                     :ready, :ready=, :subscription_failed, :subscription_failed=,
-                     :subscribe_channels
+                     :ready, :ready=, :subscription_failed, :subscription_failed=
       def_delegators :@dispatcher, :disconnected, :disconnected=, :take_callback_overflow
 
-      def initialize(host:, key:, secret:, debug: false)
+      def initialize(host:, key:, secret:, debug: false, decimal_class: nil)
         log = ->(message) { debug_log(message) }
         @connection = ConnectionLifecycle.new(host, log, connection_events)
         @heartbeat = Heartbeat.new(@connection, log)
@@ -41,7 +40,8 @@ module Bitflyer
           @subscriptions.subscribed_callback(channel, token, socket)
         end
         @subscriptions = SubscriptionSession.new(@connection, registry, OrderBookFeeds.new, @dispatcher, log)
-        @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret], log)
+        @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret], log,
+                                        decimal_class:)
         start(debug)
       end
 

@@ -112,6 +112,11 @@ writes one JSON object per line in arrival order. Press Ctrl-C or send SIGTERM
 to stop the capture. If output is blocked when you stop, the final line may
 be incomplete.
 
+The recorder preserves decimal prices and sizes as JSON numbers without
+rounding them through Ruby `Float`. Ordinary realtime callbacks still receive
+`Integer` and `Float` by default. For exact replay, require `bigdecimal` and
+parse each complete line with `JSON.parse(line, decimal_class: BigDecimal)`.
+
 From a source checkout, use `bundle exec exe/bitflyer-record-executions` in
 place of the installed command. Connection and subscription diagnostics go to
 stderr and include UTC timestamps. `Connection setup complete` refers
@@ -137,7 +142,9 @@ The flag combines drops across channels and persists across reconnects until rea
 
 Read up to 1,000 newline-terminated execution records into one-minute candles.
 The example skips an unterminated final line and raises a parse error on malformed
-JSON in any newline-terminated line it reads.
+JSON in any newline-terminated line it reads. It uses the default `JSON.parse`
+because `ohlcv` accepts only `Integer` or `Float` prices. This can round decimal
+prices and sizes during replay, even when the recording retains every digit.
 
 ```ruby
 require 'bitflyer'

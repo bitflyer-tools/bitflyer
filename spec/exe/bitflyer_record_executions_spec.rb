@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'bigdecimal'
 require 'bitflyer'
 require 'io/wait'
 require 'json'
@@ -126,7 +127,7 @@ describe 'exe/bitflyer-record-executions' do
         end
       end
 
-      def Bitflyer.realtime_client
+      def Bitflyer.realtime_client(**)
         StubClient.new
       end
 
@@ -156,6 +157,42 @@ describe 'exe/bitflyer-record-executions' do
       Timeout.timeout(10) { block.call(input, output, error, process) }
     ensure
       Process.kill('KILL', process.pid) if process.alive?
+    end
+  end
+
+  describe 'recording a raw Socket.IO event' do
+    let(:stub_client) do
+      <<~RUBY
+        require 'bitflyer'
+
+        class Bitflyer::Realtime::Transport
+          def connect(url) = nil
+          def closed? = false
+          def close_for_shutdown = nil
+        end
+
+        class Bitflyer::Realtime::Client
+          def ready=(_callback)
+            websocket_client.emit_message(json: STDIN.gets)
+          end
+        end
+
+        load ARGV.shift
+      RUBY
+    end
+
+    it 'records distinct decimal prices and sizes as JSON numbers in arrival order' do
+      run_recorder do |input, output, _error, process|
+        event = '["lightning_executions_BTC_JPY",[' \
+                '{"id":2,"price":123456789.12345677,"size":0.123456789012345678},' \
+                '{"id":1,"price":123456789.12345678,"size":0.123456789012345679}]]'
+        input.puts event
+        records = Array.new(2) { JSON.parse(output.readline, decimal_class: BigDecimal) }
+        expect(records).to eq(JSON.parse(event, decimal_class: BigDecimal).last)
+        Process.kill('TERM', process.pid)
+        expect(process.value).to be_success
+        expect(output.read).to be_empty
+      end
     end
   end
 
@@ -357,12 +394,38 @@ describe 'exe/bitflyer-record-executions' do
     end
   end
 
-  it 'rejects invalid arguments before making a connection' do
-    run_recorder(arguments: %w[BTC_JPY ETH_JPY]) do |input, output, error, process|
-      input.close
-      expect(output.read).to be_empty
-      expect(error.read).to eq("Usage: bitflyer-record-executions PRODUCT_CODE\n")
-      expect(process.value.exitstatus).to eq(1)
+  describe 'command-line arguments' do
+    let(:usage) { "Usage: bitflyer-record-executions PRODUCT_CODE\n" }
+    let(:stub_client) do
+      <<~RUBY
+        require 'bitflyer'
+
+        def Bitflyer.realtime_client
+          abort 'Unexpected client creation'
+        end
+
+        load ARGV.shift
+      RUBY
+    end
+
+    %w[-h --help].each do |flag|
+      it "prints usage to stdout for #{flag} without connecting" do
+        run_recorder(arguments: [flag]) do |_input, output, error, process|
+          expect(output.read).to eq(usage)
+          expect(error.read).to be_empty
+          expect(process.value.exitstatus).to eq(0)
+        end
+      end
+    end
+
+    [[], %w[BTC_JPY ETH_JPY], [''], ['btc_jpy'], ['BTC-JPY'], ['BTC__JPY'], ["BTC_JPY\n"]].each do |arguments|
+      it "rejects #{arguments.inspect} before connecting" do
+        run_recorder(arguments: arguments) do |_input, output, error, process|
+          expect(output.read).to be_empty
+          expect(error.read).to eq(usage)
+          expect(process.value.exitstatus).to eq(1)
+        end
+      end
     end
   end
 end

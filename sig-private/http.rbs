@@ -144,6 +144,8 @@ module Bitflyer
 
       def begin_transport: (Net::HTTPRequest request) -> void
 
+      def validate_content_length: (String? header) -> void
+
       def transport_request: (Net::HTTPRequest request) ?{ (Net::HTTPResponse response) -> void } -> Net::HTTPResponse
     end
   end
