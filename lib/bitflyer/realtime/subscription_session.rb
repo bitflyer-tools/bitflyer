@@ -25,10 +25,6 @@ module Bitflyer
 
       def_delegators :@notifications, :ready, :subscription_failed, :subscription_failed=
 
-      def before_start
-        @registry.lock.synchronize { yield unless @session_ready }
-      end
-
       def channel_names = @registry.lock.synchronize { registered_channels.freeze }
 
       def channel_callbacks = @registry.lock.synchronize { @registry.callbacks }
@@ -78,7 +74,7 @@ module Bitflyer
         end
       end
 
-      def subscribe_channels(socket: @connection.transport, authenticated: false)
+      def subscribe_channels(socket:, authenticated:)
         rejected, writer = @registry.lock.synchronize do
           return if !@connection.transport.equal?(socket) || @session_ready
 
