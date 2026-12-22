@@ -171,7 +171,11 @@ module Bitflyer
       end
 
       def schedule_writer(socket)
-        @registry.flush_in_background do |error|
+        @registry.flush_in_background(&writer_error_handler(socket))
+      end
+
+      def writer_error_handler(socket)
+        lambda do |error|
           @log.call(error)
           socket&.close
         end
@@ -191,11 +195,12 @@ module Bitflyer
             channels, remove_registration = yield
             transport = @connection.transport
             expired = !channels.empty? && @registry.expire_setup_subscriptions
-            @registry.cancel_subscriptions(channels, transport) if @session_ready && !expired
+            if @session_ready && !expired
+              @registry.cancel_subscriptions(channels, transport, &writer_error_handler(transport))
+            end
             remove_registration.call
             return if channels.empty?
 
-            schedule_writer(transport) unless expired
             [transport, expired]
           end
         end

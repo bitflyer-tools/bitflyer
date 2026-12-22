@@ -2312,6 +2312,60 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(events.pop(timeout: 5)).to eq(1)
   end
 
+  context 'when cancellation cannot start the subscription writer' do
+    let(:client) { realtime_client }
+    let(:websocket) { client.websocket_client }
+    let(:registry) { subscription_registry(websocket) }
+    let(:connection) { websocket.instance_variable_get(:@connection) }
+
+    def fail_cancellation(*channels)
+      allow(connection).to receive(:reset_backoff).and_call_original
+      receive_frame('0{}')
+      allow(Thread).to receive(:new).and_raise(ThreadError)
+      expect { yield }.to raise_error(ThreadError)
+      allow(Thread).to receive(:new).and_call_original
+
+      expect(websocket.channel_names).to match_array(channels)
+      channels.each { |channel| expect(registry).to be_awaiting_acknowledgment(channel) }
+      expect(registry.instance_variable_get(:@subscription_commands)).to be_empty
+      expect(registry).not_to be_setup_acknowledged
+      expect(connection).not_to have_received(:reset_backoff)
+      expect(ready).not_to have_received(:call)
+    end
+
+    def expect_recovery(*channels)
+      wait_for_subscription_writes(websocket)
+      expect(websocket.channel_names).to be_empty
+      channels.each_with_index do |channel, index|
+        expect(transport).to have_received(:send).with(%(42["unsubscribe","#{channel}"])).once
+        receive_frame("43#{index + 1}[null]")
+      end
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
+      expect(ready).to have_received(:call).once
+      expect(connection).to have_received(:reset_backoff).once
+    end
+
+    it 'preserves the callback and completes setup when unsubscribe is retried' do
+      callback = ->(_message) {}
+      client.subscribe(:ticker, &callback)
+      fail_cancellation(:ticker) { client.unsubscribe(:ticker) }
+      expect(websocket.channel_callbacks.fetch(:ticker)).to equal(callback)
+
+      client.unsubscribe(:ticker)
+      expect_recovery(:ticker)
+    end
+
+    it 'preserves both feeds and completes setup when release_order_book is retried' do
+      book = client.order_book(product_code: 'BTC_JPY')
+      channels = %i[lightning_board_BTC_JPY lightning_board_snapshot_BTC_JPY]
+      fail_cancellation(*channels) { client.release_order_book(product_code: 'BTC_JPY') }
+      expect(client.order_book(product_code: 'BTC_JPY')).to equal(book)
+
+      client.release_order_book(product_code: 'BTC_JPY')
+      expect_recovery(*channels)
+    end
+  end
+
   it 'queues readiness behind a running market-data callback when the last pending channel is removed' do
     client = realtime_client
     started = Queue.new
