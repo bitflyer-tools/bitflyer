@@ -252,13 +252,18 @@ describe 'exe/bitflyer-export' do
     %w[executions --product-code BTC_JPY],
     %w[balance-history --currency-code JPY]
   ].each do |dataset, *options|
-    it "reports a null ID in #{dataset} and keeps only rows from completed pages" do
-      env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => '[{"id":41},{"id":null}]')
-      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, dataset, *options)
+    { 'null' => { id: nil }, 'missing' => {} }.each do |kind, record|
+      it "reports a #{kind} ID in #{dataset} and keeps only rows from completed pages" do
+        env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => JSON.generate([{ id: 41 }, record]))
+        command = [RbConfig.ruby, '-e', history_page_stub, '--', exe, dataset, *options]
+        stdout, stderr, status = Open3.capture3(env, *command)
 
-      expect(status.exitstatus).to eq(1)
-      expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
-      expect(stderr).to eq("bitflyer-export: bitFlyer history page contains a null ID\n")
+        expect(status.exitstatus).to eq(1)
+        rows = CSV.parse(stdout, headers: true)
+        expect(rows['id']).to eq(['42'])
+        expect(rows['price']).to eq([nil])
+        expect(stderr).to eq("bitflyer-export: bitFlyer history page contains a #{kind} ID\n")
+      end
     end
   end
 

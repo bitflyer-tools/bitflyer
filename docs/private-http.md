@@ -87,7 +87,7 @@ Both streaming methods fetch pages on demand and use the lowest ID on each
 page as the next exclusive `before` cursor. Each ID must be an integer.
 Before yielding any rows from a page, the iterator raises
 `Bitflyer::HTTP::NullHistoryIdError` for a null ID or
-`Bitflyer::HTTP::InvalidHistoryIdError` for any other non-integer ID.
+`Bitflyer::HTTP::InvalidHistoryIdError` for a missing ID or any other non-integer ID.
 If the lowest ID is at or above `before`, iteration stops. Otherwise, any ID
 at or above `before` or at or below `after` raises `Bitflyer::HTTP::HistoryIdRangeError`
 before the iterator yields any rows from that page.
@@ -148,8 +148,14 @@ current permissions.
 The command writes a header even if there are no records. Rows follow API response
 order. The product for executions and the currency for balance history come from
 the command line. Values for `--product-code` and `--currency-code` must start
-with a character other than `-` after leading whitespace. Missing response fields
-produce empty cells.
+with a character other than `-` after leading whitespace. Missing optional response
+fields produce empty cells.
+
+Both datasets require an integer `id` on every record for pagination. If any
+record lacks an `id`, the command reports the missing ID on stderr and exits
+with status 1 without writing any rows from that page. Rows from earlier
+pages remain on stdout.
+
 Formula-like text from the API or command line gets a leading apostrophe so
 spreadsheet imports can treat it as literal text. Numeric values such as negative
 balance adjustments retain their original representation, including trailing
