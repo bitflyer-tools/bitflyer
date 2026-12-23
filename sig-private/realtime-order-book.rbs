@@ -5,8 +5,8 @@ module Bitflyer
       MAX_LEVEL_INTEGER_BITS: Integer
       BULK_PRICE_CHANGE_THRESHOLD: Integer
 
-      @bids: Side
-      @asks: Side
+      @bids: Side?
+      @asks: Side?
 
       class Side
         type level_entry = Hash[String, number]
