@@ -187,12 +187,12 @@ module Bitflyer
       @dispatcher: CallbackDispatcher
       @key: String?
       @secret: String?
-      @log: realtime_logger
+      @log: realtime_logger?
       @session_deadline: session_deadline
       @decimal_class: Class?
       @authentication_state: (:queued | :sending)?
 
-      def initialize: (ConnectionLifecycle, Heartbeat, SubscriptionSession, CallbackDispatcher, [String?, String?], realtime_logger, ?decimal_class: Class?) -> void
+      def initialize: (ConnectionLifecycle, Heartbeat, SubscriptionSession, CallbackDispatcher, [String?, String?], realtime_logger?, ?decimal_class: Class?) -> void
       def opened: () -> void
       def reset: () -> void
       def replace: () -> void
