@@ -50,7 +50,11 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
   If a ping worker cannot start, the monitor still checks pong and subscription deadlines and retries on the next tick.
   A pong received at or after its deadline leaves the timeout pending so the monitor can close the transport.
 - [Subscription registry](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_registry.rb)
-  tracks callbacks and acknowledgment deadlines. The
+  tracks callbacks and schedules the writer.
+  [Pending subscriptions](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/pending_subscriptions.rb)
+  tracks acknowledgment deadlines. The
+  [command queue](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_command_queue.rb)
+  preserves FIFO order and checks batch capacity after accounting for canceled commands. The
   [subscription session](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_session.rb)
   coordinates subscriptions, readiness, and routing for the active transport.
 - [Callback dispatcher](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/callback_dispatcher.rb)

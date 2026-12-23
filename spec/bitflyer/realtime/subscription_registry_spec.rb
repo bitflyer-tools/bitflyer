@@ -148,7 +148,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
   end
 
   it 'replays on the replacement while the old session writer is still blocked' do
-    stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+    stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
     replacement = instance_double(Bitflyer::Realtime::Transport)
     started = Queue.new
     resume = Queue.new
@@ -216,7 +216,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
   end
 
   it 'rejects an oversized cancellation without changing acknowledged, pending, or queued subscriptions' do
-    stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+    stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
     registry.lock.synchronize { registry.setup(%i[first second pending], transport) }
     drain(registry)
     commands.clear
@@ -239,7 +239,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
   end
 
   it 'uses slots freed in the same cancellation batch for unsubscribe commands' do
-    stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+    stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
     registry.lock.synchronize { registry.setup([:active], transport) }
     drain(registry)
     commands.clear
@@ -272,7 +272,6 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       registry.cancel_subscriptions([:canceled], transport)
     end
 
-    expect(registry.instance_variable_get(:@subscription_commands).size).to eq(4)
     drain(registry)
 
     expect(commands).to eq([

@@ -44,8 +44,23 @@ module Bitflyer
       def expire_runtime: () -> Array[Symbol]
     end
 
-    class SubscriptionRegistry
+    class SubscriptionCommandQueue
       COMMAND_LIMIT: Integer
+      @commands: Hash[Object, [Transport?, subscription_command]]
+
+      def initialize: () -> void
+      def empty?: () -> bool
+      def subscribe: (Array[Symbol], Transport?, pending_count: Integer, ?before_enqueue: (^() -> void)?) { (Symbol) -> Integer } -> void
+      def replay: (Array[Symbol], Transport?) { (Symbol) -> Integer } -> void
+      def cancel: (Array[Integer], Array[Symbol], Transport?) ?{ () -> void } -> void
+      def shift: () -> [Transport?, subscription_command, Integer?]?
+
+      private
+
+      def check_capacity: (Integer, Integer) -> void
+    end
+
+    class SubscriptionRegistry
       RUNTIME_TIMEOUT_ERROR: String
 
       @dispatch: ^(Transport?, subscription_command, Transport::write_guard?) -> void
@@ -59,7 +74,7 @@ module Bitflyer
       @subscription_rejected: bool
       @rejected_setup_channels: Hash[Symbol, bool]
       @setup_expired: bool
-      @subscription_commands: Hash[Object, [Transport?, subscription_command]]
+      @commands: SubscriptionCommandQueue
 
       attr_reader lock: Mutex
       def next_subscription_sequence: () -> Integer
@@ -90,12 +105,9 @@ module Bitflyer
       private
 
       def start_writer: () { (StandardError) -> void } -> Thread?
-      def plan_cancellation: (Array[Symbol]) -> [Array[[Symbol, Integer?, bool]], Array[Symbol]]
-      def cancellation: (Symbol) -> [Symbol, Integer?, bool]
-      def clear_subscription: (Symbol, Integer?) -> void
-      def check_capacity: (Integer, Integer) -> void
-      def subscribed_or_pending?: (Symbol) -> bool
-      def enqueue_subscription: (Symbol, Transport?) -> void
+      def unsubscribe_required?: (Symbol) -> bool
+      def clear_subscription: (Symbol) -> void
+      def new_channels: (Array[Symbol]) -> Array[Symbol]
       def flush: (Object) -> void
       def take_subscription_command: (Object) -> [Transport?, subscription_command, Transport::write_guard?]?
       def begin_subscription_write?: (Object, Integer) -> bool
