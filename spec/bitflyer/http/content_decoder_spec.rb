@@ -66,7 +66,7 @@ describe Bitflyer::HTTP.const_get(:ContentDecoder) do
 
   def decode(encoding, chunks)
     output = +''
-    described_class.decode_chunks(encoding, chunks) { |chunk| output << chunk }
+    described_class.decode_chunks(encoding, chunks.each) { |chunk| output << chunk }
     output
   end
 end
