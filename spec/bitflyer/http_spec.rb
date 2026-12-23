@@ -229,6 +229,14 @@ describe Bitflyer::HTTP::Connection do
     end
   end
 
+  it 'surfaces a certificate verification failure without retrying the initial GET' do
+    client = Bitflyer.http_public_client
+    error = OpenSSL::SSL::SSLError.new('certificate verify failed')
+    expect(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).once.and_raise(error)
+
+    expect { client.health }.to raise_error(error)
+  end
+
   it 'surfaces an open timeout without retrying a GET on a reused transport' do
     client = Bitflyer.http_public_client
     response = instance_double(Net::HTTPOK, code: '200', body: '{"status":"ok"}')
