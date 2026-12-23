@@ -1,0 +1,6 @@
+module Bitflyer
+  module JsonParser
+    def self.parse: (String, ?decimal_class: Class?) -> untyped
+    private def self.slash_outside_string?: (String) -> bool
+  end
+end

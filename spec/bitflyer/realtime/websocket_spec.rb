@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'bigdecimal'
 require_relative '../../support/realtime_transports'
 require 'timeout'
 require_relative '../../support/blocked_stdout'
@@ -2902,6 +2903,20 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
     receive_frame('431[null,"//ok/*ok*/"]')
     expect(ready_notifications.pop(timeout: 5)).to be(true)
+  end
+
+  context 'when decimal precision is configured' do
+    let(:client) { described_class.new(host: host, key: key, secret: secret, decimal_class: BigDecimal) }
+
+    it 'preserves event decimals alongside comment markers in strings' do
+      events = Queue.new
+      client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| events << message }
+      receive_frame('0{}')
+      receive_frame('431[null]')
+      receive_frame('42["lightning_ticker_BTC_JPY",{"note":"//text","ltp":0.1234567890123456789}]')
+
+      expect(events.pop(timeout: 5)).to eql('note' => '//text', 'ltp' => BigDecimal('0.1234567890123456789'))
+    end
   end
 
   it 'discards commented snapshots before updating the book or dispatching callbacks' do
