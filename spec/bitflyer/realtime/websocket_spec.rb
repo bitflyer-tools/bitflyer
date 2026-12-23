@@ -2105,7 +2105,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
 
     it 'rejects excess runtime subscriptions while dispatch is stalled and sends admitted commands in order' do
-      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 3)
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 3)
       error = Bitflyer::Realtime::SubscriptionCapacityError
       started = Queue.new
       resume = Queue.new
@@ -2131,7 +2131,6 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         expect { client.subscribe("excess_#{index}") {} }.to raise_error(error)
       end
 
-      expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
       expect(registry.instance_variable_get(:@pending).size).to eq(3)
       %i[first canceled second].each { |channel| expect(registry).to be_pending(channel) }
       expect(websocket.channel_names).to eq(%i[lightning_executions_BTC_JPY first canceled second])
@@ -2161,7 +2160,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
 
     it 'removes a rejected subscription while the writer queue is full and skips it on reconnect' do
-      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 1)
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 1)
       client.subscribe(:rejected) {}
       wait_for_subscription_writes(client.websocket_client)
       receive_frame('432["rejected"]')
@@ -2172,7 +2171,6 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
       pause_subscription_writer do
         client.unsubscribe(:lightning_executions_BTC_JPY)
-        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(1)
         client.unsubscribe(:rejected)
         expect(websocket.channel_callbacks).not_to have_key(:rejected)
         expect(websocket.channel_names).not_to include(:rejected)
@@ -2192,7 +2190,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
 
     it 'keeps the order book registered when its unsubscribe commands exceed capacity' do
-      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
       book = client.order_book(product_code: 'BTC_JPY')
       wait_for_subscription_writes(websocket)
       receive_frame('432[null]')
@@ -2210,7 +2208,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
 
     it 'reuses a canceled order book subscription slot for an unsubscribe when the queue is full' do
-      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
       delta = :lightning_board_BTC_JPY
       snapshot = :lightning_board_snapshot_BTC_JPY
       client.subscribe(delta) {}
@@ -2221,10 +2219,9 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         client.order_book(product_code: 'BTC_JPY')
         client.unsubscribe(delta)
         client.subscribe(:other) {}
-        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
 
         client.release_order_book(product_code: 'BTC_JPY')
-        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
+        expect { client.subscribe(:excess) {} }.to raise_error(Bitflyer::Realtime::SubscriptionCapacityError)
         expect(websocket.channel_names).not_to include(delta, snapshot)
       end
 
@@ -2241,9 +2238,9 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         end
       end
 
-      expect(registry.instance_variable_get(:@subscription_commands)).to be_empty
       expect(registry.instance_variable_get(:@pending).size).to eq(0)
       expect(registry).not_to be_pending(:lightning_ticker_BTC_JPY)
+      expect(transport).not_to have_received(:send).with(/"subscribe","lightning_ticker_BTC_JPY"/)
       expect(websocket.channel_names).to eq([:lightning_executions_BTC_JPY])
       expect(transport).not_to have_received(:send).with(/"unsubscribe"/)
     end
@@ -2403,7 +2400,6 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
       expect(websocket.channel_names).to match_array(channels)
       channels.each { |channel| expect(registry).to be_awaiting_acknowledgment(channel) }
-      expect(registry.instance_variable_get(:@subscription_commands)).to be_empty
       expect(registry).not_to be_setup_acknowledged
       expect(connection).not_to have_received(:reset_backoff)
       expect(ready).not_to have_received(:call)
