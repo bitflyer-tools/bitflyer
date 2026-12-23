@@ -137,6 +137,15 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.top_of_book.spread).to be_nil
   end
 
+  it 'builds sides only for the snapshot, even across repeated invalidations' do
+    expect(described_class.const_get(:Side)).to receive(:new).twice.and_call_original
+
+    order_book = described_class.new
+    order_book.replace({ 'bids' => [{ 'price' => 8, 'size' => 1 }], 'asks' => [{ 'price' => 10, 'size' => 2 }] })
+    expect(order_book.current.spread).to eq(2)
+    2.times { order_book.invalidate }
+  end
+
   it 'discards both sides after a malformed replacement and preserves earlier views through recovery' do
     book
     frame('0{}')
@@ -149,6 +158,9 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book).not_to be_ready
     expect(book.current).to be_nil
     expect(book.top_of_book).to be_nil
+
+    board(delta, bids: [[9, 3]])
+    expect(book).not_to be_ready
 
     board(snapshot, bids: [[11, 4]], asks: [[12, 5]])
     expect(book).to be_ready

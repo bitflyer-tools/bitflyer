@@ -85,17 +85,21 @@ module Bitflyer
 
       def current
         @lock.synchronize do
-          next unless @state == :ready
+          bids = @bids
+          asks = @asks
+          next unless @state == :ready && bids && asks
 
-          @current ||= View.new(bids: @bids.ordered_levels, asks: @asks.ordered_levels)
+          @current ||= View.new(bids: bids.ordered_levels, asks: asks.ordered_levels)
         end
       end
 
       def top_of_book
         @lock.synchronize do
-          next unless @state == :ready
+          bids = @bids
+          asks = @asks
+          next unless @state == :ready && bids && asks
 
-          @top_of_book ||= TopOfBook.new(best_bid: @bids.best, best_ask: @asks.best)
+          @top_of_book ||= TopOfBook.new(best_bid: bids.best, best_ask: asks.best)
         end
       end
 
@@ -119,7 +123,7 @@ module Bitflyer
       # @api private
       def update(message)
         @lock.synchronize do
-          merge(message) unless @state == :empty
+          merge(message)
         rescue StandardError
           reset
           raise
@@ -139,21 +143,25 @@ module Bitflyer
       private
 
       def reset
-        @bids = Side.new([], descending: true)
-        @asks = Side.new([], descending: false)
+        @bids = nil
+        @asks = nil
         @current = nil
         @top_of_book = nil
         @state = :empty
       end
 
       def merge(message)
+        bid_side = @bids
+        ask_side = @asks
+        return unless bid_side && ask_side
+
         bids, asks = message_sides(message)
-        changes = @bids.update(bids) + @asks.update(asks)
+        changes = bid_side.update(bids) + ask_side.update(asks)
         return if changes.zero?
 
         @current = nil
         top = @top_of_book
-        @top_of_book = nil if top && !(top.best_bid.equal?(@bids.best) && top.best_ask.equal?(@asks.best))
+        @top_of_book = nil if top && !(top.best_bid.equal?(bid_side.best) && top.best_ask.equal?(ask_side.best))
       end
 
       def message_sides(message)
