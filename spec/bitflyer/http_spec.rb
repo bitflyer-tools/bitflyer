@@ -39,6 +39,15 @@ describe Bitflyer::HTTP::Connection do
       end
     end
 
+    context 'when decimal precision is configured' do
+      let(:connection) { described_class.new(nil, nil, decimal_class: BigDecimal) }
+      let(:response_body) { '["//text",0.1234567890123456789]' }
+
+      it 'preserves decimal precision alongside comment markers in strings' do
+        expect(connection.get('/v1/example').body).to eql(['//text', BigDecimal('0.1234567890123456789')])
+      end
+    end
+
     context 'when the JSON contains multibyte UTF-8' do
       let(:response_body) { '{"currency":"¥"}'.b }
 
