@@ -77,7 +77,7 @@ module Bitflyer
       private_class_method :validate_bounds
 
       def self.fetch_id(entry)
-        id = entry.fetch('id')
+        id = entry.fetch('id') { raise InvalidHistoryIdError, 'bitFlyer history page contains a missing ID' }
         raise NullHistoryIdError, 'bitFlyer history page contains a null ID' if id.nil?
         return id if id.is_a?(Integer)
 
