@@ -242,7 +242,7 @@ module Bitflyer
         :staged if @registry.awaiting_acknowledgment?(delta) && (channel == delta || acknowledged)
       end
 
-      def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.to_s)
+      def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.name)
 
       def subscription_allowed?(channel) = @session_authenticated || !private_channel?(channel)
 
