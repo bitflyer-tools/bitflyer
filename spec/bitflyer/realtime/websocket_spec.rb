@@ -3149,6 +3149,29 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     it_behaves_like 'a rejected authentication response', '[]'
     it_behaves_like 'a rejected authentication response', '['
 
+    it_behaves_like 'a rejected authentication response', '[null,"\uDC00"]'
+    it_behaves_like 'a rejected authentication response', '[null,{"errors":["\uDC00"]}]'
+    it_behaves_like 'a rejected authentication response', '[null,{"\uDC00":1}]'
+
+    it 'reports authentication failure when a permissive parser returns invalid UTF-8' do
+      receive_frame('0{}')
+      response = '[null,"\uDC00"]'
+      allow(JSON).to receive(:parse).with(response, any_args).and_return([nil, "\xED\xB0\x80"])
+
+      receive_frame("430#{response}")
+
+      errors = []
+      client.disconnected = ->(error) { errors << error }
+      expect(errors.map(&:message)).to eq(["Authentication failed: #{response}"])
+    end
+
+    it 'accepts Unicode text and valid surrogate pairs in authentication responses' do
+      receive_frame('0{}')
+      receive_frame('430[null,{"café":["\uD83D\uDE00"]}]')
+
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
+    end
+
     ['[', '[null/*comment*/]', "[null//comment\n]"].each do |response|
       it "closes the connection, reports #{response.inspect} and stops reconnecting" do
         receive_frame('0{}')

@@ -83,11 +83,8 @@ module Bitflyer
       end
 
       def authentication_succeeded?(json)
-        # Older JSON parsers allow comments. A slash is only valid inside a JSON string.
-        return false if json.include?('/') && json.b.gsub(/"(?:[^"\\]++|\\.)*+"/, '').include?('/')
-
-        arguments = JSON.parse(json)
-        arguments.is_a?(Array) && !arguments.empty? && arguments.first.nil?
+        arguments = SocketIOProtocol.decode_acknowledgment(json)
+        !arguments.nil? && !arguments.empty? && arguments.first.nil?
       rescue JSON::ParserError
         false
       end

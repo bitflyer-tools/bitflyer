@@ -538,7 +538,7 @@ Each client runs one asynchronous `disconnected` callback at a time and retains 
 notification. A new notification replaces any pending one while the worker is busy.
 
 If the server rejects authentication or the authentication acknowledgment contains malformed
-JSON, the client closes the connection, passes a `RuntimeError` with the response to
+JSON or invalid Unicode, the client closes the connection, passes a `RuntimeError` with the response to
 `disconnected`, and stops automatic reconnection. To retry, call `shutdown` and create a new
 realtime client.
 If authentication fails before callback registration, assigning `disconnected` delivers the

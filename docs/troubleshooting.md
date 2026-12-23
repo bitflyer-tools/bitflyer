@@ -84,12 +84,13 @@ cursor examples and the public endpoint's history limit.
 
 Set the [`disconnected` callback](https://github.com/bitflyer-tools/bitflyer/blob/master/README.md#connection-status-monitoring)
 to inspect the authentication error. If bitFlyer rejects authentication or
-the authentication acknowledgment contains malformed JSON, the client closes
-the connection, calls `disconnected` with a `RuntimeError`, and stops reconnecting.
+the authentication acknowledgment contains malformed JSON or invalid Unicode
+(such as an unpaired surrogate), the client closes the connection, calls
+`disconnected` with a `RuntimeError`, and stops reconnecting.
 For example, the frame `430[` produces `Authentication failed: [`.
 
-Check the API key and secret if bitFlyer rejects your credentials. Malformed
-JSON alone does not mean the credentials are incorrect. In either case, call
+Check the API key and secret if bitFlyer rejects your credentials. A malformed
+acknowledgment alone does not mean the credentials are incorrect. In either case, call
 `shutdown` and create a new realtime client to retry.
 
 If no acknowledgment arrives within 10 seconds, the client closes the
