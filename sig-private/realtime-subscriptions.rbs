@@ -132,7 +132,7 @@ module Bitflyer
       def acknowledge_subscription: (Integer | String, Transport?) { () -> [untyped]? } -> void
       def expire: (Transport) -> void
       def subscribed_callback: (Symbol, Object?, Transport?) -> message_callback?
-      def deliver: (Symbol, Array[untyped], Transport?) -> void
+      def deliver: (Symbol, Array[untyped], Transport?) ?{ () -> Array[untyped] } -> void
       def reset_for: (Transport?, ?replacement: bool) { () -> void } -> bool
 
       private
@@ -143,7 +143,7 @@ module Bitflyer
       def cancel_subscriptions: () { () -> [Array[Symbol], ^() -> void] } -> void
       def reset: () -> void
       def registered_channels: () -> Array[Symbol]
-      def message_token: (Symbol, Array[untyped], Transport?) -> Object?
+      def message_token: (Symbol, Array[untyped], Transport?) ?{ () -> Array[untyped] } -> Object?
       def update_order_book_subscription: (Symbol, untyped) -> void
       def order_book_feed_state: (Symbol, Symbol) -> (:ready | :staged)?
       def private_channel?: (Symbol) -> bool

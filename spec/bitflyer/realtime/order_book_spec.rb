@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'bigdecimal'
 require_relative '../../support/realtime_transports'
 require 'timeout'
 require_relative '../../support/blocked_stdout'
@@ -44,6 +45,31 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
       levels.map { |price, size| { price: price, size: size } }
     end
     frame("42#{[channel, sides].to_json}", handlers)
+  end
+
+  [nil, BigDecimal].each do |decimal_class|
+    context "with decimal_class: #{decimal_class.inspect}" do
+      let(:client) { Bitflyer.realtime_client(decimal_class: decimal_class) }
+
+      it 'applies fractional snapshots and deltas while preserving raw callback precision' do
+        raw = Queue.new
+        book
+        [snapshot, delta].each { |channel| client.subscribe(channel) { |message| raw << message } }
+        frame('0{}')
+        frame('431[null]')
+        frame('432[null]')
+
+        [snapshot, delta].zip(%w[0.1234567890123456789 0.9876543210987654321]).each do |channel, size|
+          frame(%(42["#{channel}",{"bids":[{"price":100.25,"size":#{size}}],"asks":[]}]))
+          expect(book).to be_ready
+          expect(book.current.best_bid).to have_attributes(price: eql(100.25), size: eql(size.to_f))
+
+          level = raw.pop(timeout: 5).fetch('bids').first
+          expect(level.fetch('price')).to be_a(decimal_class || Float)
+          expect(level.fetch('size')).to eql(decimal_class ? BigDecimal(size) : size.to_f)
+        end
+      end
+    end
   end
 
   context 'when the runtime subscription writer cannot start' do
