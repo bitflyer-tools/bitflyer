@@ -28,16 +28,36 @@ describe 'HTTPS connection reuse' do
     @server_thread&.join
   end
 
-  it 'reuses one connection across a polling gap and concurrent requests, then closes it on demand' do
+  it 'reuses the connection after 10 idle seconds and reconnects after a longer gap' do
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { now }
+
+    serve do
+      closed = with_socket do |socket|
+        2.times { respond(socket) }
+        socket.gets
+      end
+      with_socket { |socket| respond(socket) }
+      closed
+    end
+
+    expect(client.ticker).to eq('status' => 'ok')
+    now += 10
+    expect(client.ticker).to eq('status' => 'ok')
+    now += 11
+    expect(client.ticker).to eq('status' => 'ok')
+    expect(server_result).to be_nil
+  end
+
+  it 'reuses one connection across concurrent requests, then closes it on demand' do
     serve do
       with_socket do |socket|
-        4.times { respond(socket) }
+        3.times { respond(socket) }
         socket.gets
       end
     end
 
-    expect(client.ticker).to eq('status' => 'ok')
-    sleep 3
     expect(client.ticker).to eq('status' => 'ok')
     requests = Array.new(2) { Thread.new { client.ticker } }
     expect(requests.map(&:value)).to eq([{ 'status' => 'ok' }] * 2)
