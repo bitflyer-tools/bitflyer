@@ -277,18 +277,20 @@ describe Bitflyer::MarketData do
       execution(1, '2026-12-03T00:00:00Z', 100, 0.1),
       execution(2, '2026-12-03T00:01:00Z', 100, 0.2),
       execution(3, '2026-12-03T00:00:00Z', 100, 0.1),
-      execution(4, '2026-12-03T00:01:00Z', 100, 0.2),
-      execution(5, '2026-12-03T00:00:00Z', 100, 0.1)
+      execution(4, '2026-12-03T00:01:00Z', 100, '0.20'),
+      execution(5, '2026-12-03T00:00:00Z', 100, 0.1),
+      execution(6, '2026-12-03T00:00:00Z', 100, 0.2),
+      execution(7, '2026-12-03T00:01:00Z', 100, 0.2)
     ]
 
-    expect(described_class.ohlcv(records, interval: 60).map { |candle| candle.fetch(:volume) }).to eq([0.3, 0.4])
+    expect(described_class.ohlcv(records, interval: 60).map { |candle| candle.fetch(:volume) }).to eq([0.5, 0.6])
   end
 
   it 'allows overflowing fractional runs to cancel before final conversion' do
-    sizes = [1e308, 1e308, -1e308, -1e308]
+    sizes = [1e308, 1e308, -1e308, -1e308, 0.1, 0.1]
     records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
 
-    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0)
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.2)
   end
 
   it 'converts each consecutive run of equal float sizes once per traversal' do
