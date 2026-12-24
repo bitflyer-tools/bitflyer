@@ -5,6 +5,7 @@ require_relative '../../support/realtime_transports'
 
 describe 'Realtime ready notifications' do
   include RealtimeTransports
+
   let(:transport) { instance_double(Bitflyer::Realtime::Transport, reconnectable?: false, closed?: false, close_for_shutdown: nil) }
   let(:handlers) { {} }
   let(:notifications) { Queue.new }
@@ -25,6 +26,23 @@ describe 'Realtime ready notifications' do
 
   def receive_message(data)
     handlers.fetch(:message).call(Struct.new(:data).new(data))
+  end
+
+  def run_setup_and_registration(client)
+    start = Queue.new
+    workers = [
+      Thread.new do
+        start.pop
+        receive_message('0{}')
+      end,
+      Thread.new do
+        start.pop
+        client.ready = callback
+      end
+    ]
+
+    workers.each { start << true }
+    workers.each(&:value)
   end
 
   [[], %w[key secret]].each do |credentials|
@@ -58,7 +76,9 @@ describe 'Realtime ready notifications' do
 
   it 'rejects caller-supplied authentication during replay' do
     client = @client = Bitflyer.realtime_client
-    expect { client.websocket_client.subscribe_channels(authenticated: true) }.to raise_error(ArgumentError, /authenticated/)
+    expect do
+      client.websocket_client.subscribe_channels(authenticated: true)
+    end.to raise_error(ArgumentError, /authenticated/)
   end
 
   it 'notifies a callback registered before setup once' do
@@ -89,14 +109,7 @@ describe 'Realtime ready notifications' do
 
   it 'notifies once when setup and registration run concurrently and again after reconnect' do
     client = @client = Bitflyer.realtime_client
-    start = Queue.new
-    workers = [
-      Thread.new { start.pop; receive_message('0{}') },
-      Thread.new { start.pop; client.ready = callback }
-    ]
-
-    workers.each { start << true }
-    workers.each(&:value)
+    run_setup_and_registration(client)
     expect(notifications.pop(timeout: 5)).to eq(:ready)
 
     handlers.fetch(:close).call(nil)
@@ -137,7 +150,7 @@ describe 'Realtime ready notifications' do
   end
 
   [nil, Errno::ECONNRESET.new].each do |error|
-    it "preserves the replacement socket's pending notification after a stale close with #{error&.class || "EOF"}" do
+    it "preserves the replacement socket's pending notification after a stale close with #{error&.class || 'EOF'}" do
       replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false, close_for_shutdown: nil)
       stub_connection(replacement)
       stub_transports(transport, replacement)
