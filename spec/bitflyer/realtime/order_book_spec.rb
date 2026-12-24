@@ -1121,8 +1121,13 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
       expect(book.current.best_bid.price).to eq(7)
     end
 
-    %i[rejected timed_out].each do |failure|
-      it "retries only the #{failure.to_s.tr('_', ' ')} #{feed} feed through order_book" do
+    %i[rejected acknowledgment_first monitor_first].each do |failure|
+      it "retries only the failed #{feed} feed through order_book (#{failure})" do
+        now = 100_000
+        allow(Process).to receive(:clock_gettime).and_call_original
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
+        failures = Queue.new
+        client.subscription_failed = ->(channel, error) { failures << [channel, error] }
         failed_channel = public_send(feed)
         failed_id, acknowledged_id = feed == :delta ? [1, 2] : [2, 1]
         raw = Queue.new
@@ -1148,12 +1153,15 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
           frame("43#{failed_id}#{['subscription rejected'].to_json}")
         else
           allow(transport).to receive(:open?).and_return(true)
-          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) + 10_000
-          allow(Process).to receive(:clock_gettime).and_call_original
-          allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(deadline)
-          websocket.instance_variable_get(:@subscriptions).expire(transport)
+          now += 10_000
+          subscriptions = websocket.instance_variable_get(:@subscriptions)
+          subscriptions.expire(transport) if failure == :monitor_first
+          frame("43#{failed_id}[null]")
+          subscriptions.expire(transport)
         end
 
+        error = failure == :rejected ? 'subscription rejected' : 'Timed out waiting for subscription acknowledgment'
+        expect(failures.pop(timeout: 5)).to eq([failed_channel.to_sym, error])
         expect(book).not_to be_ready
         expect(book.current).to be_nil
         expect(book.top_of_book).to be_nil
@@ -1180,6 +1188,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
         board(delta, bids: [[8, 2]])
         expect(book.current.best_bid.size).to eq(2)
         expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 8, 'size' => feed == :delta ? 2 : 1 }])
+        expect(failures).to be_empty
       end
     end
   end

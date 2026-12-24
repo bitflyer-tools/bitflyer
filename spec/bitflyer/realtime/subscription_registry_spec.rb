@@ -203,7 +203,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       @now += 9_999
       expect(registry.expire_runtime_subscriptions).to be_empty
       @now += 1
-      expect(registry.expire_runtime_subscriptions).to eq([:ticker])
+      expect(registry.expire_runtime_subscriptions).to eq([[:ticker, described_class::RUNTIME_TIMEOUT_ERROR]])
       expect(registry.acknowledge(1) { [nil] }).to be_nil
       expect(registry).to be_setup_acknowledged
       registry.queue_subscription(:ticker, transport)
@@ -308,9 +308,16 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       @now += 10_000
       error = described_class::RUNTIME_TIMEOUT_ERROR
       expect(registry.acknowledge(4) { raise 'Decoded an expired acknowledgment' }).to eq([:late, error])
-      expect(registry.expire_runtime_subscriptions).to eq([:polled])
+      expect(registry.expire_runtime_subscriptions).to eq([[:polled, error]])
       expect(registry.expire_runtime_subscriptions).to be_empty
+      expect(registry).to be_acknowledged(:accepted)
+      registry.cancel_subscriptions(%i[late polled], transport)
     end
+    drain(registry)
+    expect(commands.last(2)).to eq([
+      [transport, [:unsubscribe, :late, nil]],
+      [transport, [:unsubscribe, :polled, nil]]
+    ])
   end
 
   it 'clears started runtime deadlines when the setup deadline invalidates pending subscriptions' do

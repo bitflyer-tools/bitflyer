@@ -40,7 +40,7 @@ module Bitflyer
       def start_write?: (Integer) -> bool
       def remove: (Symbol) -> void
       def expire_setup: () -> bool?
-      def expire_runtime_request: (Symbol) -> bool?
+      def expire_runtime_request: (Symbol, ?Integer) -> bool?
       def expire_runtime: () -> Array[Symbol]
     end
 
@@ -93,7 +93,7 @@ module Bitflyer
       def callback: (Symbol, Object?) -> message_callback?
       def setup: (Array[Symbol], Transport?) -> void
       def acknowledge: (Integer) { () -> [untyped]? } -> ([Symbol, untyped] | :expired)?
-      def expire_runtime_subscriptions: () -> Array[Symbol]
+      def expire_runtime_subscriptions: () -> Array[[Symbol, String]]
       def queue_subscription: (Symbol, Transport?) -> void
       def queue_subscriptions: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> void
       def cancel_subscriptions: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> void
@@ -111,6 +111,7 @@ module Bitflyer
       def flush: (Object) -> void
       def take_subscription_command: (Object) -> [Transport?, subscription_command, Transport::write_guard?]?
       def begin_subscription_write?: (Object, Integer) -> bool
+      def record_runtime_timeout: (Symbol) -> [Symbol, String]
       def record_subscription_result: (Integer, Symbol, untyped) -> void
       def monotonic_milliseconds: () -> Integer
     end
@@ -156,6 +157,7 @@ module Bitflyer
       def reset: () -> void
       def registered_channels: () -> Array[Symbol]
       def message_token: (Symbol, Array[untyped], Transport?) -> Object?
+      def process_subscription_results: (Transport?) { () -> (Array[[Symbol, untyped]] | :expired) } -> bool?
       def update_order_book_subscription: (Symbol, untyped) -> void
       def order_book_feed_state: (Symbol, Symbol) -> (:ready | :staged)?
       def private_channel?: (Symbol) -> bool
