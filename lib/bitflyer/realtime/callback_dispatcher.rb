@@ -2,11 +2,12 @@
 
 require_relative 'callback_payload_size'
 require_relative 'callback_queue'
+require_relative 'fifo_worker'
 require_relative 'latest_notification_worker'
 
 module Bitflyer
   module Realtime
-    class CallbackDispatcher # rubocop:disable Metrics/ClassLength
+    class CallbackDispatcher
       DIAGNOSTIC_LOCK = Mutex.new
       private_constant :DIAGNOSTIC_LOCK
 
@@ -31,7 +32,9 @@ module Bitflyer
         @resolve_callback = resolve_callback
         @disconnect_notifications = LatestNotificationWorker.new
         @callback_queue = CallbackQueue.new
-        @callback_wakeup = ConditionVariable.new
+        @callback_worker = FifoWorker.new(lock, @callback_queue, stopping: -> { @stopped }) do |event|
+          deliver_callback(event)
+        end
         @callback_overflow = false
       end
 
@@ -44,7 +47,7 @@ module Bitflyer
       def stop
         @stopped = true
         reset
-        @callback_wakeup.signal
+        @callback_worker.wake
       end
 
       def take_callback_overflow
@@ -129,38 +132,7 @@ module Bitflyer
       end
 
       def push_callback(entry)
-        start_callback_worker
-        @callback_queue.push(entry)
-        @callback_wakeup.signal
-      end
-
-      def start_callback_worker
-        return if @callback_worker&.alive?
-
-        @callback_worker = Thread.new { deliver_callbacks }
-      end
-
-      def deliver_callbacks
-        loop do
-          event = next_callback_event
-          break unless event
-
-          deliver_callback(event)
-        end
-      ensure
-        @lock.synchronize do
-          if @callback_worker.equal?(Thread.current)
-            @callback_worker = nil
-            start_callback_worker unless @stopped || @callback_queue.empty?
-          end
-        end
-      end
-
-      def next_callback_event
-        @lock.synchronize do
-          @callback_wakeup.wait(@lock) while @callback_queue.empty? && !@stopped
-          @callback_queue.shift
-        end
+        @callback_worker.enqueue { @callback_queue.push(entry) }
       end
 
       def deliver_callback(event)

@@ -283,8 +283,7 @@ module Bitflyer
       @callback_queue: CallbackQueue
       @callback_overflow: bool
       @callback_transport: Transport?
-      @callback_wakeup: Thread::ConditionVariable
-      @callback_worker: Thread?
+      @callback_worker: FifoWorker[CallbackQueue::Entry]
       @disconnect_notifications: LatestNotificationWorker
       @pending_authentication_error: RuntimeError?
       @stopped: bool?
@@ -308,9 +307,6 @@ module Bitflyer
       def payload_size: (CallbackQueue::bounded_kind, untyped) -> Integer?
       def measure_callback_payload: (untyped) { () -> Integer } -> Integer?
       def push_callback: (CallbackQueue::Entry) -> void
-      def start_callback_worker: () -> void
-      def deliver_callbacks: () -> void
-      def next_callback_event: () -> CallbackQueue::Entry?
       def deliver_callback: (CallbackQueue::Entry) -> void
       def active_callback_transport?: (Transport?) -> boolish
       def notify_disconnected: (untyped, disconnected_callback) -> void
