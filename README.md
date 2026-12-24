@@ -113,6 +113,22 @@ This setting affects only responses for this client. JSON integers remain
 `Integer`. Order prices and sizes still require an `Integer` or a finite
 `Float`. Passing a `BigDecimal` for either raises `ArgumentError`.
 
+### Decimal precision in realtime callbacks
+
+**Requires master**. Realtime callbacks receive JSON decimals as `Float` by
+default. To preserve decimal precision, add `bigdecimal` to your Gemfile and
+create the client in the [subscription example](docs/realtime.md#register-and-remove-callbacks)
+with `decimal_class: BigDecimal`:
+
+```ruby
+require 'bigdecimal'
+
+client = Bitflyer.realtime_client(decimal_class: BigDecimal)
+```
+
+For private order events, use `Bitflyer.realtime_client(key, secret, decimal_class: BigDecimal)`.
+The setting applies only to this client. JSON integers remain `Integer`.
+
 ### HTTP proxy
 
 The public and authenticated HTTP clients use Ruby's `Net::HTTP` proxy settings.
