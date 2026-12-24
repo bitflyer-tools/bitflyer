@@ -41,6 +41,23 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
   end
 
+  it 'allows observer delivery while a market data callback is blocked' do
+    observers = Bitflyer::Realtime::ObserverDispatcher.new
+    callback = lambda do |_message|
+      started << true
+      resume.pop
+    end
+    allow(resolve_callback).to receive(:call).and_return(callback)
+    dispatcher.enqueue_callback(:ticker, token, 'blocked', transport)
+    resume << true
+    expect(started.pop(timeout: 5)).to be(true)
+
+    observers.dispatch(transport, ->(payload) { received << payload }, :observed)
+    expect(Array.new(2) { received.pop(timeout: 5) }).to eq(%i[running observed])
+  ensure
+    observers.discard(transport)
+  end
+
   it 'delivers the next queued callback on the same worker when the diagnostic thread cannot start' do
     described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
     allow(Thread).to receive(:new).and_call_original
@@ -410,7 +427,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
       expect(worker.join(5)).to eq(worker)
 
       dispatcher.enqueue_callback(:ticker, token, 'later', transport)
-      expect(dispatcher.instance_variable_get(:@callback_worker)).to be_nil
+      expect(dispatcher.instance_variable_get(:@callback_worker).instance_variable_get(:@thread)).to be_nil
       expect(received).to be_empty
     end
   end
