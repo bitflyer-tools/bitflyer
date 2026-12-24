@@ -15,7 +15,18 @@ RSpec.describe Bitflyer.const_get(:JsonParser) do
       expect(described_class.parse(JSON.generate(values))).to eq(values)
     end
 
+    it 'preserves an escaped final slash after multibyte text' do
+      expect(described_class.parse('["€\\/","tail"]')).to eq(['€/', 'tail'])
+    end
+
     ['/*comment*/', "//comment\n"].each do |comment|
+      it "rejects #{comment.inspect} after a URL and an escaped quote" do
+        value = 'https://example.com/€"'
+        json = "[#{JSON.generate(value)}#{comment}]"
+        expect(JSON.parse(json)).to eq([value])
+        expect { described_class.parse(json) }.to raise_error(JSON::ParserError)
+      end
+
       it "rejects #{comment.inspect} after a string ending in a backslash" do
         json = "[#{JSON.generate('end\\')}#{comment}]"
         expect(JSON.parse(json)).to eq(['end\\'])
