@@ -264,6 +264,12 @@ describe 'exe/bitflyer-export' do
 
   [
     %w[unknown],
+    %w[--version=CSV],
+    %w[--version=foo],
+    %w[executions --version=CSV],
+    %w[executions --version=foo],
+    %w[balance-history --version=CSV],
+    %w[balance-history --version=foo],
     %w[executions],
     %w[executions --currency-code JPY],
     %w[executions --product-code BTC_JPY --count 0],
@@ -271,8 +277,8 @@ describe 'exe/bitflyer-export' do
     %w[executions --product-code BTC_JPY --max-pages -1],
     %w[executions --product-code BTC_JPY extra]
   ].each do |args|
-    it "rejects invalid arguments (#{args.join(' ')}) before writing CSV" do
-      stdout, stderr, status = run_export(*args)
+    it "rejects invalid arguments (#{args.join(' ')}) before creating the client" do
+      stdout, stderr, status = run_export(*args, env: credentials.merge('EXPORT_TEST_NO_CLIENT' => '1'))
 
       expect(status.exitstatus).to eq(2)
       expect(stdout).to be_empty

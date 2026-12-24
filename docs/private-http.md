@@ -162,8 +162,8 @@ fractional zeros. For example, the JSON number `-20.5000` exports as `-20.5000`.
 
 Run `bitflyer-export --version` to print the gem version to stdout and exit
 with status 0. You can also pass `--version` after `executions` or
-`balance-history`. None of these commands require credentials or create an
-HTTP client.
+`balance-history`. The option takes no arguments. None of these commands
+require credentials or create an HTTP client.
 
 Check the exit status before processing a redirected file. The command exits
 with 0 on success, 2 for invalid arguments or missing credentials, and 1 for an
