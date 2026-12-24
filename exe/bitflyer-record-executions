@@ -87,7 +87,7 @@ class ExecutionRecorder
     executions.each do |execution|
       break if stopped?
 
-      line = "#{JSON.generate(execution)}\n"
+      line = JSON.generate(execution) << "\n"
       if chunk.bytesize + line.bytesize > CHUNK_BYTES
         write_chunk(chunk)
         chunk = line
