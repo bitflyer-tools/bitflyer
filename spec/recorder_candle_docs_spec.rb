@@ -30,7 +30,7 @@ describe 'Recorder candle documentation' do
   end
 
   it 'follows the installed JSON parser for a complete record with a comment' do
-    record = "#{JSON.generate(execution).sub('{', '{/*comment*/')}\n"
+    record = "#{JSON.generate(execution).insert(1, '/*comment*/')}\n"
     stdout, stderr, status = run_example(record)
 
     if parser_accepts?(record)
