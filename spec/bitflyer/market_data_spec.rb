@@ -249,6 +249,35 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(1.6)
   end
 
+  it 'sums changing runs of equivalent decimal sizes exactly across integer additions' do
+    sizes = [2**53, 0.1, '0.10', 0.1, '0.2', 0.2, -(2**53), -0.35, -0.35]
+    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0)
+  end
+
+  it 'tracks repeated sizes independently across interleaved candles' do
+    early = '2026-12-03T00:00:00Z'
+    late = '2026-12-03T00:01:00Z'
+    records = [
+      execution(1, early, 100, 0.1),
+      execution(2, late, 101, 0.2),
+      execution(3, early, 102, 0.1),
+      execution(4, late, 103, '0.20'),
+      execution(5, early, 104, 0.3),
+      execution(6, late, 105, 0.2)
+    ]
+
+    expect(described_class.ohlcv(records, interval: 60).map { |candle| candle.fetch(:volume) }).to eq([0.5, 0.6])
+  end
+
+  it 'checks for overflow only after all size runs have been summed' do
+    sizes = [1e308, 1e308, -1e308, -1e308, 0.1, 0.1]
+    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.2)
+  end
+
   it 'accepts a decimal point without fractional digits with or without an exponent' do
     volumes = %w[1.e1 1.0e1 10.].map do |size|
       record = execution(1, '2026-12-03T00:00:00Z', 100, size)
@@ -357,7 +386,7 @@ describe Bitflyer::MarketData do
   end
 
   it 'raises when individually finite sizes sum to a nonfinite candle volume' do
-    [Float::MAX.to_i, '1e308'].each do |size|
+    [Float::MAX.to_i, 1e308, '1e308'].each do |size|
       record = execution(1, '2026-12-03T00:00:00Z', 100, size)
       expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eq(size.to_f)
       expect { described_class.ohlcv([record, record], interval: 60) }.to raise_error(ArgumentError, /candle volume/)
