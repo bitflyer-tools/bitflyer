@@ -9,8 +9,31 @@ module Bitflyer
         raise JSON::ParserError, 'Unexpected slash outside JSON string'
       end
 
-      JSON.parse(json, decimal_class:)
+      validate_surrogates(json) if json.include?('\u')
+      value = JSON.parse(json, decimal_class:)
+      raise JSON::ParserError, 'Invalid Unicode in JSON string' unless valid_unicode?(value)
+
+      value
     end
+
+    # Some parsers combine a high surrogate with any following Unicode escape.
+    # Skip escaped backslashes and valid pairs before matching lone surrogates.
+    def self.validate_surrogates(json)
+      json.scan(/\\\\|\\uD[89AB]\h{2}\\uD[C-F]\h{2}|(\\uD[89A-F]\h{2})/i) do |unpaired,|
+        raise JSON::ParserError, 'Unpaired Unicode surrogate' if unpaired
+      end
+    end
+    private_class_method :validate_surrogates
+
+    def self.valid_unicode?(value)
+      case value
+      when String then value.valid_encoding?
+      when Array then value.all? { |item| valid_unicode?(item) }
+      when Hash then value.all? { |key, item| key.valid_encoding? && valid_unicode?(item) }
+      else true
+      end
+    end
+    private_class_method :valid_unicode?
 
     # Some JSON parsers accept comments, but JSON only allows slashes inside strings.
     def self.slash_outside_string?(body)

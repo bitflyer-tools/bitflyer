@@ -11,6 +11,11 @@ This guide describes `master`. For the published gem (2.1.0), see the
 Start with [`lib/bitflyer.rb`](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer.rb). It exposes the three client
 factories and shows how callers enter the HTTP and realtime APIs.
 
+HTTP and realtime clients share a JSON parser that rejects unpaired Unicode
+surrogates in strings and object keys. HTTP preserves the original response
+body. Realtime ignores malformed setup and event packets before changing
+session state, updating order books, or dispatching callbacks.
+
 ## HTTP requests
 
 The [public client](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/http/public.rb) and

@@ -807,6 +807,8 @@ describe Bitflyer::Realtime::WebSocketClient do
       [
         '0"pingInterval"',
         '0[]',
+        '0{"sid":"\uDC00","pingInterval":500}',
+        '0{"extra":[{"\uDC00":1}]}',
         '0{/*bad*/"pingInterval":500}',
         "0{//bad\n\"pingInterval\":500}",
         '0{"pingInterval":"invalid"}',
@@ -823,7 +825,7 @@ describe Bitflyer::Realtime::WebSocketClient do
         expect(session.ping_timeout).to be_nil
       end
 
-      receive_message('0{"sid":"//session/*id*/","pingInterval":1000.9}')
+      receive_message('0{"sid":"//session/*id*/\uD83D\uDE00","pingInterval":1000.9}')
       expect(socket).to have_received(:queue_text).with(start_with('420["auth",')).once
       expect(session.ping_interval).to eq(1000)
       expect(session.ping_timeout).to eq(60_000)
@@ -832,7 +834,7 @@ describe Bitflyer::Realtime::WebSocketClient do
       expect(socket).to have_received(:send).with('421["subscribe","child_order_events"]').once
     end
 
-    ['0"pingInterval"', '0{"pingInterval":120001}', '0{"pingTimeout":60001}'].each do |frame|
+    ['0"pingInterval"', '0{"sid":"\uDC00"}', '0{"pingInterval":120001}', '0{"pingTimeout":60001}'].each do |frame|
       it "retries an open socket that sends #{frame}" do
         @client = Bitflyer.realtime_client
         @client.ready = -> { notifications << :ready }
@@ -2915,7 +2917,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     end
   end
 
-  it 'discards commented snapshots before updating the book or dispatching callbacks' do
+  it 'discards malformed snapshots before updating the book or dispatching callbacks' do
     events = Queue.new
     book = client.order_book(product_code: 'BTC_JPY')
     client.subscribe(channel_name: :lightning_board_snapshot_BTC_JPY) { |message| events << message }
@@ -2924,10 +2926,15 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     receive_frame('432[null]')
 
     snapshot = { 'bids' => [{ 'price' => 8, 'size' => 1 }], 'asks' => [] }
-    ['/*bad*/', "//bad\n"].each do |comment|
-      receive_frame(%(42["lightning_board_snapshot_BTC_JPY",#{comment}#{snapshot.to_json}]))
+    subscriptions = client.instance_variable_get(:@subscriptions)
+    allow(subscriptions).to receive(:deliver).and_call_original
+    body = snapshot.to_json.delete_prefix('{')
+    ['/*bad*/{', "//bad\n{", '{"extra":["\uDC00"],', '{"\uDC00":1,'].each do |prefix|
+      receive_frame(%(42["lightning_board_snapshot_BTC_JPY",#{prefix}#{body}]))
       expect(book.current).to be_nil
     end
+
+    expect(subscriptions).not_to have_received(:deliver)
 
     snapshot['note'] = 'quoted " //ok /*ok*/'
     receive_frame("42#{['lightning_board_snapshot_BTC_JPY', snapshot].to_json}")

@@ -1,6 +1,8 @@
 module Bitflyer
   module JsonParser
     def self.parse: (String, ?decimal_class: Class?) -> untyped
+    private def self.validate_surrogates: (String) -> void
+    private def self.valid_unicode?: (untyped) -> bool
     private def self.slash_outside_string?: (String) -> bool
   end
 end

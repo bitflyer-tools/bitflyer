@@ -49,10 +49,20 @@ describe Bitflyer::HTTP::Connection do
     end
 
     context 'when the JSON contains multibyte UTF-8' do
-      let(:response_body) { '{"currency":"¥"}'.b }
+      let(:response_body) { '{"\uD83D\uDE00":"¥"}'.b }
 
       it 'parses the response as UTF-8' do
-        expect(connection.get('/v1/example').body).to eq('currency' => '¥')
+        expect(connection.get('/v1/example').body).to eq('😀' => '¥')
+      end
+    end
+
+    ['{"errors":[{"name":"\uDC00"}]}', '[{"\udfff":1}]', '"\uD800\u0041"'].each do |body|
+      context "when the response contains an unpaired surrogate in #{body}" do
+        let(:response_body) { body.b }
+
+        it 'preserves the original body' do
+          expect(connection.get('/v1/example').body).to eq(response_body)
+        end
       end
     end
 
