@@ -12,6 +12,7 @@ describe 'Recorder candle documentation' do
   end
 
   let(:execution) { { id: 1, exec_date: '2026-01-01T00:00:01Z', price: 100, size: 0.5 } }
+  let(:candle) { { start: Time.utc(2026), open: 100, high: 100, low: 100, close: 100, volume: 0.5 } }
   let(:fragment) { '{"id":' }
 
   def run_example(capture)
@@ -25,8 +26,20 @@ describe 'Recorder candle documentation' do
     stdout, stderr, status = run_example("#{JSON.generate(execution)}\n#{fragment}")
 
     expect(status).to be_success, stderr
-    candle = { start: Time.utc(2026), open: 100, high: 100, low: 100, close: 100, volume: 0.5 }
     expect(stdout).to eq("#{[candle].inspect}\n")
+  end
+
+  it 'follows the installed JSON parser for a complete record with a comment' do
+    record = "#{JSON.generate(execution).sub('{', '{/*comment*/')}\n"
+    stdout, stderr, status = run_example(record)
+
+    if parser_accepts?(record)
+      expect(status).to be_success, stderr
+      expect(stdout).to eq("#{[candle].inspect}\n")
+    else
+      expect(status).not_to be_success
+      expect(stderr).to include('JSON::ParserError')
+    end
   end
 
   it 'raises a parse error for a malformed newline-terminated record' do
@@ -34,5 +47,12 @@ describe 'Recorder candle documentation' do
 
     expect(status).not_to be_success
     expect(stderr).to include('JSON::ParserError')
+  end
+
+  def parser_accepts?(record)
+    JSON.parse(record)
+    true
+  rescue JSON::ParserError
+    false
   end
 end
