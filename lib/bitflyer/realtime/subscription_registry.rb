@@ -77,10 +77,7 @@ module Bitflyer
         return :expired if expire_setup_subscriptions
 
         channel = pending.channel
-        if @pending.expire_runtime_request(channel)
-          @timed_out_subscriptions[channel] = true
-          return [channel, RUNTIME_TIMEOUT_ERROR]
-        end
+        return record_runtime_timeout(channel) if @pending.expire_runtime_request(channel)
 
         acknowledgment = yield
         return unless acknowledgment
@@ -92,7 +89,7 @@ module Bitflyer
       end
 
       def expire_runtime_subscriptions
-        @pending.expire_runtime.each { |channel| @timed_out_subscriptions[channel] = true }
+        @pending.expire_runtime.map { |channel| record_runtime_timeout(channel) }
       end
 
       def queue_subscription(channel, socket)
@@ -191,6 +188,11 @@ module Bitflyer
         @lock.synchronize do
           generation.equal?(@writer_generation) && @pending.start_write?(id)
         end
+      end
+
+      def record_runtime_timeout(channel)
+        @timed_out_subscriptions[channel] = true
+        [channel, RUNTIME_TIMEOUT_ERROR]
       end
 
       def record_subscription_result(id, channel, error)
