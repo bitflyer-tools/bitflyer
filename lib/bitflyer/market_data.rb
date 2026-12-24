@@ -139,7 +139,10 @@ module Bitflyer
         @first_time = @last_time = time
         @first_id = @last_id = id
         @open = @high = @low = @close = price
-        @volume = size
+        @volume = 0
+        @pending_size = nil
+        @pending_count = 0
+        add_volume(size)
       end
 
       def add(time, id, price, size)
@@ -154,17 +157,41 @@ module Bitflyer
         end
         @high = price if price > @high
         @low = price if price < @low
-        @volume += size # steep:ignore UnresolvedOverloading
+        add_volume(size)
       end
 
       def candle(start)
-        volume = @volume.to_f
+        volume = total_volume.to_f
         raise ArgumentError, 'candle volume must be finite' unless volume.finite?
 
         { start: start, open: @open, high: @high, low: @low, close: @close, volume: volume }
       end
 
       private
+
+      def add_volume(size)
+        if size.is_a?(Integer)
+          if @pending_size
+            @volume = total_volume
+            @pending_size = nil
+          end
+          @volume += size
+        elsif size.equal?(@pending_size) || size.eql?(@pending_size)
+          @pending_count += 1
+        else
+          @volume = total_volume
+          @pending_size = size
+          @pending_count = 1
+        end
+      end
+
+      def total_volume
+        size = @pending_size
+        return @volume unless size
+
+        subtotal = @pending_count == 1 ? size : size * @pending_count
+        subtotal + @volume
+      end
 
       def before_first?(time, id)
         time < @first_time || (time == @first_time && id < @first_id)
