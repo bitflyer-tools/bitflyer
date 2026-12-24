@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'bigdecimal'
 require 'bitflyer'
 require 'io/wait'
 require 'json'
@@ -181,14 +180,14 @@ describe 'exe/bitflyer-record-executions' do
       RUBY
     end
 
-    it 'records distinct decimal prices and sizes as JSON numbers in arrival order' do
+    it 'preserves decimal tokens and escaped strings byte for byte in arrival order' do
       run_recorder do |input, output, _error, process|
-        event = '["lightning_executions_BTC_JPY",[' \
-                '{"id":2,"price":123456789.12345677,"size":0.123456789012345678},' \
-                '{"id":1,"price":123456789.12345678,"size":0.123456789012345679}]]'
-        input.puts event
-        records = Array.new(2) { JSON.parse(output.readline, decimal_class: BigDecimal) }
-        expect(records).to eq(JSON.parse(event, decimal_class: BigDecimal).last)
+        records = [
+          '{"id":2,"price":123456789.12345677,"size":0.123456789012345678,"payload":"a\n\"b\""}',
+          '{"id":1,"price":123456789.12345678,"size":0.1234567890123456790}'
+        ]
+        input.puts %(["lightning_executions_BTC_JPY",[#{records.join(',')}]])
+        records.each { |record| expect(output.readline).to eq("#{record}\n") }
         Process.kill('TERM', process.pid)
         expect(process.value).to be_success
         expect(output.read).to be_empty

@@ -249,35 +249,6 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(1.6)
   end
 
-  it 'sums changing runs of equivalent decimal sizes exactly across integer additions' do
-    sizes = [2**53, 0.1, '0.10', 0.1, '0.2', 0.2, -(2**53), -0.35, -0.35]
-    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
-
-    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0)
-  end
-
-  it 'tracks repeated sizes independently across interleaved candles' do
-    early = '2026-12-03T00:00:00Z'
-    late = '2026-12-03T00:01:00Z'
-    records = [
-      execution(1, early, 100, 0.1),
-      execution(2, late, 101, 0.2),
-      execution(3, early, 102, 0.1),
-      execution(4, late, 103, '0.20'),
-      execution(5, early, 104, 0.3),
-      execution(6, late, 105, 0.2)
-    ]
-
-    expect(described_class.ohlcv(records, interval: 60).map { |candle| candle.fetch(:volume) }).to eq([0.5, 0.6])
-  end
-
-  it 'checks for overflow only after all size runs have been summed' do
-    sizes = [1e308, 1e308, -1e308, -1e308, 0.1, 0.1]
-    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
-
-    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.2)
-  end
-
   it 'accepts a decimal point without fractional digits with or without an exponent' do
     volumes = %w[1.e1 1.0e1 10.].map do |size|
       record = execution(1, '2026-12-03T00:00:00Z', 100, size)
@@ -292,6 +263,34 @@ describe Bitflyer::MarketData do
     executions = sizes.each_with_index.map { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
 
     expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(0.0)
+  end
+
+  it 'sums changing fractional runs exactly across representations and integer sizes' do
+    sizes = [2**53, 0.1, '0.10', 0.2, 0.2, -(2**53), '-0.3', -0.3]
+    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0)
+  end
+
+  it 'counts repeated sizes independently in interleaved buckets' do
+    records = [
+      execution(1, '2026-12-03T00:00:00Z', 100, 0.1),
+      execution(2, '2026-12-03T00:01:00Z', 100, 0.2),
+      execution(3, '2026-12-03T00:00:00Z', 100, 0.1),
+      execution(4, '2026-12-03T00:01:00Z', 100, '0.20'),
+      execution(5, '2026-12-03T00:00:00Z', 100, 0.1),
+      execution(6, '2026-12-03T00:00:00Z', 100, 0.2),
+      execution(7, '2026-12-03T00:01:00Z', 100, 0.2)
+    ]
+
+    expect(described_class.ohlcv(records, interval: 60).map { |candle| candle.fetch(:volume) }).to eq([0.5, 0.6])
+  end
+
+  it 'allows overflowing fractional runs to cancel before final conversion' do
+    sizes = [1e308, 1e308, -1e308, -1e308, 0.1, 0.1]
+    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.2)
   end
 
   it 'converts each consecutive run of equal float sizes once per traversal' do
