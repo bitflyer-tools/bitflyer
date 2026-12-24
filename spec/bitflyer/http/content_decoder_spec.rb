@@ -55,7 +55,7 @@ describe Bitflyer::HTTP.const_get(:ContentDecoder) do
   end
 
   it 'rejects trailing deflate bytes in the same chunk' do
-    expect { decode('deflate', [deflated + 'extra']) }
+    expect { decode('deflate', ["#{deflated}extra"]) }
       .to raise_error(Zlib::DataError, 'Trailing bytes after deflate stream')
   end
 

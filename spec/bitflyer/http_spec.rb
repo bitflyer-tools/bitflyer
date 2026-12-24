@@ -244,7 +244,8 @@ describe Bitflyer::HTTP::Connection do
     replacement = instance_double(Net::HTTP, request: response)
     allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(transport, replacement)
     expect(transport).to receive(:request).with(have_attributes(path: '/v1/gethealth')).ordered.and_return(response)
-    expect(transport).to receive(:request).with(have_attributes(path: '/v1/markets')).ordered
+    expect(transport).to receive(:request)
+      .with(have_attributes(path: '/v1/markets')).ordered
       .and_raise(Net::OpenTimeout, 'connection timed out')
     expect(transport).to receive(:finish).ordered
 
@@ -388,7 +389,9 @@ describe Bitflyer::HTTP::Connection do
       it "rejects a nil product code for #{method} before opening an HTTP connection" do
         expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
 
-        expect { client.public_send(method, product_code: nil) }.to raise_error(ArgumentError, 'product_code is required')
+        expect do
+          client.public_send(method, product_code: nil)
+        end.to raise_error(ArgumentError, 'product_code is required')
       end
     end
   end
