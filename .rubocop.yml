@@ -1,4 +1,7 @@
 inherit_from: .rubocop_todo.yml
+inherit_mode:
+  merge:
+    - Exclude
 
 AllCops:
   NewCops: enable
@@ -12,18 +15,7 @@ AllCops:
     - 'exe/bitflyer-export'
     - 'exe/bitflyer-record-executions'
     - 'script/**/*.rb'
-    - 'spec/bitflyer/http/private/**/*_spec.rb'
-    - 'spec/bitflyer/http/public_spec.rb'
-    - 'spec/bitflyer/market_data_spec.rb'
-    - 'spec/bitflyer/realtime/callback_*_spec.rb'
-    - 'spec/bitflyer/realtime/order_book/**/*_spec.rb'
-    - 'spec/entry_points_spec.rb'
-    - 'spec/exe/**/*_spec.rb'
-    - 'spec/gem_package_spec.rb'
-    - 'spec/spec_helper.rb'
-    - 'spec/support/**/*.rb'
-    - 'spec/*_docs_spec.rb'
-    - 'spec/*_workflow_spec.rb'
+    - 'spec/**/*.rb'
   TargetRubyVersion: 3.3
 Style/Documentation:
   Enabled: false

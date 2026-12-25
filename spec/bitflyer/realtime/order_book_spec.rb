@@ -47,6 +47,24 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     frame("42#{[channel, sides].to_json}", handlers)
   end
 
+  def with_blocked_watchlist_write(id)
+    started = Queue.new
+    release = Queue.new
+    allow(transport).to receive(:send).with(%(42#{id}["subscribe","watchlist"])) do |_, &before_write|
+      before_write.call
+      started << true
+      release.pop
+      true
+    end
+
+    client.subscribe(:watchlist)
+    expect(started.pop(timeout: 5)).to be(true)
+    yield
+  ensure
+    release.close
+    wait_for_subscription_writes(client.websocket_client)
+  end
+
   [nil, BigDecimal].each do |decimal_class|
     context "with decimal_class: #{decimal_class.inspect}" do
       let(:client) { Bitflyer.realtime_client(decimal_class: decimal_class) }
@@ -163,6 +181,15 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book.top_of_book.spread).to be_nil
   end
 
+  it 'builds sides only for the snapshot, even across repeated invalidations' do
+    expect(described_class.const_get(:Side)).to receive(:new).twice.and_call_original
+
+    order_book = described_class.new
+    order_book.replace({ 'bids' => [{ 'price' => 8, 'size' => 1 }], 'asks' => [{ 'price' => 10, 'size' => 2 }] })
+    expect(order_book.current.spread).to eq(2)
+    2.times { order_book.invalidate }
+  end
+
   it 'discards both sides after a malformed replacement and preserves earlier views through recovery' do
     book
     frame('0{}')
@@ -175,6 +202,9 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     expect(book).not_to be_ready
     expect(book.current).to be_nil
     expect(book.top_of_book).to be_nil
+
+    board(delta, bids: [[9, 3]])
+    expect(book).not_to be_ready
 
     board(snapshot, bids: [[11, 4]], asks: [[12, 5]])
     expect(book).to be_ready
@@ -722,32 +752,48 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   end
 
   it 'discards snapshots received while the delta subscription is queued behind another write' do
-    started = Queue.new
-    release = Queue.new
-    allow(transport).to receive(:send).with('422["subscribe","watchlist"]') do |_, &before_write|
-      before_write.call
-      started << true
-      release.pop
-      true
-    end
-
     client.subscribe(snapshot)
     frame('0{}')
     frame('431[null]')
-    client.subscribe(:watchlist)
-    expect(started.pop(timeout: 5)).to be(true)
-    book
-    board(snapshot, bids: [[100, 1]])
-    release.close
+    with_blocked_watchlist_write(2) do
+      book
+      board(snapshot, bids: [[100, 1]])
+    end
     frame('433[null]')
 
     expect(book).not_to be_ready
     expect(book.current).to be_nil
     board(snapshot, bids: [[99, 2]])
     expect(book.current.best_bid).to have_attributes(price: 99, size: 2)
-  ensure
-    release.close
-    wait_for_subscription_writes(client.websocket_client)
+  end
+
+  it 'ignores snapshots while the replacement subscription is queued and the explicit delta subscription survives' do
+    raw = Queue.new
+    client.board_btc_jpy = ->(message) { raw << message }
+    book
+    frame('0{}')
+    frame('431[null]')
+    frame('432[null]')
+    board(snapshot, bids: [[101, 1]])
+    expect(book).to be_ready
+
+    fresh = with_blocked_watchlist_write(3) do
+      client.release_order_book(product_code: 'BTC_JPY')
+      replacement = client.order_book(product_code: 'BTC_JPY')
+      board(snapshot, bids: [[100, 1]])
+      expect(replacement).not_to be_ready
+      expect(replacement.current).to be_nil
+      replacement
+    end
+
+    expect(transport).to have_received(:send).with('424["subscribe","lightning_board_snapshot_BTC_JPY"]').once
+    board(snapshot, bids: [[99, 2]])
+    expect(fresh).to be_ready
+    expect(fresh.current.best_bid).to have_attributes(price: 99, size: 2)
+    board(delta, bids: [[99, 3]])
+    expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 99, 'size' => 3 }])
+    expect(fresh.current.best_bid.size).to eq(3)
+    expect(book.current).to be_nil
   end
 
   it 'waits for the delta acknowledgement while an existing snapshot callback keeps receiving updates' do
@@ -1135,8 +1181,13 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
       expect(book.current.best_bid.price).to eq(7)
     end
 
-    %i[rejected timed_out].each do |failure|
-      it "retries only the #{failure.to_s.tr('_', ' ')} #{feed} feed through order_book" do
+    %i[rejected acknowledgment_first monitor_first].each do |failure|
+      it "retries only the failed #{feed} feed through order_book (#{failure})" do
+        now = 100_000
+        allow(Process).to receive(:clock_gettime).and_call_original
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
+        failures = Queue.new
+        client.subscription_failed = ->(channel, error) { failures << [channel, error] }
         failed_channel = public_send(feed)
         failed_id, acknowledged_id = feed == :delta ? [1, 2] : [2, 1]
         raw = Queue.new
@@ -1162,12 +1213,15 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
           frame("43#{failed_id}#{['subscription rejected'].to_json}")
         else
           allow(transport).to receive(:open?).and_return(true)
-          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) + 10_000
-          allow(Process).to receive(:clock_gettime).and_call_original
-          allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(deadline)
-          websocket.instance_variable_get(:@subscriptions).expire(transport)
+          now += 10_000
+          subscriptions = websocket.instance_variable_get(:@subscriptions)
+          subscriptions.expire(transport) if failure == :monitor_first
+          frame("43#{failed_id}[null]")
+          subscriptions.expire(transport)
         end
 
+        error = failure == :rejected ? 'subscription rejected' : 'Timed out waiting for subscription acknowledgment'
+        expect(failures.pop(timeout: 5)).to eq([failed_channel.to_sym, error])
         expect(book).not_to be_ready
         expect(book.current).to be_nil
         expect(book.top_of_book).to be_nil
@@ -1194,6 +1248,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
         board(delta, bids: [[8, 2]])
         expect(book.current.best_bid.size).to eq(2)
         expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 8, 'size' => feed == :delta ? 2 : 1 }])
+        expect(failures).to be_empty
       end
     end
   end

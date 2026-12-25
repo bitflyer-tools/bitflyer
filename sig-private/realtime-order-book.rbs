@@ -5,8 +5,8 @@ module Bitflyer
       MAX_LEVEL_INTEGER_BITS: Integer
       BULK_PRICE_CHANGE_THRESHOLD: Integer
 
-      @bids: Side
-      @asks: Side
+      @bids: Side?
+      @asks: Side?
 
       class Side
         type level_entry = Hash[String, number]
@@ -25,8 +25,9 @@ module Bitflyer
         def snapshot_levels: (Array[untyped] levels) -> Hash[price_key, Level]
         def merge_level: (untyped entry) -> Integer
         def merge_levels: (Array[untyped] levels) -> Integer
+        def keep_upserts!: (Hash[price_key, level_entry] updates, Array[price_key] additions, Array[price_key] removals) -> void
         def update_index: (Array[price_key] additions, Array[price_key] removals, Integer previous_depth) -> void
-        def changed?: (price_key key, level_entry entry) -> bool
+        def changed?: (Level? existing, level_entry entry) -> bool
         def check_depth: (Integer depth) -> void
         def level_updates: (Array[untyped] levels) -> Hash[price_key, level_entry]
         def price_key: (number price) -> price_key

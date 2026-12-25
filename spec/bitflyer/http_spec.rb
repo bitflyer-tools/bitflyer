@@ -39,11 +39,30 @@ describe Bitflyer::HTTP::Connection do
       end
     end
 
+    context 'when decimal precision is configured' do
+      let(:connection) { described_class.new(nil, nil, decimal_class: BigDecimal) }
+      let(:response_body) { '["//text",0.1234567890123456789]' }
+
+      it 'preserves decimal precision alongside comment markers in strings' do
+        expect(connection.get('/v1/example').body).to eql(['//text', BigDecimal('0.1234567890123456789')])
+      end
+    end
+
     context 'when the JSON contains multibyte UTF-8' do
-      let(:response_body) { '{"currency":"¥"}'.b }
+      let(:response_body) { '{"\uD83D\uDE00":"¥"}'.b }
 
       it 'parses the response as UTF-8' do
-        expect(connection.get('/v1/example').body).to eq('currency' => '¥')
+        expect(connection.get('/v1/example').body).to eq('😀' => '¥')
+      end
+    end
+
+    ['{"errors":[{"name":"\uDC00"}]}', '[{"\udfff":1}]', '"\uD800\u0041"'].each do |body|
+      context "when the response contains an unpaired surrogate in #{body}" do
+        let(:response_body) { body.b }
+
+        it 'preserves the original body' do
+          expect(connection.get('/v1/example').body).to eq(response_body)
+        end
       end
     end
 
@@ -220,6 +239,14 @@ describe Bitflyer::HTTP::Connection do
     end
   end
 
+  it 'surfaces a certificate verification failure without retrying the initial GET' do
+    client = Bitflyer.http_public_client
+    error = OpenSSL::SSL::SSLError.new('certificate verify failed')
+    expect(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).once.and_raise(error)
+
+    expect { client.health }.to raise_error(error)
+  end
+
   it 'surfaces an open timeout without retrying a GET on a reused transport' do
     client = Bitflyer.http_public_client
     response = instance_double(Net::HTTPOK, code: '200', body: '{"status":"ok"}')
@@ -227,7 +254,8 @@ describe Bitflyer::HTTP::Connection do
     replacement = instance_double(Net::HTTP, request: response)
     allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(transport, replacement)
     expect(transport).to receive(:request).with(have_attributes(path: '/v1/gethealth')).ordered.and_return(response)
-    expect(transport).to receive(:request).with(have_attributes(path: '/v1/markets')).ordered
+    expect(transport).to receive(:request)
+      .with(have_attributes(path: '/v1/markets')).ordered
       .and_raise(Net::OpenTimeout, 'connection timed out')
     expect(transport).to receive(:finish).ordered
 
@@ -371,7 +399,9 @@ describe Bitflyer::HTTP::Connection do
       it "rejects a nil product code for #{method} before opening an HTTP connection" do
         expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
 
-        expect { client.public_send(method, product_code: nil) }.to raise_error(ArgumentError, 'product_code is required')
+        expect do
+          client.public_send(method, product_code: nil)
+        end.to raise_error(ArgumentError, 'product_code is required')
       end
     end
   end

@@ -40,7 +40,7 @@ module Bitflyer
         return unless prefix
 
         code = prefix[0]
-        @log.call "Received packet #{code}"
+        @log&.call "Received packet #{code}"
 
         case code
         when '0' then setup_by_response(json: prefix.post_match, socket: socket)
@@ -69,7 +69,7 @@ module Bitflyer
         return if success.nil?
         return reject_authentication(json, socket: socket) unless success
 
-        @log.call 'Authenticated'
+        @log&.call 'Authenticated'
         subscribe_channels(socket: socket)
       end
 
@@ -81,10 +81,7 @@ module Bitflyer
       end
 
       def authentication_succeeded?(json)
-        # Older JSON parsers allow comments. A slash is only valid inside a JSON string.
-        return false if json.include?('/') && json.b.gsub(/"(?:[^"\\]++|\\.)*+"/, '').include?('/')
-
-        arguments = JSON.parse(json)
+        arguments = SocketIOProtocol.parse_json(json)
         arguments.is_a?(Array) && !arguments.empty? && arguments.first.nil?
       rescue JSON::ParserError
         false
@@ -99,13 +96,13 @@ module Bitflyer
           @session_deadline = :expired
           deadline[1]
         end
-        @log.call "Timed out waiting for Socket.IO #{stage} response"
+        @log&.call "Timed out waiting for Socket.IO #{stage} response"
         socket.close
         true
       end
 
       def authenticate(socket: @connection.transport)
-        @log.call 'Authenticate'
+        @log&.call 'Authenticate'
         timestamp = Time.now.to_i
         nonce = SecureRandom.hex(16)
         signature = OpenSSL::HMAC.hexdigest(OpenSSL::Digest.new('sha256'), @secret.to_s, timestamp.to_s + nonce)
@@ -123,7 +120,7 @@ module Bitflyer
         channel_name, *messages = Array.try_convert(event)
         return unless channel_name.is_a?(String)
 
-        @log.call("Received event on #{channel_name}")
+        @log&.call("Received event on #{channel_name}")
         @subscriptions.deliver(channel_name.to_sym, messages, socket) do
           @decimal_class ? SocketIOProtocol.parse_json(json).drop(1) : messages
         end
@@ -167,7 +164,7 @@ module Bitflyer
         begin
           @connection.disconnect(socket: socket)
         rescue SystemCallError, IOError => e
-          @log.call(e)
+          @log&.call(e)
         ensure
           @dispatcher.notify_authentication_failure(error)
         end
