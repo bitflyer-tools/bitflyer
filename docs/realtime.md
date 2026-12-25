@@ -134,6 +134,8 @@ missing across disconnects or when the client's callback queue fills. The
 recorder reports a possible gap on stderr when either callback queue budget
 is exceeded, even while stdout is blocked. It retries the overflow diagnostic
 while stderr would block and combines repeated drops into one pending warning.
+After the client stops accepting callbacks, the recorder checks for drops
+one last time and makes one nonblocking attempt to report any pending warning.
 The recorder does not backfill missing trades. If a batch is not an array of
 JSON objects, the recorder rejects the entire batch before writing any of it,
 reports the error on stderr, and exits with a nonzero status. A reported

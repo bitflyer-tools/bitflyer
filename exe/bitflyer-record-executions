@@ -34,23 +34,20 @@ class ExecutionRecorder
     log("Connecting for #{@channel}")
     client = Bitflyer.realtime_client(decimal_class: Decimal)
     subscribe(client)
-    report_overflows_until_stopped(client)
+    report_overflow(client) until @stop.pop(timeout: 0.1)
     @state_lock.synchronize { @stopped = true }
     @output_lock.synchronize { @state_lock.synchronize { raise @failure if @failure } }
   ensure
     client&.shutdown
+    report_overflow(client) if client
   end
 
   private
 
-  def report_overflows_until_stopped(client)
-    pending = false
-    until @stop.pop(timeout: 0.1)
-      pending = client.take_callback_overflow || pending
-      next unless pending
+  def report_overflow(client)
+    return unless client.take_callback_overflow || @overflow_pending
 
-      pending = log("Callback queue overflow (possible data gap) for #{@channel}") == :wait_writable
-    end
+    @overflow_pending = log("Callback queue overflow (possible data gap) for #{@channel}") == :wait_writable
   end
 
   def subscribe(client)

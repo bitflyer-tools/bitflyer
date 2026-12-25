@@ -42,10 +42,16 @@ describe 'exe/bitflyer-record-executions' do
 
       if ENV['CALLBACK_OVERFLOW']
         def STDERR.write_nonblock(message, ...)
-          if message.include?('Callback queue overflow') && !@waited
-            @waited = true
+          return super unless message.include?('Callback queue overflow')
+
+          warn 'Overflow write attempted' if ENV['STOP_ON_OVERFLOW']
+          @attempts = @attempts.to_i + 1
+          if @attempts == 1
+            Process.kill('TERM', Process.pid) if ENV['STOP_ON_OVERFLOW']
             return :wait_writable
           end
+          return :wait_writable if ENV['STOP_ON_OVERFLOW'] == 'blocked'
+
           super
         end
       end
@@ -173,11 +179,22 @@ describe 'exe/bitflyer-record-executions' do
         class Bitflyer::Realtime::Client
           def ready=(_callback)
             websocket_client.emit_message(json: STDIN.gets)
+            Process.kill('TERM', Process.pid) if ENV['STOP_AFTER_EVENT']
           end
         end
 
         load ARGV.shift
       RUBY
+    end
+
+    it 'reports an oversized batch dropped immediately before the first poll' do
+      run_recorder(env: { 'STOP_AFTER_EVENT' => '1' }) do |input, _output, error, process|
+        input.puts JSON.generate(['lightning_executions_BTC_JPY', [{ payload: 'x' * (8 * 1024 * 1024) }]])
+        expect(process.value).to be_success
+        expect(error.read.lines.grep(/Callback queue overflow/)).to contain_exactly(
+          include('possible data gap')
+        )
+      end
     end
 
     it 'preserves decimal tokens and escaped strings byte for byte in arrival order' do
@@ -265,6 +282,22 @@ describe 'exe/bitflyer-record-executions' do
       expect(process.value).to be_success
       expect(output.read).to be_empty
       expect(error.read).to eq("Stub client shut down\n")
+    end
+  end
+
+  %w[writable blocked].each do |state|
+    it "retries a pending overflow once on shutdown when stderr is #{state}" do
+      env = { 'BLOCK_STDOUT' => '1', 'CALLBACK_OVERFLOW' => '1', 'STOP_ON_OVERFLOW' => state }
+      run_recorder(env:) do |input, _output, error, process|
+        input.puts
+        expect(process.join(2)).not_to be_nil
+        expect(process.value).to be_success
+        diagnostics = error.read
+        expect(diagnostics.lines.grep(/Overflow write attempted|Stub client shut down/).map(&:chomp)).to eq(
+          ['Overflow write attempted', 'Stub client shut down', 'Overflow write attempted']
+        )
+        expect(diagnostics.scan('Callback queue overflow').size).to eq(state == 'writable' ? 1 : 0)
+      end
     end
   end
 
