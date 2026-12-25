@@ -76,12 +76,15 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
 
     it 'accepts acknowledgments only after the write starts' do
       expect(registry).not_to be_awaiting_acknowledgment(:ticker)
+      expect(registry.subscription_state(:ticker)).to eq(:queued)
       expect(registry.acknowledge(0) { [nil] }).to be_nil
       expect(registry).not_to be_setup_acknowledged
 
       writes.first.call
       expect(registry).to be_awaiting_acknowledgment(:ticker)
+      expect(registry.subscription_state(:ticker)).to eq(:started)
       expect(registry.acknowledge(0) { [nil] }).to eq([:ticker, nil])
+      expect(registry.subscription_state(:ticker)).to eq(:acknowledged)
       expect(registry).to be_setup_acknowledged
     end
 
