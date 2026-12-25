@@ -3294,6 +3294,18 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
   context 'with the default debug setting' do
     subject(:client) { described_class.new(host: 'wss://example.test', key: 'key', secret: 'secret') }
 
+    it 'delivers ticker events without passing packet or event diagnostics to debug_log' do
+      received = Queue.new
+      client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| received << message }
+      %w[0{} 430[null] 431[null]].each { |data| client.handle_message(payload: double(data: data)) }
+
+      allow(client).to receive(:debug_log).and_call_original
+      client.handle_message(payload: double(data: '42["lightning_ticker_BTC_JPY",{"ltp":123}]'))
+
+      expect(received.pop(timeout: 5)).to eq('ltp' => 123)
+      expect(client).not_to have_received(:debug_log)
+    end
+
     it 'keeps errors off stdout' do
       expect { client.handle_error(error: IOError.new('connection closed')) }.not_to output.to_stdout
     end
