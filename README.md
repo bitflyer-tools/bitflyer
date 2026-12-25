@@ -413,6 +413,24 @@ or the caller stops consuming entries. As with execution history, the iterator s
 request when no integer ID fits strictly between `after` and `before`. Request errors
 propagate to the caller.
 
+#### History page errors
+
+On `master`, `each_execution` and `each_balance_history` validate each page
+before yielding its first record. If validation fails, keep the cursor from
+the last completed page. Records from earlier pages have already been yielded.
+
+| Page content | Exception |
+| --- | --- |
+| The response is not an array | `TypeError` |
+| A record lacks the `id` key | `KeyError` |
+| An ID is `null` | `Bitflyer::HTTP::NullHistoryIdError` |
+| An ID has any other non-integer value | `Bitflyer::HTTP::InvalidHistoryIdError` |
+
+For a page of integer IDs, if all IDs are at or above the current `before`
+cursor, iteration stops without yielding the page. Otherwise, any ID at or
+above `before` or at or below `after` raises
+`Bitflyer::HTTP::HistoryIdRangeError`.
+
 #### Export account history as CSV
 
 **Requires master**. Use `bitflyer-export` to stream private executions or balance history to CSV.
