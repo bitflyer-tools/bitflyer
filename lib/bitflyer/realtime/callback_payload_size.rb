@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require_relative 'execution_decimal'
 
 module Bitflyer
   module Realtime
@@ -36,8 +37,14 @@ module Bitflyer
         when Array then measure_array(value)
         when Hash then measure_object(value)
         when Integer then measure_integer(value)
-        else consume(JSON.generate(value, allow_nan: true).bytesize)
+        else consume(encoded_size(value))
         end
+      end
+
+      def encoded_size(value)
+        return value.token.bytesize if value.instance_of?(ExecutionDecimal)
+
+        JSON.generate(value, allow_nan: true).bytesize
       end
 
       def measure_integer(integer)
