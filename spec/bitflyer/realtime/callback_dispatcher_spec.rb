@@ -216,6 +216,21 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     expect(Array.new(7) { received.pop(timeout: 5) }).to eq([:running, 1, :failure, :ready, 2, 10, :done])
   end
 
+  it 'admits only recorder batches that fit the remaining byte budget' do
+    json = '[{"price":100.2500,"size":1.230e-08}]'
+    batch = JSON.parse(json, decimal_class: Bitflyer::Realtime::ExecutionDecimal)
+    stub_const('Bitflyer::Realtime::CallbackQueue::CALLBACK_PAYLOAD_LIMIT', (2 * json.bytesize) - 1)
+
+    dispatcher.enqueue_callback(:executions, token, batch, transport)
+    expect(dispatcher.take_callback_overflow).to be(false)
+    dispatcher.enqueue_callback(:executions, token, batch, transport)
+    expect(dispatcher.take_callback_overflow).to be(true)
+    dispatcher.enqueue_ready(transport) { received << :ready }
+    resume << true
+
+    expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, batch, :ready])
+  end
+
   it 'stops sizing repeated oversized payloads before visiting their remaining values' do
     stub_const('Bitflyer::Realtime::CallbackQueue::CALLBACK_PAYLOAD_LIMIT', 2_048)
     pending = 'a' * 1_024

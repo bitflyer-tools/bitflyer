@@ -201,7 +201,8 @@ describe 'exe/bitflyer-record-executions' do
       run_recorder do |input, output, _error, process|
         records = [
           '{"id":2,"price":123456789.12345677,"size":0.123456789012345678,"payload":"a\n\"b\""}',
-          '{"id":1,"price":123456789.12345678,"size":0.1234567890123456790}'
+          '{"id":1,"price":123456789.12345678,"size":0.1234567890123456790}',
+          '{"id":3,"price":1.2300E+07,"size":4.5678901234567890123e-10}'
         ]
         input.puts %(["lightning_executions_BTC_JPY",[#{records.join(',')}]])
         records.each { |record| expect(output.readline).to eq("#{record}\n") }

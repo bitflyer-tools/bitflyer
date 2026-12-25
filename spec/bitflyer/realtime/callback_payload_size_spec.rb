@@ -3,6 +3,25 @@
 require 'spec_helper'
 
 RSpec.describe Bitflyer::Realtime.const_get(:CallbackPayloadSize) do
+  it 'counts recorder decimals without serializing individual tokens' do
+    json = '[{"price":-100.2500,"size":0.01234567890123456789},{"price":1.230E+07,"size":4e-10}]'
+    payload = JSON.parse(json, decimal_class: Bitflyer::Realtime::ExecutionDecimal)
+    expect(JSON).not_to receive(:generate)
+
+    expect(described_class.measure(payload, json.bytesize)).to eq(json.bytesize)
+    expect(described_class.measure(payload, json.bytesize - 1)).to be_nil
+  end
+
+  it 'uses the encoded size when a custom decimal overrides serialization' do
+    decimal = Class.new(Bitflyer::Realtime::ExecutionDecimal) do
+      def to_json(*) = token.to_json
+    end
+    payload = JSON.parse('1.250', decimal_class: decimal)
+
+    expect(described_class.measure(payload, 7)).to eq(7)
+    expect(described_class.measure(payload, 6)).to be_nil
+  end
+
   it 'matches compact JSON at integer and float formatting boundaries' do
     integers = [0, 9, 10, 99, 100, (2**63) - 1, 2**63, (2**63) + 1, (10**100) - 1, 10**100]
     floats = [-0.0, 0.1, 1e-10, 1e20, Float::MIN, Float::MAX, Float::NAN, Float::INFINITY, -Float::INFINITY]
