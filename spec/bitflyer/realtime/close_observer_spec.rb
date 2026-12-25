@@ -58,12 +58,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'close observer dispatch' do
     expect(worker).to be_a(Thread)
     expect(reconnectable).to be(true)
 
-    3.times do
-      replacement = reconnect_until_ready
-      replacement.on(:close) { |error| observed << [error, Thread.current, replacement.reconnectable?] }
-      replacement.close_for_shutdown
-      expect(replacement).to be_reconnectable
-    end
+    3.times { close_replacement_with_observer }
 
     expect(observed).to be_empty
     release.close
@@ -103,6 +98,13 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'close observer dispatch' do
     expect(successor).not_to equal(worker)
     expect(successor.join(5)).to equal(successor)
     expect(observed).to be_empty
+  end
+
+  def close_replacement_with_observer
+    replacement = reconnect_until_ready
+    replacement.on(:close) { |error| observed << [error, Thread.current, replacement.reconnectable?] }
+    replacement.close_for_shutdown
+    expect(replacement).to be_reconnectable
   end
 
   def reconnect_until_ready

@@ -46,12 +46,12 @@ module Bitflyer
         channels
       end
 
-      def route(channel, messages)
+      def route(channel, messages, &)
         feed = @feeds[channel]
         return unless feed
 
         book, delta_channel = feed
-        state = yield(delta_channel)
+        state = feed_state(channel, delta_channel, &)
         return unless state
         return book.invalidate if messages.empty?
 
@@ -67,6 +67,16 @@ module Bitflyer
       end
 
       private
+
+      def feed_state(channel, delta)
+        state = yield(channel)
+        return unless %i[started acknowledged].include?(state)
+
+        delta_state = channel == delta ? state : yield(delta)
+        return :ready if delta_state == :acknowledged
+
+        :staged if delta_state == :started && (channel == delta || state == :acknowledged)
+      end
 
       def product_channels(product_code)
         [Realtime.public_channel_name(:board, product_code).to_sym,
