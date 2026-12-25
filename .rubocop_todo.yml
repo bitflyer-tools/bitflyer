@@ -12,8 +12,6 @@ AllCops:
     - 'spec/bitflyer/http/keep_alive_spec.rb'
     - 'spec/bitflyer/http/private_spec.rb'
     - 'spec/bitflyer/realtime/client_spec.rb'
-    - 'spec/bitflyer/realtime/close_observer_spec.rb'
-    - 'spec/bitflyer/realtime/heartbeat_spec.rb'
     - 'spec/bitflyer/realtime/order_book_spec.rb'
     - 'spec/bitflyer/realtime/subscription_registry_spec.rb'
     - 'spec/bitflyer/realtime/tls_spec.rb'

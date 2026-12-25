@@ -134,6 +134,23 @@ describe Bitflyer::HTTP::Private::Client do
       let(:place_order) { ->(**options) { client.send_child_order(**order, **options) } }
     end
 
+    it 'surfaces a read timeout without replaying the order and reconnects for the next lookup' do
+      http = instance_double(Net::HTTP)
+      replacement = instance_double(Net::HTTP)
+      response = instance_double(Net::HTTPOK, code: '200', body: '[{"child_order_id":"JFX-1"}]')
+      allow(Time).to receive(:now).and_return(Time.at(1000))
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http, replacement)
+      expect(http).to receive(:request)
+        .with(have_attributes(method: 'POST', path: '/v1/me/sendchildorder')).once.and_raise(Net::ReadTimeout)
+      expect(http).to receive(:finish).once
+
+      expect { client.send_child_order(**order) }.to raise_error(Net::ReadTimeout)
+
+      expect(replacement).to receive(:request)
+        .with(have_attributes(method: 'GET', path: '/v1/me/getchildorders?product_code=BTC_JPY')).and_return(response)
+      expect(client.child_orders).to eq([{ 'child_order_id' => 'JFX-1' }])
+    end
+
     %i[child_order_type side size].each do |field|
       it "rejects an omitted #{field} before making an HTTP request" do
         expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)

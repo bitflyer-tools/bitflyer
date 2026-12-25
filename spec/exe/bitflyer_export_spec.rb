@@ -251,19 +251,27 @@ describe 'exe/bitflyer-export' do
   [
     %w[executions --product-code BTC_JPY],
     %w[balance-history --currency-code JPY]
-  ].each do |dataset, *options|
-    it "reports a null ID in #{dataset} and keeps only rows from completed pages" do
-      env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => '[{"id":41},{"id":null}]')
-      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, dataset, *options)
+  ].each do |args|
+    { 'missing' => {}, 'null' => { id: nil } }.each do |kind, record|
+      it "reports a #{kind} ID in #{args.first} and keeps only rows from completed pages" do
+        env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => JSON.generate([{ id: 41 }, record]))
+        stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *args)
 
-      expect(status.exitstatus).to eq(1)
-      expect(CSV.parse(stdout, headers: true).map { |row| row['id'] }).to eq(['42'])
-      expect(stderr).to eq("bitflyer-export: bitFlyer history page contains a null ID\n")
+        expect(status.exitstatus).to eq(1)
+        expect(CSV.parse(stdout, headers: true).map { |row| row.values_at('id', 'price') }).to eq([['42', nil]])
+        expect(stderr).to eq("bitflyer-export: bitFlyer history page contains a #{kind} ID\n")
+      end
     end
   end
 
   [
     %w[unknown],
+    %w[--version=CSV],
+    %w[--version=foo],
+    %w[executions --version=CSV],
+    %w[executions --version=foo],
+    %w[balance-history --version=CSV],
+    %w[balance-history --version=foo],
     %w[executions],
     %w[executions --currency-code JPY],
     %w[executions --product-code BTC_JPY --count 0],
@@ -271,8 +279,8 @@ describe 'exe/bitflyer-export' do
     %w[executions --product-code BTC_JPY --max-pages -1],
     %w[executions --product-code BTC_JPY extra]
   ].each do |args|
-    it "rejects invalid arguments (#{args.join(' ')}) before writing CSV" do
-      stdout, stderr, status = run_export(*args)
+    it "rejects invalid arguments (#{args.join(' ')}) before creating the client" do
+      stdout, stderr, status = run_export(*args, env: credentials.merge('EXPORT_TEST_NO_CLIENT' => '1'))
 
       expect(status.exitstatus).to eq(2)
       expect(stdout).to be_empty

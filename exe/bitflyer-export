@@ -55,6 +55,10 @@ def export_parser(code, options)
     parser.on('--before ID', 'Exclusive upper ID bound') { |value| options[:before] = parse_number(value) }
     parser.on('--after ID', 'Exclusive lower ID bound') { |value| options[:after] = parse_number(value) }
     parser.on('--max-pages N', 'Page budget (default: 10)') { |value| options[:max_pages] = parse_number(value) }
+    parser.on('--version', 'Show the gem version') do
+      puts parser.ver
+      exit 0
+    end
     parser.on('-h', '--help', 'Show usage') do
       puts parser
       exit 0
