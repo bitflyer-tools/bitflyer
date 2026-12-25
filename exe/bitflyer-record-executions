@@ -14,7 +14,9 @@ class ExecutionRecorder
   private_constant :Decimal
 
   CHUNK_BYTES = 16 * 1024
-  private_constant :CHUNK_BYTES
+  MAX_PENDING_BYTES = 8 * 1024 * 1024
+  MAX_PENDING_BATCHES = 1024
+  private_constant :CHUNK_BYTES, :MAX_PENDING_BYTES, :MAX_PENDING_BATCHES
 
   def self.write_diagnostic(message)
     $stderr.write_nonblock("#{message}\n", exception: false)
@@ -26,31 +28,44 @@ class ExecutionRecorder
     @channel = Bitflyer::Realtime.public_channel_name(:executions, product_code).to_sym
     @stop = Queue.new
     @state_lock = Mutex.new
-    @output_lock = Mutex.new
+    @output = Queue.new
+    @pending_bytes = 0
   end
 
   def run
     %w[INT TERM].each { |signal| Signal.trap(signal) { @stop << :stop } }
     log("Connecting for #{@channel}")
     client = Bitflyer.realtime_client(decimal_class: Decimal)
-    subscribe(client)
-    report_overflows_until_stopped(client)
-    @state_lock.synchronize { @stopped = true }
-    @output_lock.synchronize { @state_lock.synchronize { raise @failure if @failure } }
+    record(client)
+    raise @failure if @failure
   ensure
     client&.shutdown
   end
 
   private
 
-  def report_overflows_until_stopped(client)
-    pending = false
-    until @stop.pop(timeout: 0.1)
-      pending = client.take_callback_overflow || pending
-      next unless pending
-
-      pending = log("Callback queue overflow (possible data gap) for #{@channel}") == :wait_writable
+  def record(client)
+    writer = Thread.new { handle_callback { drain_output } }
+    subscribe(client)
+    report_overflows_until_stopped(client)
+  ensure
+    @state_lock.synchronize do
+      @stopped = true
+      @output.close
     end
+    writer&.join
+  end
+
+  def report_overflows_until_stopped(client)
+    callback_pending = output_pending = false
+    until @stop.pop(timeout: 0.1)
+      callback_pending = overflow_warning_blocked?('Callback') if client.take_callback_overflow || callback_pending
+      output_pending = overflow_warning_blocked?('Output') if take_output_overflow || output_pending
+    end
+  end
+
+  def overflow_warning_blocked?(queue)
+    log("#{queue} queue overflow (possible data gap) for #{@channel}") == :wait_writable
   end
 
   def subscribe(client)
@@ -61,7 +76,7 @@ class ExecutionRecorder
       handle_callback { raise "Subscription failed for #{channel}: #{error.inspect}" }
     end
     client.subscribe(@channel) do |executions|
-      @output_lock.synchronize { handle_callback { write(executions) } }
+      handle_callback { enqueue_output(executions) }
     end
     client.ready = -> { handle_callback { log('Connection setup complete') } }
   end
@@ -81,21 +96,54 @@ class ExecutionRecorder
     @state_lock.synchronize { @stopped || @failure }
   end
 
-  def write(executions)
+  def enqueue_output(executions)
     validate_batch(executions)
-    chunk = +''
+    chunks = encode_chunks(executions)
+    bytes = chunks.sum(&:bytesize)
+    @state_lock.synchronize do
+      return if @stopped || @failure
+
+      if @output.size >= MAX_PENDING_BATCHES || @pending_bytes + bytes > MAX_PENDING_BYTES
+        @output_overflow = true
+        return
+      end
+
+      @pending_bytes += bytes
+      @output << [chunks, bytes]
+    end
+  end
+
+  def take_output_overflow
+    @state_lock.synchronize do
+      overflow = @output_overflow
+      @output_overflow = false
+      overflow
+    end
+  end
+
+  def drain_output
+    while (batch = @output.pop)
+      break if stopped?
+
+      chunks, bytes = batch
+      @state_lock.synchronize { @pending_bytes -= bytes }
+      chunks.each { |chunk| write_chunk(chunk) }
+    end
+  end
+
+  def encode_chunks(executions)
+    chunks = []
     executions.each do |execution|
       break if stopped?
 
       line = JSON.generate(execution) << "\n"
-      if chunk.bytesize + line.bytesize > CHUNK_BYTES
-        write_chunk(chunk)
-        chunk = line
+      if chunks.empty? || chunks.last.bytesize + line.bytesize > CHUNK_BYTES
+        chunks << line
       else
-        chunk << line
+        chunks.last << line
       end
     end
-    write_chunk(chunk)
+    chunks
   end
 
   def validate_batch(executions)

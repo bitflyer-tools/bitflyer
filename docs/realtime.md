@@ -128,12 +128,17 @@ only to the realtime connection. The server may still need to acknowledge
 the execution subscription and can still reject it.
 
 A blocked stderr can cause diagnostics to be skipped or truncated. A blocked
-stdout does not delay disconnect warnings.
+stdout does not delay disconnect warnings or prevent the recorder from
+exiting on subscription rejection, including after a reconnect.
 The client resubscribes on reconnect. Trades can be
 missing across disconnects or when the client's callback queue fills. The
 recorder reports a possible gap on stderr when either callback queue budget
 is exceeded, even while stdout is blocked. It retries the overflow diagnostic
 while stderr would block and combines repeated drops into one pending warning.
+A single writer preserves execution order. While it writes a batch, the
+recorder buffers up to 1,024 additional batches or 8 MiB of NDJSON, whichever
+limit is reached first. If a new batch would exceed either limit, the recorder
+drops that entire batch and warns of an output queue overflow on stderr.
 The recorder does not backfill missing trades. If a batch is not an array of
 JSON objects, the recorder rejects the entire batch before writing any of it,
 reports the error on stderr, and exits with a nonzero status. A reported
