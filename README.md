@@ -113,6 +113,22 @@ This setting affects only responses for this client. JSON integers remain
 `Integer`. Order prices and sizes still require an `Integer` or a finite
 `Float`. Passing a `BigDecimal` for either raises `ArgumentError`.
 
+### Decimal precision in realtime callbacks
+
+**Requires master**. Realtime callbacks receive JSON decimals as `Float` by
+default. To preserve decimal precision, add `bigdecimal` to your Gemfile and
+create the client in the [subscription example](docs/realtime.md#register-and-remove-callbacks)
+with `decimal_class: BigDecimal`:
+
+```ruby
+require 'bigdecimal'
+
+client = Bitflyer.realtime_client(decimal_class: BigDecimal)
+```
+
+For private order events, use `Bitflyer.realtime_client(key, secret, decimal_class: BigDecimal)`.
+The setting applies only to this client. JSON integers remain `Integer`.
+
 ### HTTP proxy
 
 The public and authenticated HTTP clients use Ruby's `Net::HTTP` proxy settings.
@@ -158,8 +174,8 @@ See [public.rb](./lib/bitflyer/http/public.rb) / [private.rb](./lib/bitflyer/htt
 
 For a successful (2xx) HTTP response, the client returns the parsed Ruby value if the body is valid JSON
 within the default `JSON.parse` nesting limit of 100 levels.
-If the body is non-JSON text (including JSON with comments outside strings), an empty string,
-or valid JSON that exceeds this limit, the client returns the original string.
+The client returns the original string unchanged if the body contains invalid UTF-8, is empty,
+exceeds the nesting limit, or is non-JSON text (including JSON with comments outside strings).
 If the response has no body, the client returns `nil`.
 
 If the connection closes before the response headers end or before the declared body length is
@@ -202,6 +218,8 @@ The next request opens a new connection.
 
 Automatic decompression requires gzip members for `gzip` and `x-gzip` and a single
 zlib-wrapped stream for `deflate`. A mismatched format raises `Zlib::DataError`.
+A missing or truncated stream raises `Zlib::BufError`. A complete stream encoding
+empty content returns an empty string. Responses without a body skip decompression.
 
 Each HTTP response body is limited to 10 MiB (10,485,760 bytes) after automatic decompression.
 For gzip responses, the limit applies to the combined output of all members.
@@ -395,6 +413,24 @@ or the caller stops consuming entries. As with execution history, the iterator s
 request when no integer ID fits strictly between `after` and `before`. Request errors
 propagate to the caller.
 
+#### History page errors
+
+On `master`, `each_execution` and `each_balance_history` validate each page
+before yielding its first record. If validation fails, keep the cursor from
+the last completed page. Records from earlier pages have already been yielded.
+
+| Page content | Exception |
+| --- | --- |
+| The response is not an array | `TypeError` |
+| A record lacks the `id` key | `KeyError` |
+| An ID is `null` | `Bitflyer::HTTP::NullHistoryIdError` |
+| An ID has any other non-integer value | `Bitflyer::HTTP::InvalidHistoryIdError` |
+
+For a page of integer IDs, if all IDs are at or above the current `before`
+cursor, iteration stops without yielding the page. Otherwise, any ID at or
+above `before` or at or below `after` raises
+`Bitflyer::HTTP::HistoryIdRangeError`.
+
 #### Export account history as CSV
 
 **Requires master**. Use `bitflyer-export` to stream private executions or balance history to CSV.
@@ -498,7 +534,23 @@ their subscription on the current connection. Both steps are required again afte
 
 #### Connection status monitoring
 
-The `ready` callback is called when the `realtime_client` is ready to receive events (after the socket connection is established, the optional authentication has succeeded, and the channels have been subscribed). If connection is lost, the client invalidates the session and delivers `disconnected` on a separate thread. Automatic reconnection can proceed while that callback runs. When the connection is restored and the server acknowledges all subscriptions for that setup, `ready` is called again. If the server rejects a setup subscription, `subscription_failed` receives the channel name as a symbol and the server error. That setup skips `ready`.
+The `ready` callback signals that connection setup is complete. After optional
+authentication, the client takes the list of eligible channels registered at
+that point and waits for the server to acknowledge those subscriptions. If
+the list is empty, setup can finish immediately.
+
+A channel added while those acknowledgments are pending counts as a runtime
+subscription. It can still be pending when `ready` runs, and its acknowledgment
+does not trigger another `ready`. Use `subscription_failed` to monitor
+[watchlist changes](#update-a-watchlist). If the server rejects a setup
+subscription, `subscription_failed` receives the channel name as a symbol and
+the server error. That setup skips `ready`.
+
+If the connection is lost, the client invalidates the session and delivers
+`disconnected` on a separate thread. Automatic reconnection can proceed while
+that callback runs. On reconnect, the client repeats setup with the currently
+registered channels and calls `ready` again when setup succeeds.
+
 During an outage, retry delays increase exponentially, with jitter and a 30-second cap. The retry delay resets once the server acknowledges all remaining setup subscriptions,
 including any rejected setup channels that are retried successfully on the same connection.
 If setup finishes before registration, assigning `ready` delivers the pending notification synchronously, once per connection.
@@ -670,7 +722,7 @@ update_watchlist.call(%w[ETH_JPY XRP_JPY])
 
 ```ruby
 client = Bitflyer.realtime_client
-client.ready = -> { p "Client is ready to receive events" }
+client.ready = -> { p "Connection setup complete" }
 client.disconnected = ->(error) { p "Client got disconnected" }
 client.subscription_failed = ->(channel, error) { p [channel, error] }
 ```

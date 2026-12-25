@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'bigdecimal'
 require_relative '../../support/realtime_transports'
 require 'timeout'
 require_relative '../../support/blocked_stdout'
@@ -839,6 +840,8 @@ describe Bitflyer::Realtime::WebSocketClient do
       [
         '0"pingInterval"',
         '0[]',
+        '0{"sid":"\uDC00","pingInterval":500}',
+        '0{"extra":[{"\uDC00":1}]}',
         '0{/*bad*/"pingInterval":500}',
         "0{//bad\n\"pingInterval\":500}",
         '0{"pingInterval":"invalid"}',
@@ -855,7 +858,7 @@ describe Bitflyer::Realtime::WebSocketClient do
         expect(session.ping_timeout).to be_nil
       end
 
-      receive_message('0{"sid":"//session/*id*/","pingInterval":1000.9}')
+      receive_message('0{"sid":"//session/*id*/\uD83D\uDE00","pingInterval":1000.9}')
       expect(socket).to have_received(:queue_text).with(start_with('420["auth",')).once
       expect(session.ping_interval).to eq(1000)
       expect(session.ping_timeout).to eq(60_000)
@@ -864,7 +867,7 @@ describe Bitflyer::Realtime::WebSocketClient do
       expect(socket).to have_received(:send).with('421["subscribe","child_order_events"]').once
     end
 
-    ['0"pingInterval"', '0{"pingInterval":120001}', '0{"pingTimeout":60001}'].each do |frame|
+    ['0"pingInterval"', '0{"sid":"\uDC00"}', '0{"pingInterval":120001}', '0{"pingTimeout":60001}'].each do |frame|
       it "retries an open socket that sends #{frame}" do
         @client = Bitflyer.realtime_client
         @client.ready = -> { notifications << :ready }
@@ -1604,6 +1607,19 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
   include_examples 'a stalled setup subscription'
 
+  it 'accepts a corrected setup rejection after malformed Unicode' do
+    client = realtime_client
+    client.ticker_btc_jpy = ->(_message) {}
+    receive_frame('0{}')
+
+    receive_frame('431["\uDC00"]')
+    receive_frame('431["Refusé \uD83D\uDEAB"]')
+
+    expect(failure_notifications.pop(timeout: 5)).to eq([:lightning_ticker_BTC_JPY, 'Refusé 🚫'])
+    expect(subscription_failed).to have_received(:call).once
+    expect(ready_notifications).to be_empty
+  end
+
   it 'waits for every subscription acknowledgment and ignores duplicates and unknown IDs' do
     client = realtime_client
     client.ticker_btc_jpy = ->(_message) {}
@@ -2007,6 +2023,21 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       websocket.send(:poll_transport)&.join(5)
     end
 
+    it 'keeps the runtime deadline after malformed Unicode in nested values, keys or extra arguments' do
+      client.ticker_btc_jpy = ->(_message) {}
+      wait_for_subscription_writes(websocket)
+      poll_after(9_000)
+
+      receive_frame('432[{"errors":["\uDC00"]}]')
+      receive_frame('432[{"errors":[{"\uDC00":1}]}]')
+      receive_frame('432[null,"\uDC00"]')
+      poll_after(1_000)
+
+      expect(failure_notifications.pop(timeout: 5))
+        .to eq([:lightning_ticker_BTC_JPY, 'Timed out waiting for subscription acknowledgment'])
+      expect(subscription_failed).to have_received(:call).once
+    end
+
     it 'expires a runtime subscription while a heartbeat write is blocked' do
       started = Queue.new
       release = Queue.new
@@ -2109,7 +2140,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
 
     it 'rejects excess runtime subscriptions while dispatch is stalled and sends admitted commands in order' do
-      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 3)
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 3)
       error = Bitflyer::Realtime::SubscriptionCapacityError
       started = Queue.new
       resume = Queue.new
@@ -2135,7 +2166,6 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         expect { client.subscribe("excess_#{index}") {} }.to raise_error(error)
       end
 
-      expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
       expect(registry.instance_variable_get(:@pending).size).to eq(3)
       %i[first canceled second].each { |channel| expect(registry).to be_pending(channel) }
       expect(websocket.channel_names).to eq(%i[lightning_executions_BTC_JPY first canceled second])
@@ -2165,7 +2195,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
 
     it 'removes a rejected subscription while the writer queue is full and skips it on reconnect' do
-      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 1)
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 1)
       client.subscribe(:rejected) {}
       wait_for_subscription_writes(client.websocket_client)
       receive_frame('432["rejected"]')
@@ -2176,7 +2206,6 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
       pause_subscription_writer do
         client.unsubscribe(:lightning_executions_BTC_JPY)
-        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(1)
         client.unsubscribe(:rejected)
         expect(websocket.channel_callbacks).not_to have_key(:rejected)
         expect(websocket.channel_names).not_to include(:rejected)
@@ -2196,7 +2225,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
 
     it 'keeps the order book registered when its unsubscribe commands exceed capacity' do
-      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
       book = client.order_book(product_code: 'BTC_JPY')
       wait_for_subscription_writes(websocket)
       receive_frame('432[null]')
@@ -2214,7 +2243,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
 
     it 'reuses a canceled order book subscription slot for an unsubscribe when the queue is full' do
-      stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
       delta = :lightning_board_BTC_JPY
       snapshot = :lightning_board_snapshot_BTC_JPY
       client.subscribe(delta) {}
@@ -2225,10 +2254,9 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         client.order_book(product_code: 'BTC_JPY')
         client.unsubscribe(delta)
         client.subscribe(:other) {}
-        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
 
         client.release_order_book(product_code: 'BTC_JPY')
-        expect(registry.instance_variable_get(:@subscription_commands).size).to eq(2)
+        expect { client.subscribe(:excess) {} }.to raise_error(Bitflyer::Realtime::SubscriptionCapacityError)
         expect(websocket.channel_names).not_to include(delta, snapshot)
       end
 
@@ -2245,9 +2273,9 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         end
       end
 
-      expect(registry.instance_variable_get(:@subscription_commands)).to be_empty
       expect(registry.instance_variable_get(:@pending).size).to eq(0)
       expect(registry).not_to be_pending(:lightning_ticker_BTC_JPY)
+      expect(transport).not_to have_received(:send).with(/"subscribe","lightning_ticker_BTC_JPY"/)
       expect(websocket.channel_names).to eq([:lightning_executions_BTC_JPY])
       expect(transport).not_to have_received(:send).with(/"unsubscribe"/)
     end
@@ -2407,7 +2435,6 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
       expect(websocket.channel_names).to match_array(channels)
       channels.each { |channel| expect(registry).to be_awaiting_acknowledgment(channel) }
-      expect(registry.instance_variable_get(:@subscription_commands)).to be_empty
       expect(registry).not_to be_setup_acknowledged
       expect(connection).not_to have_received(:reset_backoff)
       expect(ready).not_to have_received(:call)
@@ -2909,7 +2936,21 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(ready_notifications.pop(timeout: 5)).to be(true)
   end
 
-  it 'discards commented snapshots before updating the book or dispatching callbacks' do
+  context 'when decimal precision is configured' do
+    let(:client) { described_class.new(host: host, key: key, secret: secret, decimal_class: BigDecimal) }
+
+    it 'preserves event decimals alongside comment markers in strings' do
+      events = Queue.new
+      client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| events << message }
+      receive_frame('0{}')
+      receive_frame('431[null]')
+      receive_frame('42["lightning_ticker_BTC_JPY",{"note":"//text","ltp":0.1234567890123456789}]')
+
+      expect(events.pop(timeout: 5)).to eql('note' => '//text', 'ltp' => BigDecimal('0.1234567890123456789'))
+    end
+  end
+
+  it 'discards malformed snapshots before updating the book or dispatching callbacks' do
     events = Queue.new
     book = client.order_book(product_code: 'BTC_JPY')
     client.subscribe(channel_name: :lightning_board_snapshot_BTC_JPY) { |message| events << message }
@@ -2918,10 +2959,15 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     receive_frame('432[null]')
 
     snapshot = { 'bids' => [{ 'price' => 8, 'size' => 1 }], 'asks' => [] }
-    ['/*bad*/', "//bad\n"].each do |comment|
-      receive_frame(%(42["lightning_board_snapshot_BTC_JPY",#{comment}#{snapshot.to_json}]))
+    subscriptions = client.instance_variable_get(:@subscriptions)
+    allow(subscriptions).to receive(:deliver).and_call_original
+    body = snapshot.to_json.delete_prefix('{')
+    ['/*bad*/{', "//bad\n{", '{"extra":["\uDC00"],', '{"\uDC00":1,'].each do |prefix|
+      receive_frame(%(42["lightning_board_snapshot_BTC_JPY",#{prefix}#{body}]))
       expect(book.current).to be_nil
     end
+
+    expect(subscriptions).not_to have_received(:deliver)
 
     snapshot['note'] = 'quoted " //ok /*ok*/'
     receive_frame("42#{['lightning_board_snapshot_BTC_JPY', snapshot].to_json}")
@@ -3288,9 +3334,40 @@ describe Bitflyer::Realtime::WebSocketClient, 'debug logging' do
   context 'with the default debug setting' do
     subject(:client) { described_class.new(host: 'wss://example.test', key: 'key', secret: 'secret') }
 
+    it 'delivers ticker events without passing packet or event diagnostics to debug_log' do
+      received = Queue.new
+      client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |message| received << message }
+      %w[0{} 430[null] 431[null]].each { |data| client.handle_message(payload: double(data: data)) }
+
+      allow(client).to receive(:debug_log).and_call_original
+      client.handle_message(payload: double(data: '42["lightning_ticker_BTC_JPY",{"ltp":123}]'))
+
+      expect(received.pop(timeout: 5)).to eq('ltp' => 123)
+      expect(client).not_to have_received(:debug_log)
+    end
+
     it 'keeps errors off stdout' do
       expect { client.handle_error(error: IOError.new('connection closed')) }.not_to output.to_stdout
     end
+  end
+
+  it 'discards malformed events without logging their contents and delivers the next valid event' do
+    order = { 'order_id' => 'dummy-private-order' }
+    valid_event = ['child_order_events', [order]]
+    malformed_events = [[valid_event], [order], 'child_order_events']
+    received = Queue.new
+
+    logs = capture_debug_logs do
+      client.subscribe(channel_name: :child_order_events) { |message| received << message }
+      %w[0{} 430[null] 431[null]].each { |data| client.handle_message(payload: double(data: data)) }
+      (malformed_events + [valid_event]).each do |event|
+        client.handle_message(payload: double(data: "42#{event.to_json}"))
+      end
+    end
+
+    expect(logs.join).not_to include('dummy-private-order')
+    expect(logs.grep(/Received event on/)).to eq(['Received event on child_order_events'.inspect])
+    expect(received.pop(timeout: 5)).to eq([order])
   end
 
   %w[child_order_events parent_order_events].each do |channel_name|

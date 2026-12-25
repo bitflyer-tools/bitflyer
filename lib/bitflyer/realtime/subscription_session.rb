@@ -85,40 +85,24 @@ module Bitflyer
       end
 
       def acknowledge_subscription(id, socket, &decode)
-        result = @registry.lock.synchronize do
-          return unless @connection.transport.equal?(socket)
-
+        processed = process_subscription_results(socket) do
           sequence = SocketIOProtocol.subscription_sequence(id, @registry.next_subscription_sequence)
           return unless sequence
 
           outcome = @registry.acknowledge(sequence, &decode)
-          update_order_book_subscription(*outcome) if outcome.is_a?(Array)
-          outcome
-        end
-        return unless result
-        return close_subscription_timeout(socket) unless result.is_a?(Array)
+          return unless outcome
 
-        channel, error = result
-        @notifications.failure(socket, channel, error)
-        finish_setup(socket)
+          outcome.is_a?(Array) ? [outcome] : outcome
+        end
+        finish_setup(socket) if processed
       end
 
       def expire(socket)
-        expired = @registry.lock.synchronize do
-          return unless @connection.transport.equal?(socket)
+        process_subscription_results(socket) do
+          next :expired if @registry.expire_setup_subscriptions
+          return unless socket.open?
 
-          if @registry.expire_setup_subscriptions
-            :setup_timeout
-          else
-            return unless socket.open?
-
-            @registry.expire_runtime_subscriptions.each { |channel| @feeds.invalidate_feed(channel) }
-          end
-        end
-        return close_subscription_timeout(socket) if expired.is_a?(Symbol)
-
-        expired.each do |channel|
-          @notifications.failure(socket, channel, SubscriptionRegistry::RUNTIME_TIMEOUT_ERROR)
+          @registry.expire_runtime_subscriptions
         end
       end
 
@@ -219,11 +203,29 @@ module Bitflyer
         @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
-          @feeds.route(channel, messages) { |delta| order_book_feed_state(channel, delta) }
+          @feeds.route(channel, messages) { |feed| @registry.subscription_state(feed) }
           return unless callback_channel_ready?(channel)
 
           @registry.token(channel)
         end
+      end
+
+      def process_subscription_results(socket)
+        results = @registry.lock.synchronize do
+          return unless @connection.transport.equal?(socket)
+
+          outcomes = yield
+          next :expired if outcomes.is_a?(Symbol)
+
+          outcomes.each { |channel, error| update_order_book_subscription(channel, error) }
+        end
+        if results.is_a?(Symbol)
+          close_subscription_timeout(socket)
+          return false
+        end
+
+        results.each { |channel, error| @notifications.failure(socket, channel, error) }
+        true
       end
 
       def update_order_book_subscription(channel, error)
@@ -234,15 +236,7 @@ module Bitflyer
         end
       end
 
-      def order_book_feed_state(channel, delta)
-        acknowledged = @registry.acknowledged?(channel)
-        return unless acknowledged || @registry.pending?(channel)
-        return :ready if @registry.acknowledged?(delta)
-
-        :staged if @registry.awaiting_acknowledgment?(delta) && (channel == delta || acknowledged)
-      end
-
-      def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.to_s)
+      def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.name)
 
       def subscription_allowed?(channel) = @session_authenticated || !private_channel?(channel)
 

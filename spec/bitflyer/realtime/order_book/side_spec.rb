@@ -94,11 +94,24 @@ RSpec.describe Bitflyer::Realtime::OrderBook.const_get(:Side) do
     expect(side.best.size).to eq(3)
   end
 
+  it 'applies size changes without materializing update keys or modifying the index' do
+    original = side.ordered_levels
+    allow(side).to receive(:level_updates).and_wrap_original do |build, delta|
+      build.call(delta).tap { |updates| expect(updates).not_to receive(:keys) }
+    end
+    expect(side).not_to receive(:update_index)
+
+    expect(side.update(levels([3, 2], 2) + levels([1]) + levels([4], 0))).to eq(2)
+    expect(side.ordered_levels.map(&:size)).to eq([2, 2, 1])
+    expect(side.ordered_levels.last).to equal(original.last)
+    expect(original.map(&:size)).to eq([1, 1, 1])
+  end
+
   it 'checks final depth before changing levels or cached depth' do
     stub_const('Bitflyer::Realtime::OrderBook::MAX_LEVELS_PER_SIDE', 3)
     expect { described_class.new(levels(1..4), descending: true) }.to raise_error(ArgumentError, /exceeds/)
     original = side.ordered_levels
-    [levels([4]), levels([4, 5]) + levels([3], 0)].each do |delta|
+    [levels([4]), levels([3], 2) + levels([4, 5]) + levels([2], 0)].each do |delta|
       expect { side.update(delta) }.to raise_error(ArgumentError, /exceeds/)
       expect(side.ordered_levels).to equal(original)
       expect(side.best).to equal(original.first)

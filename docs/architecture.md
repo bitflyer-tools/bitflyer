@@ -11,6 +11,11 @@ This guide describes `master`. For the published gem (2.1.0), see the
 Start with [`lib/bitflyer.rb`](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer.rb). It exposes the three client
 factories and shows how callers enter the HTTP and realtime APIs.
 
+HTTP and realtime clients share a JSON parser that rejects unpaired Unicode
+surrogates in strings and object keys. HTTP preserves the original response
+body. Realtime ignores malformed setup and event packets before changing
+session state, updating order books, or dispatching callbacks.
+
 ## HTTP requests
 
 The [public client](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/http/public.rb) and
@@ -50,7 +55,11 @@ subscriptions to [`WebSocketClient`](https://github.com/bitflyer-tools/bitflyer/
   If a ping worker cannot start, the monitor still checks pong and subscription deadlines and retries on the next tick.
   A pong received at or after its deadline leaves the timeout pending so the monitor can close the transport.
 - [Subscription registry](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_registry.rb)
-  tracks callbacks and acknowledgment deadlines. The
+  tracks callbacks and schedules the writer.
+  [Pending subscriptions](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/pending_subscriptions.rb)
+  tracks acknowledgment deadlines. The
+  [command queue](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_command_queue.rb)
+  preserves FIFO order and checks batch capacity after accounting for canceled commands. The
   [subscription session](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/subscription_session.rb)
   coordinates subscriptions, readiness, and routing for the active transport.
 - [Callback dispatcher](https://github.com/bitflyer-tools/bitflyer/blob/master/lib/bitflyer/realtime/callback_dispatcher.rb)
