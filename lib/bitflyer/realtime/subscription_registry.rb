@@ -53,8 +53,10 @@ module Bitflyer
       def next_subscription_sequence = @pending.next_sequence
       def pending?(channel) = !@pending.by_channel(channel).nil?
 
-      def awaiting_acknowledgment?(channel)
-        !!@pending.by_channel(channel)&.started?
+      def awaiting_acknowledgment?(channel) = subscription_state(channel) == :started
+
+      def subscription_state(channel)
+        acknowledged?(channel) ? :acknowledged : @pending.by_channel(channel)&.state
       end
 
       def token(channel)

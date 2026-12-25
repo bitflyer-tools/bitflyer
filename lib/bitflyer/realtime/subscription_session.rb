@@ -203,7 +203,7 @@ module Bitflyer
         @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
-          @feeds.route(channel, messages) { |delta| order_book_feed_state(channel, delta) }
+          @feeds.route(channel, messages) { |feed| @registry.subscription_state(feed) }
           return unless callback_channel_ready?(channel)
 
           @registry.token(channel)
@@ -234,14 +234,6 @@ module Bitflyer
         else
           @feeds.invalidate_feed(channel)
         end
-      end
-
-      def order_book_feed_state(channel, delta)
-        acknowledged = @registry.acknowledged?(channel)
-        return unless acknowledged || @registry.pending?(channel)
-        return :ready if @registry.acknowledged?(delta)
-
-        :staged if @registry.awaiting_acknowledgment?(delta) && (channel == delta || acknowledged)
       end
 
       def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.name)
