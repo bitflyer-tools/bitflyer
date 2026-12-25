@@ -171,8 +171,6 @@ module Bitflyer
       def self.encode_subscription: (subscription_command) -> String
       def self.acknowledge_subscription: (SubscriptionSession, Integer | String, String, Transport?) -> void
       def self.subscription_sequence: (Integer | String, Integer) -> Integer?
-      private def self.valid_unicode?: (untyped) -> bool
-      private def self.reject_comments: (String) -> void
       private def self.valid_heartbeat_value?: (untyped, Integer, Integer) -> bool
     end
 
@@ -187,12 +185,12 @@ module Bitflyer
       @dispatcher: CallbackDispatcher
       @key: String?
       @secret: String?
-      @log: realtime_logger
+      @log: realtime_logger?
       @session_deadline: session_deadline
       @decimal_class: Class?
       @authentication_state: (:queued | :sending)?
 
-      def initialize: (ConnectionLifecycle, Heartbeat, SubscriptionSession, CallbackDispatcher, [String?, String?], realtime_logger, ?decimal_class: Class?) -> void
+      def initialize: (ConnectionLifecycle, Heartbeat, SubscriptionSession, CallbackDispatcher, [String?, String?], realtime_logger?, ?decimal_class: Class?) -> void
       def opened: () -> void
       def reset: () -> void
       def replace: () -> void

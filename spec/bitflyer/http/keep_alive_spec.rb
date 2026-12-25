@@ -28,16 +28,36 @@ describe 'HTTPS connection reuse' do
     @server_thread&.join
   end
 
-  it 'reuses one connection across a polling gap and concurrent requests, then closes it on demand' do
+  it 'reuses the connection after 10 idle seconds and reconnects after a longer gap' do
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { now }
+
+    serve do
+      closed = with_socket do |socket|
+        2.times { respond(socket) }
+        socket.gets
+      end
+      with_socket { |socket| respond(socket) }
+      closed
+    end
+
+    expect(client.ticker).to eq('status' => 'ok')
+    now += 10
+    expect(client.ticker).to eq('status' => 'ok')
+    now += 11
+    expect(client.ticker).to eq('status' => 'ok')
+    expect(server_result).to be_nil
+  end
+
+  it 'reuses one connection across concurrent requests, then closes it on demand' do
     serve do
       with_socket do |socket|
-        4.times { respond(socket) }
+        3.times { respond(socket) }
         socket.gets
       end
     end
 
-    expect(client.ticker).to eq('status' => 'ok')
-    sleep 3
     expect(client.ticker).to eq('status' => 'ok')
     requests = Array.new(2) { Thread.new { client.ticker } }
     expect(requests.map(&:value)).to eq([{ 'status' => 'ok' }] * 2)
@@ -616,6 +636,31 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  %w[gzip x-gzip deflate].each do |encoding|
+    context "with an empty #{encoding} response" do
+      it 'rejects a missing fixed-length stream' do
+        serve_encoded_response(encoding, "Content-Length: 0\r\n\r\n")
+        expect { client.ticker }.to raise_error(Zlib::BufError)
+      end
+
+      it 'rejects a missing chunked stream' do
+        serve_encoded_response(encoding, "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+        expect { client.ticker }.to raise_error(Zlib::BufError)
+      end
+
+      it 'decodes a complete stream with empty content' do
+        compressed = encoding == 'deflate' ? Zlib.deflate('') : Zlib.gzip('')
+        serve_encoded_response(encoding, "Content-Length: #{compressed.bytesize}\r\n\r\n#{compressed}")
+        expect(client.ticker).to eq('')
+      end
+
+      it 'skips decompression when the response has no body' do
+        serve_encoded_response(encoding, "\r\n", '204 No Content')
+        expect(client.ticker).to be_nil
+      end
+    end
+  end
+
   context 'with concatenated gzip members' do
     let(:markets) { [{ 'product_code' => 'BTC_JPY' }, { 'product_code' => 'ETH_JPY' }] }
     let(:first_member) { Zlib.gzip('[{"product_code":"BTC_JPY"},') }
@@ -825,6 +870,15 @@ describe 'HTTPS connection reuse' do
       buffer.string.dup
     end
     "#{headers}Content-Encoding: gzip\r\nContent-Length: #{buffer.string.bytesize}\r\n\r\n#{prefix}"
+  end
+
+  def serve_encoded_response(encoding, payload, status = '200 OK')
+    serve do
+      with_socket do |socket|
+        read_request(socket)
+        socket.write("HTTP/1.1 #{status}\r\nContent-Encoding: #{encoding}\r\n#{payload}")
+      end
+    end
   end
 
   def write_deflate_chunks(socket, chunks)

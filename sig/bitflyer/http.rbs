@@ -77,8 +77,6 @@ module Bitflyer
       def close_session: () -> void
 
       def parse_body: (String? body) -> untyped
-
-      def slash_outside_string?: (String body) -> bool
     end
   end
 end

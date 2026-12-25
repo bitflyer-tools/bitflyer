@@ -80,9 +80,9 @@ module Bitflyer
         true
       end
 
-      def expire_runtime_request(channel)
+      def expire_runtime_request(channel, now = @clock.call)
         deadline = @runtime_deadlines[channel]
-        return unless deadline && @clock.call >= deadline
+        return unless deadline && now >= deadline
 
         remove(channel)
         true
@@ -90,9 +90,7 @@ module Bitflyer
 
       def expire_runtime
         now = @clock.call
-        expired = @runtime_deadlines.filter_map { |channel, deadline| channel if now >= deadline }
-        expired.each { |channel| remove(channel) }
-        expired
+        @runtime_deadlines.each_key.select { |channel| expire_runtime_request(channel, now) }
       end
     end
   end

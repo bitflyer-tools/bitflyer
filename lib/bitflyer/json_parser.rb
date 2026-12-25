@@ -1,0 +1,57 @@
+# frozen_string_literal: true
+
+require 'json'
+
+module Bitflyer
+  module JsonParser
+    # Skip pairs of literal backslashes before checking the remaining escape.
+    INVALID_ESCAPE = %r{(?<!\\)(?:\\\\)*+\\(?!["\\/bfnrt]|u\h{4})}
+
+    def self.parse(json, decimal_class: nil)
+      raise JSON::ParserError, 'Invalid JSON escape' if INVALID_ESCAPE.match?(json.b)
+
+      if json.include?('/') && slash_outside_string?(json.b)
+        raise JSON::ParserError, 'Unexpected slash outside JSON string'
+      end
+
+      validate_surrogates(json) if json.include?('\u')
+      value = JSON.parse(json, decimal_class:)
+      raise JSON::ParserError, 'Invalid Unicode in JSON string' unless valid_unicode?(value)
+
+      value
+    end
+
+    # Some parsers combine a high surrogate with any following Unicode escape.
+    # Skip escaped backslashes and valid pairs before matching lone surrogates.
+    def self.validate_surrogates(json)
+      json.scan(/\\\\|\\uD[89AB]\h{2}\\uD[C-F]\h{2}|(\\uD[89A-F]\h{2})/i) do |unpaired,|
+        raise JSON::ParserError, 'Unpaired Unicode surrogate' if unpaired
+      end
+    end
+    private_class_method :validate_surrogates
+
+    def self.valid_unicode?(value)
+      case value
+      when String then value.valid_encoding?
+      when Array then value.all? { |item| valid_unicode?(item) }
+      when Hash then value.all? { |key, item| key.valid_encoding? && valid_unicode?(item) }
+      else true
+      end
+    end
+    private_class_method :valid_unicode?
+
+    # Some JSON parsers accept comments, but JSON only allows slashes inside strings.
+    def self.slash_outside_string?(body)
+      quoted = false
+      prefix = body[0..body.rindex('/')].to_s
+      prefix.scan(%r{\\.|["/]}m) do |token|
+        return true if token == '/' && !quoted
+
+        quoted = !quoted if token == '"'
+      end
+      false
+    end
+    private_class_method :slash_outside_string?
+  end
+  private_constant :JsonParser
+end

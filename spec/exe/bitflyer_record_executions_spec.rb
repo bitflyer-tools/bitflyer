@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'bigdecimal'
 require 'bitflyer'
 require 'io/wait'
 require 'json'
@@ -43,10 +42,16 @@ describe 'exe/bitflyer-record-executions' do
 
       if ENV['CALLBACK_OVERFLOW']
         def STDERR.write_nonblock(message, ...)
-          if message.include?('Callback queue overflow') && !@waited
-            @waited = true
+          return super unless message.include?('Callback queue overflow')
+
+          warn 'Overflow write attempted' if ENV['STOP_ON_OVERFLOW']
+          @attempts = @attempts.to_i + 1
+          if @attempts == 1
+            Process.kill('TERM', Process.pid) if ENV['STOP_ON_OVERFLOW']
             return :wait_writable
           end
+          return :wait_writable if ENV['STOP_ON_OVERFLOW'] == 'blocked'
+
           super
         end
       end
@@ -174,6 +179,7 @@ describe 'exe/bitflyer-record-executions' do
         class Bitflyer::Realtime::Client
           def ready=(_callback)
             websocket_client.emit_message(json: STDIN.gets)
+            Process.kill('TERM', Process.pid) if ENV['STOP_AFTER_EVENT']
           end
         end
 
@@ -181,14 +187,25 @@ describe 'exe/bitflyer-record-executions' do
       RUBY
     end
 
-    it 'records distinct decimal prices and sizes as JSON numbers in arrival order' do
+    it 'reports an oversized batch dropped immediately before the first poll' do
+      run_recorder(env: { 'STOP_AFTER_EVENT' => '1' }) do |input, _output, error, process|
+        input.puts JSON.generate(['lightning_executions_BTC_JPY', [{ payload: 'x' * (8 * 1024 * 1024) }]])
+        expect(process.value).to be_success
+        expect(error.read.lines.grep(/Callback queue overflow/)).to contain_exactly(
+          include('possible data gap')
+        )
+      end
+    end
+
+    it 'preserves decimal tokens and escaped strings byte for byte in arrival order' do
       run_recorder do |input, output, _error, process|
-        event = '["lightning_executions_BTC_JPY",[' \
-                '{"id":2,"price":123456789.12345677,"size":0.123456789012345678},' \
-                '{"id":1,"price":123456789.12345678,"size":0.123456789012345679}]]'
-        input.puts event
-        records = Array.new(2) { JSON.parse(output.readline, decimal_class: BigDecimal) }
-        expect(records).to eq(JSON.parse(event, decimal_class: BigDecimal).last)
+        records = [
+          '{"id":2,"price":123456789.12345677,"size":0.123456789012345678,"payload":"a\n\"b\""}',
+          '{"id":1,"price":123456789.12345678,"size":0.1234567890123456790}',
+          '{"id":3,"price":1.2300E+07,"size":4.5678901234567890123e-10}'
+        ]
+        input.puts %(["lightning_executions_BTC_JPY",[#{records.join(',')}]])
+        records.each { |record| expect(output.readline).to eq("#{record}\n") }
         Process.kill('TERM', process.pid)
         expect(process.value).to be_success
         expect(output.read).to be_empty
@@ -266,6 +283,22 @@ describe 'exe/bitflyer-record-executions' do
       expect(process.value).to be_success
       expect(output.read).to be_empty
       expect(error.read).to eq("Stub client shut down\n")
+    end
+  end
+
+  %w[writable blocked].each do |state|
+    it "retries a pending overflow once on shutdown when stderr is #{state}" do
+      env = { 'BLOCK_STDOUT' => '1', 'CALLBACK_OVERFLOW' => '1', 'STOP_ON_OVERFLOW' => state }
+      run_recorder(env:) do |input, _output, error, process|
+        input.puts
+        expect(process.join(2)).not_to be_nil
+        expect(process.value).to be_success
+        diagnostics = error.read
+        expect(diagnostics.lines.grep(/Overflow write attempted|Stub client shut down/).map(&:chomp)).to eq(
+          ['Overflow write attempted', 'Stub client shut down', 'Overflow write attempted']
+        )
+        expect(diagnostics.scan('Callback queue overflow').size).to eq(state == 'writable' ? 1 : 0)
+      end
     end
   end
 

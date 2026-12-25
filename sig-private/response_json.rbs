@@ -1,7 +1,0 @@
-module Bitflyer
-  module ResponseJSON
-    INVALID_ESCAPE: Regexp
-
-    def self.parse: (String source, ?decimal_class: Class?) -> untyped
-  end
-end

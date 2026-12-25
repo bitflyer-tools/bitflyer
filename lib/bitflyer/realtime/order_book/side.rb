@@ -40,10 +40,13 @@ module Bitflyer
 
         def merge_level(entry)
           key = validated_price_key(entry)
-          return 0 unless key && changed?(key, entry)
+          return 0 unless key
+
+          existing = @levels[key]
+          return 0 unless changed?(existing, entry)
 
           if entry.fetch('size').positive?
-            unless @levels.key?(key)
+            unless existing
               check_depth(@levels.size + 1)
               @index.add(key)
             end
@@ -57,18 +60,33 @@ module Bitflyer
 
         def merge_levels(levels)
           updates = level_updates(levels)
-          updates.keep_if { |key, entry| changed?(key, entry) }
-          return 0 if updates.empty?
+          # @type var additions: Array[price_key]
+          additions = []
+          # @type var removals: Array[price_key]
+          removals = []
+          keep_upserts!(updates, additions, removals)
 
-          upserts, removals = updates.keys.partition { |key| updates.fetch(key).fetch('size').positive? }
-          additions = upserts.reject { |key| @levels.key?(key) }
           depth = @levels.size
           check_depth(depth + additions.size - removals.size)
-
           removals.each { |key| @levels.delete(key) }
-          upserts.each { |key| @levels[key] = build_level(updates.fetch(key)) }
-          update_index(additions, removals, depth)
-          updates.size
+          updates.each { |key, entry| @levels[key] = build_level(entry) }
+          update_index(additions, removals, depth) unless additions.empty? && removals.empty?
+          updates.size + removals.size
+        end
+
+        def keep_upserts!(updates, additions, removals)
+          updates.keep_if do |key, entry|
+            existing = @levels[key]
+            next false unless changed?(existing, entry)
+
+            if entry.fetch('size').positive?
+              additions << key unless existing
+              true
+            else
+              removals << key
+              false
+            end
+          end
         end
 
         def update_index(additions, removals, previous_depth)
@@ -83,8 +101,7 @@ module Bitflyer
           additions.each { |key| @index.add(key) }
         end
 
-        def changed?(key, entry)
-          existing = @levels[key]
+        def changed?(existing, entry)
           return entry.fetch('size').positive? unless existing
 
           !existing.price.eql?(entry.fetch('price')) || !existing.size.eql?(entry.fetch('size'))
