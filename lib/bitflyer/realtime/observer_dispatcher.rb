@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'fifo_worker'
+
 module Bitflyer
   module Realtime
     class ObserverDispatcher
@@ -7,19 +9,21 @@ module Bitflyer
 
       def initialize
         @lock = Mutex.new
-        @wakeup = ConditionVariable.new
         @stopping = false
         @pending = []
+        @worker = FifoWorker.new(@lock, @pending, stopping: -> { @stopping }) do |(_, observer, payload)|
+          deliver(observer, payload)
+        end
       end
 
       def dispatch(transport, observer, payload)
         @lock.synchronize do
-          start_worker unless @worker
-          return if @pending.size >= MAX_PENDING
+          @worker.enqueue do
+            return if @pending.size >= MAX_PENDING
 
-          @stopping = false
-          @pending << [transport, observer, payload]
-          @wakeup.signal
+            @stopping = false
+            @pending << [transport, observer, payload]
+          end
         end
       rescue ThreadError
         nil
@@ -31,39 +35,11 @@ module Bitflyer
           return unless @pending.empty?
 
           @stopping = true
-          @wakeup.signal
+          @worker.wake
         end
       end
 
       private
-
-      def start_worker
-        @worker = Thread.new { drain }
-      end
-
-      def drain
-        loop do
-          notification = next_notification
-          break unless notification
-
-          _, observer, payload = notification
-          deliver(observer, payload)
-        end
-      ensure
-        @lock.synchronize do
-          if @worker.equal?(Thread.current)
-            @worker = nil
-            start_worker unless @pending.empty?
-          end
-        end
-      end
-
-      def next_notification
-        @lock.synchronize do
-          @wakeup.wait(@lock) while @pending.empty? && !@stopping
-          @pending.shift
-        end
-      end
 
       def deliver(observer, payload)
         observer.call(payload)

@@ -1,0 +1,27 @@
+module Bitflyer
+  module Realtime
+    interface _FifoQueue[Entry]
+      def empty?: () -> bool
+      def shift: () -> Entry?
+    end
+
+    class FifoWorker[Entry]
+      @lock: Mutex
+      @queue: _FifoQueue[Entry]
+      @stopping: ^() -> bool?
+      @deliver: ^(Entry) -> void
+      @wakeup: Thread::ConditionVariable
+      @thread: Thread?
+
+      def initialize: (Mutex, _FifoQueue[Entry], stopping: ^() -> bool?) { (Entry) -> void } -> void
+      def enqueue: () { () -> void } -> void
+      def wake: () -> void
+
+      private
+
+      def start: () -> void
+      def drain: () -> void
+      def next_entry: () -> Entry?
+    end
+  end
+end

@@ -40,8 +40,8 @@ module Bitflyer
           @subscriptions.subscribed_callback(channel, token, socket)
         end
         @subscriptions = SubscriptionSession.new(@connection, registry, OrderBookFeeds.new, @dispatcher, log)
-        @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret], log,
-                                        decimal_class:)
+        @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret],
+                                        debug ? log : nil, decimal_class:)
         start(debug)
       end
 
