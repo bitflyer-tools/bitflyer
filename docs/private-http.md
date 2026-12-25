@@ -118,7 +118,8 @@ Both datasets accept these optional arguments:
 | `--max-pages N` | Non-negative integer limiting the number of pages | Fetch up to 10 pages. |
 
 Set both `BITFLYER_API_KEY` and `BITFLYER_API_SECRET` to nonblank values for
-an API key with read access to the chosen endpoint. With `--max-pages 0`, the
+an API key with read access to the chosen endpoint. Credentials and codes that
+contain only Unicode whitespace count as blank. With `--max-pages 0`, the
 command still requires credentials but writes only the CSV header and makes
 no HTTP requests. A successful export can reach its page limit while older
 records are still available.
@@ -148,8 +149,8 @@ current permissions.
 The command writes a header even if there are no records. Rows follow API response
 order. The product for executions and the currency for balance history come from
 the command line. Values for `--product-code` and `--currency-code` must start
-with a character other than `-` after leading whitespace. Missing response fields
-produce empty cells.
+with a character other than `-` after leading Unicode whitespace. Missing response
+fields produce empty cells.
 Formula-like text from the API or command line gets a leading apostrophe so
 spreadsheet imports can treat it as literal text. Numeric values such as negative
 balance adjustments retain their original representation, including trailing
