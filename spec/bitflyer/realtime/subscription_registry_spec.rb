@@ -76,12 +76,15 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
 
     it 'accepts acknowledgments only after the write starts' do
       expect(registry).not_to be_awaiting_acknowledgment(:ticker)
+      expect(registry.subscription_state(:ticker)).to eq(:queued)
       expect(registry.acknowledge(0) { [nil] }).to be_nil
       expect(registry).not_to be_setup_acknowledged
 
       writes.first.call
       expect(registry).to be_awaiting_acknowledgment(:ticker)
+      expect(registry.subscription_state(:ticker)).to eq(:started)
       expect(registry.acknowledge(0) { [nil] }).to eq([:ticker, nil])
+      expect(registry.subscription_state(:ticker)).to eq(:acknowledged)
       expect(registry).to be_setup_acknowledged
     end
 
@@ -148,7 +151,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
   end
 
   it 'replays on the replacement while the old session writer is still blocked' do
-    stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+    stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
     replacement = instance_double(Bitflyer::Realtime::Transport)
     started = Queue.new
     resume = Queue.new
@@ -203,7 +206,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       @now += 9_999
       expect(registry.expire_runtime_subscriptions).to be_empty
       @now += 1
-      expect(registry.expire_runtime_subscriptions).to eq([:ticker])
+      expect(registry.expire_runtime_subscriptions).to eq([[:ticker, described_class::RUNTIME_TIMEOUT_ERROR]])
       expect(registry.acknowledge(1) { [nil] }).to be_nil
       expect(registry).to be_setup_acknowledged
       registry.queue_subscription(:ticker, transport)
@@ -216,7 +219,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
   end
 
   it 'rejects an oversized cancellation without changing acknowledged, pending, or queued subscriptions' do
-    stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+    stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
     registry.lock.synchronize { registry.setup(%i[first second pending], transport) }
     drain(registry)
     commands.clear
@@ -239,7 +242,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
   end
 
   it 'uses slots freed in the same cancellation batch for unsubscribe commands' do
-    stub_const('Bitflyer::Realtime::SubscriptionRegistry::COMMAND_LIMIT', 2)
+    stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
     registry.lock.synchronize { registry.setup([:active], transport) }
     drain(registry)
     commands.clear
@@ -272,7 +275,6 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       registry.cancel_subscriptions([:canceled], transport)
     end
 
-    expect(registry.instance_variable_get(:@subscription_commands).size).to eq(4)
     drain(registry)
 
     expect(commands).to eq([
@@ -309,9 +311,16 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       @now += 10_000
       error = described_class::RUNTIME_TIMEOUT_ERROR
       expect(registry.acknowledge(4) { raise 'Decoded an expired acknowledgment' }).to eq([:late, error])
-      expect(registry.expire_runtime_subscriptions).to eq([:polled])
+      expect(registry.expire_runtime_subscriptions).to eq([[:polled, error]])
       expect(registry.expire_runtime_subscriptions).to be_empty
+      expect(registry).to be_acknowledged(:accepted)
+      registry.cancel_subscriptions(%i[late polled], transport)
     end
+    drain(registry)
+    expect(commands.last(2)).to eq([
+      [transport, [:unsubscribe, :late, nil]],
+      [transport, [:unsubscribe, :polled, nil]]
+    ])
   end
 
   it 'clears started runtime deadlines when the setup deadline invalidates pending subscriptions' do

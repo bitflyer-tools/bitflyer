@@ -41,6 +41,23 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
   end
 
+  it 'allows observer delivery while a market data callback is blocked' do
+    observers = Bitflyer::Realtime::ObserverDispatcher.new
+    callback = lambda do |_message|
+      started << true
+      resume.pop
+    end
+    allow(resolve_callback).to receive(:call).and_return(callback)
+    dispatcher.enqueue_callback(:ticker, token, 'blocked', transport)
+    resume << true
+    expect(started.pop(timeout: 5)).to be(true)
+
+    observers.dispatch(transport, ->(payload) { received << payload }, :observed)
+    expect(Array.new(2) { received.pop(timeout: 5) }).to eq(%i[running observed])
+  ensure
+    observers.discard(transport)
+  end
+
   it 'delivers the next queued callback on the same worker when the diagnostic thread cannot start' do
     described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
     allow(Thread).to receive(:new).and_call_original
@@ -197,6 +214,21 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     resume << true
 
     expect(Array.new(7) { received.pop(timeout: 5) }).to eq([:running, 1, :failure, :ready, 2, 10, :done])
+  end
+
+  it 'admits only recorder batches that fit the remaining byte budget' do
+    json = '[{"price":100.2500,"size":1.230e-08}]'
+    batch = JSON.parse(json, decimal_class: Bitflyer::Realtime::ExecutionDecimal)
+    stub_const('Bitflyer::Realtime::CallbackQueue::CALLBACK_PAYLOAD_LIMIT', (2 * json.bytesize) - 1)
+
+    dispatcher.enqueue_callback(:executions, token, batch, transport)
+    expect(dispatcher.take_callback_overflow).to be(false)
+    dispatcher.enqueue_callback(:executions, token, batch, transport)
+    expect(dispatcher.take_callback_overflow).to be(true)
+    dispatcher.enqueue_ready(transport) { received << :ready }
+    resume << true
+
+    expect(Array.new(3) { received.pop(timeout: 5) }).to eq([:running, batch, :ready])
   end
 
   it 'stops sizing repeated oversized payloads before visiting their remaining values' do
@@ -426,7 +458,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
       expect(worker.join(5)).to eq(worker)
 
       dispatcher.enqueue_callback(:ticker, token, 'later', transport)
-      expect(dispatcher.instance_variable_get(:@callback_worker)).to be_nil
+      expect(dispatcher.instance_variable_get(:@callback_worker).instance_variable_get(:@thread)).to be_nil
       expect(received).to be_empty
     end
   end

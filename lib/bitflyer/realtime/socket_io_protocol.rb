@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'json'
+require_relative '../json_parser'
 
 module Bitflyer
   module Realtime
@@ -14,8 +14,7 @@ module Bitflyer
       private_constant :AUTHENTICATION_ID, :FIRST_SUBSCRIPTION_ID, :MAX_PING_INTERVAL_MS, :MAX_PING_TIMEOUT_MS
 
       def self.parse_json(json, decimal_class: nil)
-        reject_comments(json) if json.include?('/')
-        JSON.parse(json, decimal_class:)
+        JsonParser.parse(json, decimal_class:)
       end
 
       def self.decode_setup(json)
@@ -56,16 +55,6 @@ module Bitflyer
         end
         id - FIRST_SUBSCRIPTION_ID if id >= FIRST_SUBSCRIPTION_ID
       end
-
-      # Older JSON parsers accept comments. A slash is only valid inside a string.
-      def self.reject_comments(json)
-        quoted = false
-        json.scan(%r{\\.|["/]}) do |token|
-          quoted = !quoted if token == '"'
-          raise JSON::ParserError, 'Unexpected slash outside JSON string' if token == '/' && !quoted
-        end
-      end
-      private_class_method :reject_comments
 
       def self.valid_heartbeat_value?(value, minimum, maximum)
         value.is_a?(Numeric) && value.finite? && value.between?(minimum, maximum)

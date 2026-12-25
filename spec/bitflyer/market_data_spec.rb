@@ -265,6 +265,34 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(0.0)
   end
 
+  it 'sums changing fractional runs exactly across representations and integer sizes' do
+    sizes = [2**53, 0.1, '0.10', 0.2, 0.2, -(2**53), '-0.3', -0.3]
+    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0)
+  end
+
+  it 'counts repeated sizes independently in interleaved buckets' do
+    records = [
+      execution(1, '2026-12-03T00:00:00Z', 100, 0.1),
+      execution(2, '2026-12-03T00:01:00Z', 100, 0.2),
+      execution(3, '2026-12-03T00:00:00Z', 100, 0.1),
+      execution(4, '2026-12-03T00:01:00Z', 100, '0.20'),
+      execution(5, '2026-12-03T00:00:00Z', 100, 0.1),
+      execution(6, '2026-12-03T00:00:00Z', 100, 0.2),
+      execution(7, '2026-12-03T00:01:00Z', 100, 0.2)
+    ]
+
+    expect(described_class.ohlcv(records, interval: 60).map { |candle| candle.fetch(:volume) }).to eq([0.5, 0.6])
+  end
+
+  it 'allows overflowing fractional runs to cancel before final conversion' do
+    sizes = [1e308, 1e308, -1e308, -1e308, 0.1, 0.1]
+    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.2)
+  end
+
   it 'converts each consecutive run of equal float sizes once per traversal' do
     sizes = [0.1, 0.1, 0.2, 0.2, 0.1, 1, 0.1, '-1.9', 0.1]
     records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
@@ -357,7 +385,7 @@ describe Bitflyer::MarketData do
   end
 
   it 'raises when individually finite sizes sum to a nonfinite candle volume' do
-    [Float::MAX.to_i, '1e308'].each do |size|
+    [Float::MAX.to_i, 1e308, '1e308'].each do |size|
       record = execution(1, '2026-12-03T00:00:00Z', 100, size)
       expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eq(size.to_f)
       expect { described_class.ohlcv([record, record], interval: 60) }.to raise_error(ArgumentError, /candle volume/)

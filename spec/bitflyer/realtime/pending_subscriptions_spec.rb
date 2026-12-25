@@ -58,7 +58,7 @@ RSpec.describe Bitflyer::Realtime::PendingSubscriptions do
     pending.enqueue(:queued)
     runtime = pending.enqueue(:runtime)
     pending.start_write?(runtime)
-    [:@by_id, :@ids_by_channel].each do |name|
+    %i[@by_id @ids_by_channel].each do |name|
       index = pending.instance_variable_get(name)
       %i[each each_key each_value values filter_map].each { |method| expect(index).not_to receive(method) }
     end
