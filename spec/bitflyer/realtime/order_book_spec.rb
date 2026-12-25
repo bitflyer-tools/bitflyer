@@ -46,6 +46,24 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     frame("42#{[channel, sides].to_json}", handlers)
   end
 
+  def with_blocked_watchlist_write(id)
+    started = Queue.new
+    release = Queue.new
+    allow(transport).to receive(:send).with(%(42#{id}["subscribe","watchlist"])) do |_, &before_write|
+      before_write.call
+      started << true
+      release.pop
+      true
+    end
+
+    client.subscribe(:watchlist)
+    expect(started.pop(timeout: 5)).to be(true)
+    yield
+  ensure
+    release.close
+    wait_for_subscription_writes(client.websocket_client)
+  end
+
   context 'when the runtime subscription writer cannot start' do
     let(:websocket) { client.websocket_client }
     let(:registry) { subscription_registry(websocket) }
@@ -708,32 +726,48 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
   end
 
   it 'discards snapshots received while the delta subscription is queued behind another write' do
-    started = Queue.new
-    release = Queue.new
-    allow(transport).to receive(:send).with('422["subscribe","watchlist"]') do |_, &before_write|
-      before_write.call
-      started << true
-      release.pop
-      true
-    end
-
     client.subscribe(snapshot)
     frame('0{}')
     frame('431[null]')
-    client.subscribe(:watchlist)
-    expect(started.pop(timeout: 5)).to be(true)
-    book
-    board(snapshot, bids: [[100, 1]])
-    release.close
+    with_blocked_watchlist_write(2) do
+      book
+      board(snapshot, bids: [[100, 1]])
+    end
     frame('433[null]')
 
     expect(book).not_to be_ready
     expect(book.current).to be_nil
     board(snapshot, bids: [[99, 2]])
     expect(book.current.best_bid).to have_attributes(price: 99, size: 2)
-  ensure
-    release.close
-    wait_for_subscription_writes(client.websocket_client)
+  end
+
+  it 'ignores snapshots while the replacement subscription is queued and the explicit delta subscription survives' do
+    raw = Queue.new
+    client.board_btc_jpy = ->(message) { raw << message }
+    book
+    frame('0{}')
+    frame('431[null]')
+    frame('432[null]')
+    board(snapshot, bids: [[101, 1]])
+    expect(book).to be_ready
+
+    fresh = with_blocked_watchlist_write(3) do
+      client.release_order_book(product_code: 'BTC_JPY')
+      replacement = client.order_book(product_code: 'BTC_JPY')
+      board(snapshot, bids: [[100, 1]])
+      expect(replacement).not_to be_ready
+      expect(replacement.current).to be_nil
+      replacement
+    end
+
+    expect(transport).to have_received(:send).with('424["subscribe","lightning_board_snapshot_BTC_JPY"]').once
+    board(snapshot, bids: [[99, 2]])
+    expect(fresh).to be_ready
+    expect(fresh.current.best_bid).to have_attributes(price: 99, size: 2)
+    board(delta, bids: [[99, 3]])
+    expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 99, 'size' => 3 }])
+    expect(fresh.current.best_bid.size).to eq(3)
+    expect(book.current).to be_nil
   end
 
   it 'waits for the delta acknowledgement while an existing snapshot callback keeps receiving updates' do

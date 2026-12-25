@@ -2,6 +2,7 @@ module Bitflyer
   module Realtime
     PUBLIC_EVENT_PREFIXES: Hash[Symbol, String]
 
+    type subscription_state = :queued | :started | :acknowledged
     type subscription_command = [:subscribe, Symbol, Integer] | [:unsubscribe, Symbol, nil]
 
     class PendingSubscriptions
@@ -89,6 +90,7 @@ module Bitflyer
       def acknowledged?: (Symbol) -> bool
       def pending?: (Symbol) -> bool
       def awaiting_acknowledgment?: (Symbol) -> bool
+      def subscription_state: (Symbol) -> subscription_state?
       def token: (Symbol) -> Object?
       def callback: (Symbol, Object?) -> message_callback?
       def setup: (Array[Symbol], Transport?) -> void
@@ -159,7 +161,6 @@ module Bitflyer
       def message_token: (Symbol, Array[untyped], Transport?) -> Object?
       def process_subscription_results: (Transport?) { () -> (Array[[Symbol, untyped]] | :expired) } -> bool?
       def update_order_book_subscription: (Symbol, untyped) -> void
-      def order_book_feed_state: (Symbol, Symbol) -> (:ready | :staged)?
       def private_channel?: (Symbol) -> bool
       def subscription_allowed?: (Symbol) -> bool
       def callback_channel_ready?: (Symbol) -> bool
@@ -203,13 +204,20 @@ module Bitflyer
       def register: (String) { (Symbol, Symbol) -> void } -> OrderBook::Handle
       def channels_for: (String) -> [Symbol, Symbol]?
       def release: (String) -> [Symbol, Symbol]?
-      def route: (Symbol, Array[untyped]) { (Symbol) -> (:ready | :staged)? } -> void
+      def route: (Symbol, Array[untyped]) { (Symbol) -> subscription_state? } -> void
 
       private
 
+      def feed_state: (Symbol, Symbol) { (Symbol) -> subscription_state? } -> (:ready | :staged)?
       def product_channels: (String) -> [Symbol, Symbol]
       def validate_channels: (Symbol, Symbol) -> void
       def register_order_book: (Symbol, Symbol) -> OrderBook
+    end
+
+    class ExecutionDecimal < Data
+      attr_reader token: String
+      def self.new: (String) -> instance
+      def to_json: (*untyped) -> String
     end
 
     class CallbackPayloadSize
@@ -225,6 +233,7 @@ module Bitflyer
 
       private
 
+      def encoded_size: (untyped) -> Integer
       def measure_value: (untyped) -> void
       def measure_array: (Array[untyped]) -> void
       def measure_object: (Hash[String, untyped]) -> void

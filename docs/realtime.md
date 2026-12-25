@@ -139,6 +139,9 @@ A single writer preserves execution order. While it writes a batch, the
 recorder buffers up to 1,024 additional batches or 8 MiB of NDJSON, whichever
 limit is reached first. If a new batch would exceed either limit, the recorder
 drops that entire batch and warns of an output queue overflow on stderr.
+After the client stops accepting callbacks, the recorder checks both queues
+for drops one last time and makes one nonblocking attempt to report each
+pending warning.
 The recorder does not backfill missing trades. If a batch is not an array of
 JSON objects, the recorder rejects the entire batch before writing any of it,
 reports the error on stderr, and exits with a nonzero status. A reported
@@ -150,9 +153,14 @@ client-wide flag for market-data callbacks dropped by either queue budget.
 The flag combines drops across channels and persists across reconnects until read.
 
 Read up to 1,000 newline-terminated execution records into one-minute candles.
-The example skips an unterminated final line and raises a parse error on malformed
-JSON in any newline-terminated line it reads. It uses the default `JSON.parse`
-because `ohlcv` accepts only `Integer` or `Float` prices. This can round decimal
+The example skips an unterminated final line and passes each complete record
+to `JSON.parse`. Any parse error from the installed JSON parser propagates to
+the caller. Some parser versions accept comments outside JSON strings. With
+those versions, an otherwise valid execution containing a comment contributes
+to the candle.
+
+The example uses the default `JSON.parse` settings because `ohlcv` accepts
+only `Integer` or `Float` prices. This can round decimal
 prices and sizes during replay, even when the recording retains every digit.
 
 ```ruby

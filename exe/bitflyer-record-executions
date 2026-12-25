@@ -7,12 +7,6 @@ require 'json'
 require 'time'
 
 class ExecutionRecorder
-  # JSON.parse supplies a validated number token, safe to emit without quotes.
-  Decimal = Data.define(:token) do
-    def to_json(*) = token
-  end
-  private_constant :Decimal
-
   CHUNK_BYTES = 16 * 1024
   MAX_PENDING_BYTES = 8 * 1024 * 1024
   MAX_PENDING_BATCHES = 1024
@@ -35,11 +29,12 @@ class ExecutionRecorder
   def run
     %w[INT TERM].each { |signal| Signal.trap(signal) { @stop << :stop } }
     log("Connecting for #{@channel}")
-    client = Bitflyer.realtime_client(decimal_class: Decimal)
+    client = Bitflyer.realtime_client(decimal_class: Bitflyer::Realtime::ExecutionDecimal)
     record(client)
     raise @failure if @failure
   ensure
     client&.shutdown
+    report_overflows(client) if client
   end
 
   private
@@ -47,7 +42,7 @@ class ExecutionRecorder
   def record(client)
     writer = Thread.new { handle_callback { drain_output } }
     subscribe(client)
-    report_overflows_until_stopped(client)
+    report_overflows(client) until @stop.pop(timeout: 0.1)
   ensure
     @state_lock.synchronize do
       @stopped = true
@@ -56,12 +51,9 @@ class ExecutionRecorder
     writer&.join
   end
 
-  def report_overflows_until_stopped(client)
-    callback_pending = output_pending = false
-    until @stop.pop(timeout: 0.1)
-      callback_pending = overflow_warning_blocked?('Callback') if client.take_callback_overflow || callback_pending
-      output_pending = overflow_warning_blocked?('Output') if take_output_overflow || output_pending
-    end
+  def report_overflows(client)
+    @callback_pending = overflow_warning_blocked?('Callback') if client.take_callback_overflow || @callback_pending
+    @output_pending = overflow_warning_blocked?('Output') if take_output_overflow || @output_pending
   end
 
   def overflow_warning_blocked?(queue)
