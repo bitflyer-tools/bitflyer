@@ -29,7 +29,7 @@ module Bitflyer
               inflate_members(inflater, chunk, &block)
             end
           end
-          inflater.finish if inflater.total_in.positive? && !inflater.finished?
+          inflater.finish unless result.nil? || inflater.finished?
           result
         ensure
           inflater.close

@@ -636,6 +636,31 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  %w[gzip x-gzip deflate].each do |encoding|
+    context "with an empty #{encoding} response" do
+      it 'rejects a missing fixed-length stream' do
+        serve_encoded_response(encoding, "Content-Length: 0\r\n\r\n")
+        expect { client.ticker }.to raise_error(Zlib::BufError)
+      end
+
+      it 'rejects a missing chunked stream' do
+        serve_encoded_response(encoding, "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+        expect { client.ticker }.to raise_error(Zlib::BufError)
+      end
+
+      it 'decodes a complete stream with empty content' do
+        compressed = encoding == 'deflate' ? Zlib.deflate('') : Zlib.gzip('')
+        serve_encoded_response(encoding, "Content-Length: #{compressed.bytesize}\r\n\r\n#{compressed}")
+        expect(client.ticker).to eq('')
+      end
+
+      it 'skips decompression when the response has no body' do
+        serve_encoded_response(encoding, "\r\n", '204 No Content')
+        expect(client.ticker).to be_nil
+      end
+    end
+  end
+
   context 'with concatenated gzip members' do
     let(:markets) { [{ 'product_code' => 'BTC_JPY' }, { 'product_code' => 'ETH_JPY' }] }
     let(:first_member) { Zlib.gzip('[{"product_code":"BTC_JPY"},') }
@@ -845,6 +870,15 @@ describe 'HTTPS connection reuse' do
       buffer.string.dup
     end
     "#{headers}Content-Encoding: gzip\r\nContent-Length: #{buffer.string.bytesize}\r\n\r\n#{prefix}"
+  end
+
+  def serve_encoded_response(encoding, payload, status = '200 OK')
+    serve do
+      with_socket do |socket|
+        read_request(socket)
+        socket.write("HTTP/1.1 #{status}\r\nContent-Encoding: #{encoding}\r\n#{payload}")
+      end
+    end
   end
 
   def write_deflate_chunks(socket, chunks)
