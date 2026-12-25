@@ -500,7 +500,23 @@ their subscription on the current connection. Both steps are required again afte
 
 #### Connection status monitoring
 
-The `ready` callback is called when the `realtime_client` is ready to receive events (after the socket connection is established, the optional authentication has succeeded, and the channels have been subscribed). If connection is lost, the client invalidates the session and delivers `disconnected` on a separate thread. Automatic reconnection can proceed while that callback runs. When the connection is restored and the server acknowledges all subscriptions for that setup, `ready` is called again. If the server rejects a setup subscription, `subscription_failed` receives the channel name as a symbol and the server error. That setup skips `ready`.
+The `ready` callback signals that connection setup is complete. After optional
+authentication, the client takes the list of eligible channels registered at
+that point and waits for the server to acknowledge those subscriptions. If
+the list is empty, setup can finish immediately.
+
+A channel added while those acknowledgments are pending counts as a runtime
+subscription. It can still be pending when `ready` runs, and its acknowledgment
+does not trigger another `ready`. Use `subscription_failed` to monitor
+[watchlist changes](#update-a-watchlist). If the server rejects a setup
+subscription, `subscription_failed` receives the channel name as a symbol and
+the server error. That setup skips `ready`.
+
+If the connection is lost, the client invalidates the session and delivers
+`disconnected` on a separate thread. Automatic reconnection can proceed while
+that callback runs. On reconnect, the client repeats setup with the currently
+registered channels and calls `ready` again when setup succeeds.
+
 During an outage, retry delays increase exponentially, with jitter and a 30-second cap. The retry delay resets once the server acknowledges all remaining setup subscriptions,
 including any rejected setup channels that are retried successfully on the same connection.
 If setup finishes before registration, assigning `ready` delivers the pending notification synchronously, once per connection.
@@ -670,7 +686,7 @@ update_watchlist.call(%w[ETH_JPY XRP_JPY])
 
 ```ruby
 client = Bitflyer.realtime_client
-client.ready = -> { p "Client is ready to receive events" }
+client.ready = -> { p "Connection setup complete" }
 client.disconnected = ->(error) { p "Client got disconnected" }
 client.subscription_failed = ->(channel, error) { p [channel, error] }
 ```
