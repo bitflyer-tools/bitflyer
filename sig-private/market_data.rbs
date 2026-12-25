@@ -25,11 +25,15 @@ module Bitflyer
       @low: price
       @close: price
       @volume: volume
+      @pending_size: Rational?
+      @pending_count: Integer
 
       def initialize: (Time, Integer, price, volume) -> void
       def add: (Time, Integer, price, volume) -> void
       def candle: (Time) -> candle
 
+      private def add_volume: (volume) -> void
+      private def total_volume: () -> volume
       private def before_first?: (Time, Integer) -> bool
       private def after_last?: (Time, Integer) -> bool
     end

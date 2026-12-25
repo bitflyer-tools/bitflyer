@@ -251,12 +251,11 @@ describe 'exe/bitflyer-export' do
   [
     %w[executions --product-code BTC_JPY],
     %w[balance-history --currency-code JPY]
-  ].each do |dataset, *options|
-    { 'null' => { id: nil }, 'missing' => {} }.each do |kind, record|
-      it "reports a #{kind} ID in #{dataset} and keeps only rows from completed pages" do
+  ].each do |args|
+    { 'missing' => {}, 'null' => { id: nil } }.each do |kind, record|
+      it "reports a #{kind} ID in #{args.first} and keeps only rows from completed pages" do
         env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => JSON.generate([{ id: 41 }, record]))
-        command = [RbConfig.ruby, '-e', history_page_stub, '--', exe, dataset, *options]
-        stdout, stderr, status = Open3.capture3(env, *command)
+        stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *args)
 
         expect(status.exitstatus).to eq(1)
         rows = CSV.parse(stdout, headers: true)
@@ -269,6 +268,12 @@ describe 'exe/bitflyer-export' do
 
   [
     %w[unknown],
+    %w[--version=CSV],
+    %w[--version=foo],
+    %w[executions --version=CSV],
+    %w[executions --version=foo],
+    %w[balance-history --version=CSV],
+    %w[balance-history --version=foo],
     %w[executions],
     %w[executions --currency-code JPY],
     %w[executions --product-code BTC_JPY --count 0],
@@ -276,8 +281,8 @@ describe 'exe/bitflyer-export' do
     %w[executions --product-code BTC_JPY --max-pages -1],
     %w[executions --product-code BTC_JPY extra]
   ].each do |args|
-    it "rejects invalid arguments (#{args.join(' ')}) before writing CSV" do
-      stdout, stderr, status = run_export(*args)
+    it "rejects invalid arguments (#{args.join(' ')}) before creating the client" do
+      stdout, stderr, status = run_export(*args, env: credentials.merge('EXPORT_TEST_NO_CLIENT' => '1'))
 
       expect(status.exitstatus).to eq(2)
       expect(stdout).to be_empty

@@ -7,12 +7,6 @@ require 'json'
 require 'time'
 
 class ExecutionRecorder
-  # JSON.parse supplies a validated number token, safe to emit without quotes.
-  Decimal = Data.define(:token) do
-    def to_json(*) = token
-  end
-  private_constant :Decimal
-
   CHUNK_BYTES = 16 * 1024
   private_constant :CHUNK_BYTES
 
@@ -32,25 +26,22 @@ class ExecutionRecorder
   def run
     %w[INT TERM].each { |signal| Signal.trap(signal) { @stop << :stop } }
     log("Connecting for #{@channel}")
-    client = Bitflyer.realtime_client(decimal_class: Decimal)
+    client = Bitflyer.realtime_client(decimal_class: Bitflyer::Realtime::ExecutionDecimal)
     subscribe(client)
-    report_overflows_until_stopped(client)
+    report_overflow(client) until @stop.pop(timeout: 0.1)
     @state_lock.synchronize { @stopped = true }
     @output_lock.synchronize { @state_lock.synchronize { raise @failure if @failure } }
   ensure
     client&.shutdown
+    report_overflow(client) if client
   end
 
   private
 
-  def report_overflows_until_stopped(client)
-    pending = false
-    until @stop.pop(timeout: 0.1)
-      pending = client.take_callback_overflow || pending
-      next unless pending
+  def report_overflow(client)
+    return unless client.take_callback_overflow || @overflow_pending
 
-      pending = log("Callback queue overflow (possible data gap) for #{@channel}") == :wait_writable
-    end
+    @overflow_pending = log("Callback queue overflow (possible data gap) for #{@channel}") == :wait_writable
   end
 
   def subscribe(client)
@@ -87,7 +78,7 @@ class ExecutionRecorder
     executions.each do |execution|
       break if stopped?
 
-      line = "#{JSON.generate(execution)}\n"
+      line = JSON.generate(execution) << "\n"
       if chunk.bytesize + line.bytesize > CHUNK_BYTES
         write_chunk(chunk)
         chunk = line

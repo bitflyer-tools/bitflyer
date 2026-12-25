@@ -67,7 +67,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
   end
 
   def observer_worker
-    transport.instance_variable_get(:@observer_dispatcher).instance_variable_get(:@worker)
+    dispatcher = transport.instance_variable_get(:@observer_dispatcher)
+    dispatcher.instance_variable_get(:@worker).instance_variable_get(:@thread)
   end
 
   ['430[null]', '430["denied"]'].each do |early_ack|

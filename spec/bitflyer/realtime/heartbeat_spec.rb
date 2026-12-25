@@ -38,34 +38,13 @@ RSpec.describe Bitflyer::Realtime::Heartbeat do
 
   it 'expires the pong deadline while a later frame is still being written' do
     transport = Bitflyer::Realtime::Transport.new
-    socket = double('socket', close: nil)
-    driver = instance_double(WebSocket::Driver, state: :open, close: nil)
-    transport.instance_variable_set(:@socket, socket)
-    transport.instance_variable_set(:@driver, driver)
-    allow(driver).to receive(:text) do |data|
-      transport.write(data)
-      true
-    end
-
-    lock = Mutex.new
-    connection = instance_double(Bitflyer::Realtime::ConnectionLifecycle, transport: transport, inactive?: false)
-    allow(connection).to receive(:synchronize) { |&block| lock.synchronize(&block) }
-    heartbeat = described_class.new(connection, ->(_) {})
+    stalled = Queue.new
+    resume = Queue.new
+    stall_write_after_ping(transport, stalled, resume)
+    heartbeat = heartbeat_for(transport)
     now = 0
     allow(Process).to receive(:clock_gettime).and_call_original
     allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond) { now }
-
-    stalled = Queue.new
-    resume = Queue.new
-    allow(socket).to receive(:write).with('2') do
-      transport.queue_text('later')
-      1
-    end
-    allow(socket).to receive(:write).with('later') do
-      stalled << true
-      resume.pop
-      5
-    end
 
     heartbeat.setup(interval_ms: 1, timeout_ms: 100)
     now = 1
@@ -84,5 +63,34 @@ RSpec.describe Bitflyer::Realtime::Heartbeat do
   ensure
     resume&.close
     writer&.join(5)
+  end
+
+  def heartbeat_for(transport)
+    lock = Mutex.new
+
+    connection = instance_double(Bitflyer::Realtime::ConnectionLifecycle, transport: transport, inactive?: false)
+    allow(connection).to receive(:synchronize) { |&block| lock.synchronize(&block) }
+    described_class.new(connection, ->(_) {})
+  end
+
+  def stall_write_after_ping(transport, stalled, resume)
+    socket = double('socket', close: nil)
+    driver = instance_double(WebSocket::Driver, state: :open, close: nil)
+    transport.instance_variable_set(:@socket, socket)
+    transport.instance_variable_set(:@driver, driver)
+    allow(driver).to receive(:text) do |data|
+      transport.write(data)
+      true
+    end
+
+    allow(socket).to receive(:write).with('2') do
+      transport.queue_text('later')
+      1
+    end
+    allow(socket).to receive(:write).with('later') do
+      stalled << true
+      resume.pop
+      5
+    end
   end
 end

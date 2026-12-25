@@ -112,16 +112,12 @@ module Bitflyer
       type notification = [Transport, observer, untyped]
 
       @lock: Mutex
-      @wakeup: Thread::ConditionVariable
       @stopping: bool
       @pending: Array[notification]
-      @worker: Thread?
+      @worker: FifoWorker[notification]
 
       private
 
-      def start_worker: () -> void
-      def drain: () -> void
-      def next_notification: () -> notification?
       def deliver: (observer, untyped) -> void
     end
   end
