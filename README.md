@@ -695,7 +695,13 @@ remove it. A feed still in use by an order book stays subscribed.
 When calling these methods directly on `WebSocketClient`, pass the channel as a
 `Symbol` with the `channel_name:` keyword.
 
+Run this example in a terminal. Wait for BTC/JPY and ETH/JPY tickers, then
+press Enter to replace BTC/JPY with XRP/JPY while keeping ETH/JPY active.
+Press Enter again to stop.
+
 ```ruby
+require 'bitflyer'
+
 client = Bitflyer.realtime_client
 watchlist = []
 
@@ -709,9 +715,16 @@ update_watchlist = lambda do |product_codes|
   watchlist = product_codes
 end
 
-update_watchlist.call(%w[BTC_JPY ETH_JPY])
-# Call again when the user changes the watchlist.
-update_watchlist.call(%w[ETH_JPY XRP_JPY])
+begin
+  update_watchlist.call(%w[BTC_JPY ETH_JPY])
+  puts 'Press Enter to switch from BTC_JPY to XRP_JPY.'
+  $stdin.gets
+  update_watchlist.call(%w[ETH_JPY XRP_JPY])
+  puts 'Press Enter to stop.'
+  $stdin.gets
+ensure
+  client.shutdown
+end
 ```
 
 #### Monitor connection status
