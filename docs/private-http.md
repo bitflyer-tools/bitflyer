@@ -87,7 +87,8 @@ Both streaming methods fetch pages on demand and use the lowest ID on each
 page as the next exclusive `before` cursor. Each ID must be an integer.
 Before yielding any rows from a page, the iterator raises
 `Bitflyer::HTTP::NullHistoryIdError` for a null ID or
-`Bitflyer::HTTP::InvalidHistoryIdError` for a missing ID or any other non-integer ID.
+`Bitflyer::HTTP::InvalidHistoryIdError` for a non-object record, a missing ID,
+or any other non-integer ID.
 If the lowest ID is at or above `before`, iteration stops. Otherwise, any ID
 at or above `before` or at or below `after` raises `Bitflyer::HTTP::HistoryIdRangeError`
 before the iterator yields any rows from that page.
@@ -151,10 +152,10 @@ the command line. Values for `--product-code` and `--currency-code` must start
 with a character other than `-` after leading whitespace. Missing optional response
 fields produce empty cells.
 
-Both datasets require an integer `id` on every record for pagination. If any
-record lacks `id`, the command reports the missing ID on stderr and exits with
-status 1 before writing any rows from that page. Rows from earlier pages remain
-in the CSV.
+Both datasets require each record to be a JSON object with an integer `id`.
+If a record fails validation, the command reports the problem on stderr and
+exits with status 1 before writing any rows from that page. Rows from earlier
+pages remain in the CSV.
 
 Formula-like text from the API or command line gets a leading apostrophe so
 spreadsheet imports can treat it as literal text. Numeric values such as negative
