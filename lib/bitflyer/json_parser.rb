@@ -29,11 +29,19 @@ module Bitflyer
       case value
       when String then value.valid_encoding?
       when Array then value.all? { |item| valid_unicode?(item) }
-      when Hash then value.all? { |key, item| key.valid_encoding? && valid_unicode?(item) }
+      when Hash then valid_object_unicode?(value)
       else true
       end
     end
     private_class_method :valid_unicode?
+
+    def self.valid_object_unicode?(value)
+      value.each_pair do |key, item|
+        return false unless key.valid_encoding? && valid_unicode?(item)
+      end
+      true
+    end
+    private_class_method :valid_object_unicode?
 
     # Some JSON parsers accept comments, but JSON only allows slashes inside strings.
     def self.slash_outside_string?(body)
