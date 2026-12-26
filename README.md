@@ -422,7 +422,7 @@ the last completed page. Records from earlier pages have already been yielded.
 | Page content | Exception |
 | --- | --- |
 | The response is not an array | `TypeError` |
-| A record lacks the `id` key | `KeyError` |
+| A record lacks the `id` key | `Bitflyer::HTTP::InvalidHistoryIdError` |
 | An ID is `null` | `Bitflyer::HTTP::NullHistoryIdError` |
 | An ID has any other non-integer value | `Bitflyer::HTTP::InvalidHistoryIdError` |
 
