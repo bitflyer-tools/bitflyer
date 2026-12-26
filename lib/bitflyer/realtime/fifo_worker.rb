@@ -13,7 +13,8 @@ module Bitflyer
 
       # Both operations run under the dispatcher's lock.
       def enqueue
-        start unless @thread&.alive?
+        return unless @thread&.alive? || start
+
         yield
         wake
       end
@@ -26,6 +27,8 @@ module Bitflyer
 
       def start
         @thread = Thread.new { drain }
+      rescue ThreadError
+        nil
       end
 
       def drain

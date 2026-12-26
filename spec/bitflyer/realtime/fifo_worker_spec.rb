@@ -38,6 +38,16 @@ RSpec.describe Bitflyer::Realtime.const_get(:FifoWorker) do
     expect(Array.new(3) { received.pop(timeout: 5) }).to eq(%i[first second third])
   end
 
+  it 'skips the entry when startup fails and retries on the next enqueue' do
+    allow(Thread).to receive(:new).and_raise(ThreadError)
+    enqueue { received << :dropped }
+    expect(pending).to be_empty
+
+    allow(Thread).to receive(:new).and_call_original
+    enqueue { received << :next }
+    expect(received.pop(timeout: 5)).to eq(:next)
+  end
+
   it 'wakes the same idle thread for the next entry' do
     enqueue { received << Thread.current }
     thread = received.pop(timeout: 5)
