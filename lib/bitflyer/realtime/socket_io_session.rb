@@ -83,8 +83,8 @@ module Bitflyer
       end
 
       def authentication_succeeded?(json)
-        arguments = SocketIOProtocol.parse_json(json)
-        arguments.is_a?(Array) && !arguments.empty? && arguments.first.nil?
+        arguments = SocketIOProtocol.decode_acknowledgment(json)
+        !arguments.nil? && !arguments.empty? && arguments.first.nil?
       rescue JSON::ParserError
         false
       end
