@@ -4,7 +4,12 @@ require 'json'
 
 module Bitflyer
   module JsonParser
+    # Skip pairs of literal backslashes before checking the remaining escape.
+    INVALID_ESCAPE = %r{(?<!\\)(?:\\\\)*+\\(?!["\\/bfnrt]|u\h{4})}
+
     def self.parse(json, decimal_class: nil)
+      raise JSON::ParserError, 'Invalid JSON escape' if INVALID_ESCAPE.match?(json.b)
+
       if json.include?('/') && slash_outside_string?(json.b)
         raise JSON::ParserError, 'Unexpected slash outside JSON string'
       end

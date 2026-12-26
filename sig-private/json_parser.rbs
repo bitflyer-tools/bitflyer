@@ -1,5 +1,7 @@
 module Bitflyer
   module JsonParser
+    INVALID_ESCAPE: Regexp
+
     def self.parse: (String, ?decimal_class: Class?) -> untyped
     private def self.validate_surrogates: (String) -> void
     private def self.valid_unicode?: (untyped) -> bool

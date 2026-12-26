@@ -91,6 +91,22 @@ describe Bitflyer::HTTP::Connection do
       end
     end
 
+    context 'when a JSON key contains an unknown escape' do
+      let(:response_body) { '[{"\id":123}]' }
+
+      it 'preserves the original body instead of creating a pagination cursor' do
+        expect(connection.get('/v1/executions').body).to eq(response_body)
+      end
+    end
+
+    context 'when JSON contains escaped backslashes, quotes and Unicode escapes' do
+      let(:response_body) { '["\\\\q","\"","\u0061"]' }
+
+      it 'decodes each escape once' do
+        expect(connection.get('/v1/example').body).to eq(['\q', '"', 'a'])
+      end
+    end
+
     context 'when the JSON parser accepts comments by default' do
       before do
         allow(JSON).to receive(:parse).and_wrap_original do |parse, source, **options|
