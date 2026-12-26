@@ -20,8 +20,10 @@ module Bitflyer
       private
 
       def start_worker(notification)
-        @worker = Thread.new { drain(notification) }
         @pending = nil
+        @worker = Thread.new { drain(notification) }
+      rescue ThreadError
+        nil
       end
 
       def drain(notification)
