@@ -258,7 +258,9 @@ describe 'exe/bitflyer-export' do
         stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *args)
 
         expect(status.exitstatus).to eq(1)
-        expect(CSV.parse(stdout, headers: true).map { |row| row.values_at('id', 'price') }).to eq([['42', nil]])
+        rows = CSV.parse(stdout, headers: true)
+        expect(rows['id']).to eq(['42'])
+        expect(rows['price']).to eq([nil])
         expect(stderr).to eq("bitflyer-export: bitFlyer history page contains a #{kind} ID\n")
       end
     end

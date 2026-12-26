@@ -152,9 +152,9 @@ with a character other than `-` after leading whitespace. Missing optional respo
 fields produce empty cells.
 
 Both datasets require an integer `id` on every record for pagination. If any
-record lacks `id`, the command reports the missing ID on stderr and exits with
-status 1 before writing any rows from that page. Rows from earlier pages remain
-in the CSV.
+record lacks an `id`, the command reports the missing ID on stderr and exits
+with status 1 without writing any rows from that page. Rows from earlier
+pages remain on stdout.
 
 Formula-like text from the API or command line gets a leading apostrophe so
 spreadsheet imports can treat it as literal text. Numeric values such as negative
