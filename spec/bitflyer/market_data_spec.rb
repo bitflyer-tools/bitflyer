@@ -88,9 +88,10 @@ describe Bitflyer::MarketData do
 
   it 'parses each consecutive run of equal timestamp strings once per traversal' do
     first = '2026-12-03T00:00:00Z'
-    second = '2026-12-03T00:01:00Z'
+    second = '2026-12-03T00:01:00.123Z'
     records = [first, first.dup, second, second.dup, first].map.with_index { |date, id| execution(id, date, 100, 1) }
 
+    expect(Time).not_to receive(:iso8601)
     expect(described_class).to receive(:execution_time).with(first).exactly(4).times.and_call_original
     expect(described_class).to receive(:execution_time).with(second).twice.and_call_original
 
@@ -141,14 +142,29 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(executions, interval: 60)).to eq(expected)
   end
 
-  %w[2026-02-29T00:00:00Z 2026-04-31T00:00:00+09:00].each do |timestamp|
+  it 'orders UTC milliseconds between adjacent nanoseconds across time zones' do
+    records = [
+      execution(2, '2024-02-29T23:59:59.007Z', 102, 1),
+      execution(1, '2024-02-29T23:59:59.007000001Z', 103, 1),
+      execution(3, '2024-03-01T08:59:59.006999999+09:00', 101, 1)
+    ]
+    expected = [{ start: Time.utc(2024, 2, 29, 23, 59), open: 101, high: 103, low: 101, close: 103, volume: 3.0 }]
+
+    expect(described_class.ohlcv(records, interval: 60)).to eq(expected)
+    expect(described_class.ohlcv(records.reverse_each, interval: 60)).to eq(expected)
+  end
+
+  %w[2026-02-29T00:00:00Z 1900-02-29T00:00:00.123Z 2026-04-31T00:00:00+09:00].each do |timestamp|
     it "rejects the impossible execution date in #{timestamp}" do
       record = execution(1, timestamp, 100, 1)
       expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError)
     end
   end
 
-  %w[2026-01-01T12:34:60Z 2026-01-01T24:00:00.5Z 2026-01-01T24:00:00.000000001+09:00].each do |timestamp|
+  %w[
+    2026-01-01T12:34:60Z 2026-01-01T12:60:00.000Z 2026-01-01T24:00:00.001Z
+    2026-01-01T24:00:00.5Z 2026-01-01T24:00:00.000000001+09:00
+  ].each do |timestamp|
     it "rejects the impossible clock time in #{timestamp} before parsing the timestamp" do
       record = execution(1, timestamp, 100, 1)
       expect(Time).not_to receive(:iso8601)

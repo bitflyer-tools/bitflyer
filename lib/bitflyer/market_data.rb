@@ -57,30 +57,56 @@ module Bitflyer
     private_class_method :execution_id
 
     def self.execution_time(value)
-      unless value.is_a?(String) && value.bytesize <= 64 && !value.match?(/\.\d{10}/)
-        raise ArgumentError, 'execution timestamp must be a string of at most 64 bytes and 9 fractional digits'
-      end
-
-      timestamp = value.strip
-      date = /\A(-?\d+)-(\d{2})-(\d{2})T/i.match(timestamp)
-      unless date && Date.valid_date?(date[1].to_i, date[2].to_i, date[3].to_i, Date::GREGORIAN)
-        raise ArgumentError, 'execution timestamp must contain a valid calendar date'
-      end
-
-      clock = /\A(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?|24:00:00(?:\.0+)?)(?=Z|[+-]|\z)/i
-      raise ArgumentError, 'execution timestamp must contain a valid clock time' unless clock.match?(date.post_match)
-
-      Time.iso8601(timestamp_with_offset(timestamp))
+      ExecutionTime.parse(value)
     end
     private_class_method :execution_time
 
-    def self.timestamp_with_offset(timestamp)
-      offset = /(?:Z|[+-]\d{2}(?::?(\d{2}))?)\z/i.match(timestamp)
-      raise ArgumentError, 'execution timestamp has invalid offset minutes' if offset && offset[1].to_i > 59
+    module ExecutionTime
+      UTC_TIMESTAMP = /\A(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.(\d{3}))?Z\z/
+      INVALID_TIMESTAMP = 'execution timestamp must be a string of at most 64 bytes and 9 fractional digits'
 
-      offset ? timestamp : "#{timestamp}Z"
+      def self.parse(value)
+        raise ArgumentError, INVALID_TIMESTAMP unless value.is_a?(String) && value.bytesize <= 64
+
+        parts = UTC_TIMESTAMP.match(value)
+        return parse_iso8601(value) unless parts
+
+        year = parts[1].to_i
+        month = parts[2].to_i
+        day = parts[3].to_i
+        validate_date(year, month, day)
+        Time.utc(year, month, day, parts[4].to_i, parts[5].to_i, parts[6].to_i, parts[7].to_i * 1000)
+      end
+
+      def self.parse_iso8601(value)
+        raise ArgumentError, INVALID_TIMESTAMP if value.match?(/\.\d{10}/)
+
+        timestamp = value.strip
+        date = /\A(-?\d+)-(\d{2})-(\d{2})T/i.match(timestamp)
+        raise ArgumentError, 'execution timestamp must contain a valid calendar date' unless date
+
+        validate_date(date[1].to_i, date[2].to_i, date[3].to_i)
+        clock = /\A(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?|24:00:00(?:\.0+)?)(?=Z|[+-]|\z)/i
+        raise ArgumentError, 'execution timestamp must contain a valid clock time' unless clock.match?(date.post_match)
+
+        Time.iso8601(timestamp_with_offset(timestamp))
+      end
+
+      def self.validate_date(year, month, day)
+        return if Date.valid_date?(year, month, day, Date::GREGORIAN)
+
+        raise ArgumentError, 'execution timestamp must contain a valid calendar date'
+      end
+
+      def self.timestamp_with_offset(timestamp)
+        offset = /(?:Z|[+-]\d{2}(?::?(\d{2}))?)\z/i.match(timestamp)
+        raise ArgumentError, 'execution timestamp has invalid offset minutes' if offset && offset[1].to_i > 59
+
+        offset ? timestamp : "#{timestamp}Z"
+      end
+      private_class_method :parse_iso8601, :validate_date, :timestamp_with_offset
     end
-    private_class_method :timestamp_with_offset
+    private_constant :ExecutionTime
 
     SIZE_PATTERN = /\A[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e([+-]?[0-9]+))?\z/i
     SIZE_ERROR = 'execution size must be a finite decimal within the supported precision and exponent limits'
