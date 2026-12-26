@@ -3,6 +3,7 @@ module Bitflyer
     def self.parse: (String, ?decimal_class: Class?) -> untyped
     private def self.validate_surrogates: (String) -> void
     private def self.valid_unicode?: (untyped) -> bool
+    private def self.valid_object_unicode?: (Hash[String, untyped]) -> bool
     private def self.slash_outside_string?: (String) -> bool
   end
 end
