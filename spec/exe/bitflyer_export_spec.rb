@@ -289,6 +289,8 @@ describe 'exe/bitflyer-export' do
   end
 
   [
+    ['executions', '--product-code', "\u3000--count", '--max-pages', '0'],
+    ['balance-history', '--currency-code', "\u00A0-h", '--max-pages', '0'],
     %w[executions --product-code --max-pages],
     %w[balance-history --currency-code --count],
     %w[executions --product-code=-h],
@@ -304,8 +306,20 @@ describe 'exe/bitflyer-export' do
     end
   end
 
+  [%w[executions --product-code], %w[balance-history --currency-code]].each do |dataset, option|
+    it "rejects a blank #{option} containing Unicode whitespace before creating the client" do
+      env = credentials.merge('EXPORT_TEST_NO_CLIENT' => '1')
+      stdout, stderr, status = run_export(dataset, option, " \u3000\u00A0", '--max-pages', '0', env: env)
+
+      expect(status.exitstatus).to eq(2), stderr
+      expect(stdout).to be_empty
+      expect(stderr).to include("missing argument: #{option}")
+    end
+  end
+
   %w[BITFLYER_API_KEY BITFLYER_API_SECRET].each do |variable|
-    { 'missing' => nil, 'empty' => '', 'whitespace-only' => " \t\n" }.each do |kind, value|
+    values = { 'missing' => nil, 'empty' => '', 'whitespace-only' => " \t\n", 'Unicode whitespace' => "\u3000\u00A0" }
+    values.each do |kind, value|
       it "rejects #{kind} values for #{variable} before creating the client" do
         env = credentials.merge(variable => value, 'EXPORT_TEST_NO_CLIENT' => '1')
         stdout, stderr, status = run_export(*execution_args, env: env)
