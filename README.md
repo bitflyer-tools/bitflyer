@@ -667,10 +667,12 @@ client.executions_btc_jpy = ->(json){ p json }
 To update a watchlist on the same connection, pass the full Socket.IO channel name
 as a positional argument to the realtime client's `subscribe` and `unsubscribe` methods.
 A second callback for the same channel replaces the
-previous callback. Unsubscribing discards pending events for that subscription,
-immediately freeing their queue space, and allows any callback already running to finish.
-It also removes the channel from the subscriptions restored on reconnect. For runtime
-subscriptions, `subscription_failed` reports server rejections and acknowledgment
+previous callback. Unsubscribing discards pending market data and `subscription_failed`
+notifications for that subscription, immediately freeing their queue space. Any callback
+already running can finish. Unsubscribing also removes the channel from the subscriptions
+restored on reconnect.
+
+For runtime subscriptions, `subscription_failed` reports server rejections and acknowledgment
 timeouts. The 10-second acknowledgment deadline starts when the writer begins
 sending the request. The next connection check after the deadline reports the
 timeout if the acknowledgment is still pending. Other subscriptions stay active.

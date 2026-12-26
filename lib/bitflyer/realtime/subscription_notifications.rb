@@ -27,11 +27,13 @@ module Bitflyer
         @dispatcher.enqueue_ready(socket) { callback.call } if callback
       end
 
-      def failure(socket, channel, error)
+      def failure(socket, channel, error, guard = nil)
         callback = @subscription_failed
         return if error.nil? || !callback
 
-        @dispatcher.enqueue_failure(socket, error) { callback.call(channel, error) }
+        @dispatcher.enqueue_failure(socket, channel, error, guard) do
+          callback.call(channel, error) unless guard && !guard.call
+        end
       end
 
       private

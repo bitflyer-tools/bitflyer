@@ -90,6 +90,7 @@ module Bitflyer
       def acknowledged?: (Symbol) -> bool
       def pending?: (Symbol) -> bool
       def awaiting_acknowledgment?: (Symbol) -> bool
+      def registration_guard: (Symbol) -> (^() -> bool)?
       def subscription_state: (Symbol) -> subscription_state?
       def token: (Symbol) -> Object?
       def callback: (Symbol, Object?) -> message_callback?
@@ -164,6 +165,7 @@ module Bitflyer
       def private_channel?: (Symbol) -> bool
       def subscription_allowed?: (Symbol) -> bool
       def callback_channel_ready?: (Symbol) -> bool
+      def guarded_channel: (Symbol) -> [Symbol, (^() -> bool)?]
       def await_replay: (Thread?, Transport?) -> void
       def writer_error_handler: (Transport?) -> ^(StandardError) -> void
       def schedule_writer: (Transport?) -> Thread?
@@ -183,7 +185,7 @@ module Bitflyer
       def register_ready: (ready_callback?, Transport?) -> ready_callback?
       def mark_ready: (Transport?) -> ready_callback?
       def enqueue_ready: (Transport?, ready_callback?) -> void
-      def failure: (Transport?, Symbol, untyped) -> void
+      def failure: (Transport?, Symbol, untyped, ?(^() -> bool)?) -> void
 
       private
 
@@ -305,7 +307,7 @@ module Bitflyer
       def take_callback_overflow: () -> bool
       def enqueue_callback: (Symbol, Object, untyped, Transport?) -> void
       def enqueue_ready: (Transport?) { () -> void } -> void
-      def enqueue_failure: (Transport?, untyped) { () -> void } -> void
+      def enqueue_failure: (Transport?, Symbol, untyped, ?(^() -> bool)?) { () -> void } -> void
       def discard_channel_callbacks: (Symbol) -> void
       def notify_authentication_failure: (RuntimeError) -> void
       def dispatch_disconnected: (untyped, ?disconnected_callback?) -> void
