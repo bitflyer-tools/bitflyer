@@ -9,11 +9,20 @@ module Bitflyer
     private def self.each_timed_execution: (Enumerable[execution]) { (execution, Time) -> void } -> void
     private def self.execution_id: (untyped) -> Integer
     private def self.execution_time: (untyped) -> Time
-    private def self.timestamp_with_offset: (String) -> String
     private def self.execution_price: (untyped) -> price
     private def self.execution_size: (untyped) -> volume
     private def self.float_size: (Float) -> Rational
     private def self.validated_size_decimal: (String) -> String?
+
+    module ExecutionTime
+      UTC_TIMESTAMP: Regexp
+      INVALID_TIMESTAMP: String
+
+      def self.parse: (untyped) -> Time
+      private def self.parse_iso8601: (String) -> Time
+      private def self.validate_date: (Integer, Integer, Integer) -> void
+      private def self.timestamp_with_offset: (String) -> String
+    end
 
     class Bucket
       @first_time: Time
