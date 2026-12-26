@@ -78,6 +78,10 @@ module Bitflyer
       private_class_method :validate_bounds
 
       def self.fetch_id(entry)
+        unless entry.is_a?(Hash)
+          raise InvalidHistoryIdError, "Expected a bitFlyer history record to be a Hash, got #{entry.class}"
+        end
+
         id = entry.fetch('id') { raise InvalidHistoryIdError, 'bitFlyer history page contains a missing ID' }
         raise NullHistoryIdError, 'bitFlyer history page contains a null ID' if id.nil?
         return id if id.is_a?(Integer)
