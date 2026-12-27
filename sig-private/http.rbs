@@ -108,11 +108,14 @@ module Bitflyer
       QUOTED_STRING: Regexp
       EXTENSION: Regexp
       CHUNK_SIZE_LINE: Regexp
+      TRAILER_FIELD: Regexp
       @socket: Net::BufferedIO
 
       private
 
       def read_chunked: (untyped dest, untyped chunk_data_io) -> void
+
+      def read_trailers: () -> void
 
       def read_chunk_size: () -> Integer
 

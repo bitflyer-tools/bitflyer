@@ -56,6 +56,7 @@ module Bitflyer
       QUOTED_STRING = /"(?:[\t\x20\x21\x23-\x5b\x5d-\x7e\x80-\xff]|\\[\t\x20-\x7e\x80-\xff])*+"/n
       EXTENSION = /[ \t]*+;[ \t]*+#{TOKEN}(?:[ \t]*+=[ \t]*+(?:#{TOKEN}|#{QUOTED_STRING}))?/n
       CHUNK_SIZE_LINE = /\A([0-9a-fA-F]++)(?:#{EXTENSION})*+\r\n\z/n
+      TRAILER_FIELD = /\A#{TOKEN}:[\t\x20-\x7e\x80-\xff]*+\r\n\z/n
 
       private
 
@@ -68,7 +69,16 @@ module Bitflyer
           chunk_data_io.read(size, dest)
           raise Net::HTTPBadResponse, 'Invalid chunk data terminator' unless @socket.read(2) == "\r\n"
         end
-        loop { break if read_chunk_line == "\r\n" }
+        read_trailers
+      end
+
+      def read_trailers
+        loop do
+          line = read_chunk_line
+          return if line == "\r\n"
+
+          raise Net::HTTPBadResponse, 'Invalid trailer field' unless TRAILER_FIELD.match?(line)
+        end
       end
 
       def read_chunk_size
