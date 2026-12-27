@@ -22,7 +22,7 @@ module Bitflyer
         def before?: (price_key lhs, price_key rhs) -> bool
         def swap: (Integer pos_a, Integer pos_b) -> void
         def sift_up: (Integer idx) -> void
-        def sift_down: (Integer idx) -> void
+        def sift_down: (Integer idx, price_key key) -> void
       end
     end
   end

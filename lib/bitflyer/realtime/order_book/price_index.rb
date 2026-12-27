@@ -15,8 +15,9 @@ module Bitflyer
           @heap = keys.dup
           @positions = {}
           @ordered_keys = nil
-          @heap.each_with_index { |key, index| @positions[key] = index }
-          ((@heap.size / 2) - 1).downto(0) { |index| sift_down(index) }
+          first_leaf = @heap.size / 2
+          (first_leaf...@heap.size).each { |index| @positions[@heap.fetch(index)] = index }
+          (first_leaf - 1).downto(0) { |index| sift_down(index, @heap.fetch(index)) }
         end
 
         def best
@@ -51,9 +52,7 @@ module Bitflyer
           return unless moved
           return if i == @heap.size
 
-          @heap[i] = moved
-          @positions[moved] = i
-          sift_down(i)
+          sift_down(i, moved)
           sift_up(i)
         end
 
@@ -92,19 +91,22 @@ module Bitflyer
           end
         end
 
-        def sift_down(idx)
+        def sift_down(idx, key)
           size = @heap.size
-          loop do
-            left = (2 * idx) + 1
-            right = (2 * idx) + 2
-            top = idx
-            top = left if left < size && before?(@heap.fetch(left), @heap.fetch(top))
-            top = right if right < size && before?(@heap.fetch(right), @heap.fetch(top))
-            break if top == idx
+          child = (2 * idx) + 1
+          while child < size
+            right = child + 1
+            child = right if right < size && before?(@heap.fetch(right), @heap.fetch(child))
+            candidate = @heap.fetch(child)
+            break unless before?(candidate, key)
 
-            swap(idx, top)
-            idx = top
+            @heap[idx] = candidate
+            @positions[candidate] = idx
+            idx = child
+            child = (2 * idx) + 1
           end
+          @heap[idx] = key
+          @positions[key] = idx
         end
       end
     end
