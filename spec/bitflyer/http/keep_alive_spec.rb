@@ -585,6 +585,28 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with unsupported transfer codings' do
+    ['gzip, chunked', 'chunked, gzip', 'chunked, chunked', "chunked\r\nTransfer-Encoding: chunked",
+     'gzip', 'chunked;foo=bar', ''].each do |coding|
+      it "rejects Transfer-Encoding #{coding.inspect} and opens a fresh connection on the next request" do
+        serve do
+          disconnected = with_socket do |socket|
+            read_request(socket)
+            body = coding.include?('chunked') ? "\r\n2\r\n{}\r\n0\r\n\r\n" : "Content-Length: 2\r\n\r\n{}"
+            socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: #{coding}\r\n#{body}")
+            socket.gets
+          end
+          with_socket { |socket| respond(socket) }
+          disconnected
+        end
+
+        expect { client.ticker }.to raise_error(Net::HTTPBadResponse)
+        expect(client.ticker).to eq('status' => 'ok')
+        expect(server_result).to be_nil
+      end
+    end
+  end
+
   context 'with chunked response framing' do
     [false, true].each do |gzip|
       context "with #{gzip ? 'gzip' : 'plain'} content" do
