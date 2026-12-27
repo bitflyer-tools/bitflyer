@@ -180,7 +180,7 @@ module Bitflyer
         end
         status = response.code.to_i
         body = response.body
-        raise ResponseError.new(status, body) unless (200...300).cover?(status)
+        raise ResponseError.new(status, body) if status == 206 || !(200...300).cover?(status)
 
         Response.new(parse_body(body))
       end

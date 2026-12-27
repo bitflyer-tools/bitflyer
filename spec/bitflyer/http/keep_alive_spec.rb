@@ -95,6 +95,24 @@ describe 'HTTPS connection reuse' do
     server_result
   end
 
+  shared_examples 'partial history responses' do |method|
+    it "rejects a partial empty array in #{method}" do
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 18-19/22\r\nContent-Length: 2\r\n\r\n[]")
+        end
+      end
+
+      expect { client.public_send(method).to_a }.to raise_error(Bitflyer::HTTP::ResponseError) { |error|
+        expect(error).to have_attributes(status: 206, body: '[]')
+      }
+      server_result
+    end
+  end
+
+  include_examples 'partial history responses', :each_execution
+
   it 'retries a GET after incomplete response headers and accepts a complete empty response' do
     serve do
       interrupted_request = with_socket { |socket| respond_incompletely(socket, 'headers') }
@@ -812,6 +830,9 @@ describe 'HTTPS connection reuse' do
 
   context 'with a private client' do
     let(:client) { Bitflyer.http_private_client('key', 'secret') }
+
+    include_examples 'partial history responses', :each_execution
+    include_examples 'partial history responses', :each_balance_history
 
     { nil => 'before responding', 'headers' => 'during the response headers',
       'chunked' => 'during a chunked response body',

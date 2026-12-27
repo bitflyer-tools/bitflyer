@@ -172,7 +172,7 @@ See https://lightning.bitflyer.jp/docs for details.
 
 See [public.rb](./lib/bitflyer/http/public.rb) / [private.rb](./lib/bitflyer/http/private.rb) for method definition.
 
-For a successful (2xx) HTTP response, the client returns the parsed Ruby value if the body is valid JSON
+For a complete 2xx HTTP response, the client returns the parsed Ruby value if the body is valid JSON
 within the default `JSON.parse` nesting limit of 100 levels.
 The client returns the original string unchanged if the body contains invalid UTF-8, is empty,
 exceeds the nesting limit, or is non-JSON text (including JSON with comments outside strings).
@@ -190,8 +190,9 @@ connection establishment, the full response, and any GET retry. An expired reque
 the active request keeps its connection. If it expires while using the connection, the client closes
 that connection and the next request opens a new one.
 
-HTTP responses from the bitFlyer endpoint outside the 2xx range raise
-`Bitflyer::HTTP::ResponseError`. The error provides the numeric HTTP status in `status`
+The client never requests byte ranges, so it rejects `206 Partial Content` before parsing JSON.
+Both 206 and responses outside the 2xx range raise `Bitflyer::HTTP::ResponseError`.
+The error provides the numeric HTTP status in `status`
 and the raw response body in `body`.
 
 The HTTP response status line and headers share a 64 KiB (65,536 byte) limit, including
