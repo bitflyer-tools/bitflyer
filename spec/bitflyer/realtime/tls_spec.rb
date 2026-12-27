@@ -15,7 +15,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   let(:host) { "https://localhost:#{listener.addr[1]}" }
 
   around do |example|
-    previous_cert_file = ENV['SSL_CERT_FILE']
+    previous_cert_file = ENV.fetch('SSL_CERT_FILE', nil)
     Tempfile.create('realtime-trust') do |file|
       file.write(trusted_ca.to_pem)
       file.flush
@@ -68,7 +68,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       read.call(socket)
     end
     events = Queue.new
-    serve(trusted_certificate) { |socket| socket.read }
+    serve(trusted_certificate, &:read)
     @client = connect_client
     transport = @client.websocket_client
     @client.disconnected = ->(error) { events << [error, transport.reconnectable?] }
@@ -79,16 +79,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(transport).to be_closed
     expect(events.pop(timeout: 5)).to match([an_instance_of(Timeout::Error), true])
 
-    authentication = Queue.new
-    serve(trusted_certificate) do |socket|
-      authentication << receive_authentication(socket)
-      socket.read
-    end
-    start_handshake << true
-    connection = @client.instance_variable_get(:@connection)
-    allow(connection).to receive(:start_monitoring).and_call_original
-    connection.start_monitoring
-    expect(Timeout.timeout(5) { authentication.pop }).to start_with('420["auth",{"api_key":"test-api-key"')
+    expect_authenticated_retry(start_handshake)
     expect(@client.websocket_client).not_to equal(transport)
     expect(events).to be_empty
   ensure
@@ -124,29 +115,17 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   end
 
   it 'reports a stalled TLS write and replays the subscription while the first peer stays open' do
-    stub_const('Bitflyer::Realtime::Transport::WRITE_TIMEOUT', 0.25)
-    allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring).and_call_original
-    allow_any_instance_of(Bitflyer::Realtime::Transport).to receive(:connect_tls).and_wrap_original do |connect, uri|
-      connect.call(uri).tap { |socket| socket.io.setsockopt(Socket::SOL_SOCKET, Socket::SO_SNDBUF, 4096) }
-    end
+    configure_write_timeout
     subscriptions = Queue.new
     disconnects = Queue.new
-    serve(trusted_certificate) do |socket|
-      socket.io.setsockopt(Socket::SOL_SOCKET, Socket::SO_RCVBUF, 4096)
-      subscriptions << receive_subscription(socket)
-      sleep
-    end
-    stalled_peer = @server
+    stalled_peer = serve_stalled_peer(subscriptions)
     @client = described_class.new(host: host, key: nil, secret: nil)
     @client.disconnected = ->(error) { disconnects << error }
     @client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { nil }
-    subscription = ['subscribe', 'lightning_ticker_BTC_JPY']
+    subscription = %w[subscribe lightning_ticker_BTC_JPY]
     expect(subscriptions.pop(timeout: 5)).to eq(subscription)
 
-    serve(trusted_certificate) do |socket|
-      subscriptions << receive_subscription(socket)
-      socket.read
-    end
+    serve_reconnected_peer(subscriptions)
     transport = @client.websocket_client
     observed_disconnects = Queue.new
     transport.on(:close, &->(error) { observed_disconnects << error })
@@ -186,6 +165,42 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
       serve(trusted_certificate)
       expect_authentication
+    end
+  end
+
+  def expect_authenticated_retry(start_handshake)
+    authentication = Queue.new
+    serve(trusted_certificate) do |socket|
+      authentication << receive_authentication(socket)
+      socket.read
+    end
+    start_handshake << true
+    connection = @client.instance_variable_get(:@connection)
+    allow(connection).to receive(:start_monitoring).and_call_original
+    connection.start_monitoring
+    expect(Timeout.timeout(5) { authentication.pop }).to start_with('420["auth",{"api_key":"test-api-key"')
+  end
+
+  def configure_write_timeout
+    stub_const('Bitflyer::Realtime::Transport::WRITE_TIMEOUT', 0.25)
+    allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring).and_call_original
+    allow_any_instance_of(Bitflyer::Realtime::Transport).to receive(:connect_tls).and_wrap_original do |connect, uri|
+      connect.call(uri).tap { |socket| socket.io.setsockopt(Socket::SOL_SOCKET, Socket::SO_SNDBUF, 4096) }
+    end
+  end
+
+  def serve_stalled_peer(subscriptions)
+    serve(trusted_certificate) do |socket|
+      socket.io.setsockopt(Socket::SOL_SOCKET, Socket::SO_RCVBUF, 4096)
+      subscriptions << receive_subscription(socket)
+      sleep
+    end
+  end
+
+  def serve_reconnected_peer(subscriptions)
+    serve(trusted_certificate) do |socket|
+      subscriptions << receive_subscription(socket)
+      socket.read
     end
   end
 
