@@ -1515,7 +1515,48 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect { websocket.shutdown }.not_to raise_error
   end
 
-  shared_examples 'a stalled setup subscription' do
+  shared_examples 'setup subscription recovery' do
+    it 'closes immediately and replays each channel once when the setup writer cannot start' do
+      client = realtime_client
+      websocket = client.websocket_client
+      book = client.order_book(product_code: 'BTC_JPY')
+      channel = key ? :child_order_events : :lightning_ticker_BTC_JPY
+      callback = ->(_message) {}
+      client.subscribe(channel, &callback)
+      allow(transport).to receive(:close) { handlers.fetch(:close).call(nil) }
+      receive_frame('0{}') if key
+      allow(Thread).to receive(:new) do
+        allow(Thread).to receive(:new).and_call_original
+        raise ThreadError, 'cannot start writer'
+      end
+      receive_frame(key ? '430[null]' : '0{}')
+
+      expect(transport).to have_received(:close).once
+      expect(transport).not_to have_received(:send)
+      expect(ready).not_to have_received(:call)
+      expect(websocket.channel_callbacks.fetch(channel)).to equal(callback)
+
+      replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false)
+      replacement_handlers = {}
+      stub_transport(replacement, replacement_handlers)
+      stub_transports(replacement)
+      allow(transport).to receive(:reconnectable?).and_return(true)
+      websocket.reconnect
+      receive_frame('0{}', replacement_handlers)
+      receive_frame('430[null]', replacement_handlers) if key
+
+      expect(replacement).to have_received(:send).exactly(3).times
+      channels = %i[lightning_board_BTC_JPY lightning_board_snapshot_BTC_JPY] << channel
+      channels.each_with_index do |name, index|
+        expect(replacement).to have_received(:send).with(%(42#{index + 1}["subscribe","#{name}"])).once
+        expect(ready).not_to have_received(:call)
+        receive_frame("43#{index + 1}[null]", replacement_handlers)
+      end
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
+      expect(ready).to have_received(:call).once
+      expect(client.order_book(product_code: 'BTC_JPY')).to equal(book)
+    end
+
     it 'reconnects despite fresh pongs and notifies readiness once after replay' do
       now = 100_000
       allow(Process).to receive(:clock_gettime).and_call_original
@@ -1572,7 +1613,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     end
   end
 
-  include_examples 'a stalled setup subscription'
+  include_examples 'setup subscription recovery'
 
   it 'accepts a corrected setup rejection after malformed Unicode' do
     client = realtime_client
@@ -2770,7 +2811,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     let(:key) { 'key' }
     let(:secret) { 'secret' }
 
-    include_examples 'a stalled setup subscription'
+    include_examples 'setup subscription recovery'
 
     it 'waits for the private subscription after authentication' do
       client = realtime_client

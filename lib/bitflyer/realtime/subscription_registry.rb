@@ -67,10 +67,12 @@ module Bitflyer
         @channel_callbacks[channel] if @subscription_tokens[channel].equal?(token)
       end
 
-      def setup(channels, socket)
+      def setup(channels, socket, &on_error)
         additions = new_channels(channels)
+        writer = start_writer(&on_error) if on_error && !additions.empty?
         @commands.replay(additions, socket) { |channel| @pending.enqueue(channel) }
         @pending.mark_setup
+        writer
       end
 
       def acknowledge(id)
