@@ -65,7 +65,7 @@ describe 'exe/bitflyer-export' do
     Open3.capture3(env, RbConfig.ruby, '-e', command_stub, '--', exe, *args)
   end
 
-  def export_page(page, *args)
+  def run_export_page(page, *args)
     stub = <<~RUBY
       require 'bitflyer'
 
@@ -78,7 +78,11 @@ describe 'exe/bitflyer-export' do
       load ARGV.shift
     RUBY
     env = credentials.merge('EXPORT_TEST_PAGE' => page)
-    stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', stub, '--', exe, *args, '--max-pages', '1')
+    Open3.capture3(env, RbConfig.ruby, '-e', stub, '--', exe, *args, '--max-pages', '1')
+  end
+
+  def export_page(page, *args)
+    stdout, stderr, status = run_export_page(page, *args)
     expect(status).to be_success, stderr
     CSV.parse(stdout, headers: true)
   end
@@ -113,6 +117,10 @@ describe 'exe/bitflyer-export' do
     RUBY
   end
 
+  let(:execution_headers) do
+    %w[id product_code exec_date side price size commission child_order_id child_order_acceptance_id]
+  end
+
   let(:execution_args) do
     %w[executions --product-code BTC_JPY --count 2 --before 100 --after 20 --max-pages 3]
   end
@@ -123,7 +131,7 @@ describe 'exe/bitflyer-export' do
     expect(status.exitstatus).to eq(0), stderr
     expect(stderr).to be_empty
     expected = [
-      %w[id product_code exec_date side price size commission child_order_id child_order_acceptance_id],
+      execution_headers,
       ['99', 'BTC_JPY', nil, 'BUY', '10', '0.5', '0', "order,\"with quotes\"\nand a newline", nil],
       ['98', 'BTC_JPY', nil, 'SELL', nil, nil, nil, nil, nil]
     ]
@@ -141,6 +149,15 @@ describe 'exe/bitflyer-export' do
       ['28', 'JPY', nil, nil, 'BTC_JPY', nil, nil, nil, nil, nil, nil, nil]
     ]
     expect(CSV.parse(stdout)).to eq(expected)
+  end
+
+  it 'writes only the CSV header and keeps truncated JSON out of the error message' do
+    page = '[{"id":42,"child_order_id":"private-order"},{"id":'
+    stdout, stderr, status = run_export_page(page, 'executions', '--product-code', 'BTC_JPY')
+
+    expect(status.exitstatus).to eq(1)
+    expect(CSV.parse(stdout)).to eq([execution_headers])
+    expect(stderr).to eq("bitflyer-export: Export failed (TypeError)\n")
   end
 
   it 'preserves execution decimals and escapes negative-looking text' do
