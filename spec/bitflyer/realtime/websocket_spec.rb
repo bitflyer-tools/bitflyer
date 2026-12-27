@@ -2903,8 +2903,33 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(ready_notifications.pop(timeout: 5)).to be(true)
   end
 
+  shared_examples 'subscription error decimals' do |amount|
+    let(:rejection) { '[{"amount":0.123456789012345678901,"code":42}]' }
+    let(:failures) { Queue.new }
+
+    before do
+      client.subscription_failed = ->(_channel, error) { failures << error }
+      client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { |_message| }
+      receive_frame('0{}')
+    end
+
+    it 'decodes structured subscription errors from acknowledgment frames' do
+      receive_frame("431#{rejection}")
+      expect(failures.pop(timeout: 5)).to eql('amount' => amount, 'code' => 42)
+    end
+
+    it 'decodes structured subscription errors from direct acknowledgments' do
+      client.acknowledge_subscription(id: 1, json: rejection)
+      expect(failures.pop(timeout: 5)).to eql('amount' => amount, 'code' => 42)
+    end
+  end
+
+  it_behaves_like 'subscription error decimals', 0.12345678901234568
+
   context 'when decimal precision is configured' do
     let(:client) { described_class.new(host: host, key: key, secret: secret, decimal_class: BigDecimal) }
+
+    it_behaves_like 'subscription error decimals', BigDecimal('0.123456789012345678901')
 
     it 'preserves event decimals alongside comment markers in strings' do
       events = Queue.new

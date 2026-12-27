@@ -39,9 +39,9 @@ module Bitflyer
         "42#{id}#{[operation, channel].to_json}"
       end
 
-      def self.acknowledge_subscription(subscriptions, id, json, socket)
+      def self.acknowledge_subscription(subscriptions, id, json, socket, decimal_class:)
         subscriptions.acknowledge_subscription(id, socket) do
-          arguments = parse_json(json)
+          arguments = parse_json(json, decimal_class:)
           [arguments.first] if arguments.is_a?(Array)
         end
       end

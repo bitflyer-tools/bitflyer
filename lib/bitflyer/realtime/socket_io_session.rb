@@ -21,9 +21,7 @@ module Bitflyer
         @log = log
       end
 
-      def opened
-        @session_deadline = [monotonic_milliseconds + RESPONSE_TIMEOUT_MS, :setup]
-      end
+      def opened = @session_deadline = [monotonic_milliseconds + RESPONSE_TIMEOUT_MS, :setup]
 
       def reset
         @authentication_state = nil
@@ -52,10 +50,14 @@ module Bitflyer
         when SocketIOProtocol::AUTHENTICATION_ACK then authenticated(json: prefix.post_match, socket: socket)
         when SocketIOProtocol::SUBSCRIPTION_ACK
           id = Regexp.last_match(1)
-          SocketIOProtocol.acknowledge_subscription(@subscriptions, id, prefix.post_match, socket) if id
+          acknowledge_subscription(id:, json: prefix.post_match, socket:) if id
         end
       rescue StandardError
         nil
+      end
+
+      def acknowledge_subscription(id:, json:, socket: @connection.transport)
+        SocketIOProtocol.acknowledge_subscription(@subscriptions, id, json, socket, decimal_class: @decimal_class)
       end
 
       def setup_by_response(json:, socket: @connection.transport)

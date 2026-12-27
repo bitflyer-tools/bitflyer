@@ -169,7 +169,7 @@ module Bitflyer
       def self.decode_setup: (String) -> heartbeat_settings?
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
-      def self.acknowledge_subscription: (SubscriptionSession, Integer | String, String, Transport?) -> void
+      def self.acknowledge_subscription: (SubscriptionSession, Integer | String, String, Transport?, decimal_class: Class?) -> void
       def self.subscription_sequence: (Integer | String, Integer) -> Integer?
       private def self.valid_heartbeat_value?: (untyped, Integer, Integer) -> bool
     end
@@ -195,6 +195,7 @@ module Bitflyer
       def reset: () -> void
       def replace: () -> void
       def handle_message: (payload: untyped, ?socket: Transport?) -> void
+      def acknowledge_subscription: (id: Integer | String, json: String, ?socket: Transport?) -> void
       def setup_by_response: (json: String, ?socket: Transport?) -> void
       def authenticate: (?socket: Transport?) -> void
       def subscribe_channels: (?socket: Transport?) -> void
