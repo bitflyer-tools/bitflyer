@@ -8,11 +8,14 @@ module Bitflyer
       GZIP_INPUT_BYTES = 256
 
       def self.each_response_chunk(response, &)
-        decode = Net::HTTP::HAVE_ZLIB && response.decode_content && !response['content-range']
-        return response.read_body(&) unless decode
+        encoding = response['content-encoding']
+        return response.read_body(&) if encoding.nil? || encoding.casecmp?('identity')
 
-        encoding = response['content-encoding'].to_s.downcase
-        return response.read_body(&) unless %w[gzip x-gzip deflate].include?(encoding)
+        encoding = encoding.downcase
+        decode = Net::HTTP::HAVE_ZLIB && response.decode_content && !response['content-range']
+        unless decode && %w[gzip x-gzip deflate].include?(encoding)
+          raise Net::HTTPBadResponse, 'Unsupported Content-Encoding'
+        end
 
         response.decode_content = false
         decode_chunks(encoding, response.enum_for(:read_body), &)

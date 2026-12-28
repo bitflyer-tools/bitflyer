@@ -18,6 +18,27 @@ RSpec.describe Bitflyer.const_get(:JsonParser) do
       end
     end
 
+    it 'stops checking object entries after an invalid nested value' do
+      later = +'valid'
+      decoded = { 'first' => {}, 'nested' => { 'name' => "\xED\xB0\x80" }, 'last' => later }
+      allow(JSON).to receive(:parse).and_return(decoded)
+      expect(later).not_to receive(:valid_encoding?)
+
+      expect { described_class.parse('{}') }.to raise_error(JSON::ParserError, 'Invalid Unicode in JSON string')
+    end
+
+    it 'decodes adjacent surrogate pairs with mixed-case hex digits' do
+      expect(described_class.parse('"\uD83D\uDE00\ud83d\ude01"')).to eq('😀😁')
+    end
+
+    ['\uD800', '\uDC00', '\uD800\u0041'].each do |escape|
+      it "rejects #{escape} after a valid pair before decoding" do
+        expect(JSON).not_to receive(:parse)
+        expect { described_class.parse(%("\\uD83D\\uDE00#{escape}")) }
+          .to raise_error(JSON::ParserError, 'Unpaired Unicode surrogate')
+      end
+    end
+
     it 'preserves escaped backslashes next to surrogate pairs' do
       expect(described_class.parse('"\\\\uDC00\\\\\uD83D\uDE00"')).to eq('\\uDC00\\😀')
     end

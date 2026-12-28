@@ -60,7 +60,7 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     end
   end
 
-  context 'when a setup frame is waiting for the transport writer' do
+  describe 'a setup frame waiting for the transport writer' do
     subject(:registry) do
       described_class.new do |_, command, before_write|
         writes << -> { commands << command if !before_write || before_write.call }
@@ -150,46 +150,56 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
     end
   end
 
-  it 'replays on the replacement while the old session writer is still blocked' do
-    stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
-    replacement = instance_double(Bitflyer::Realtime::Transport)
-    started = Queue.new
-    resume = Queue.new
-    errors = Queue.new
-    registry = described_class.new do |socket, command|
-      if socket.equal?(transport)
-        started << command
-        resume.pop
-      else
-        commands << [socket, command]
+  describe 'session replacement with a blocked writer' do
+    subject(:registry) do
+      described_class.new do |socket, command|
+        if socket.equal?(transport)
+          started << command
+          resume.pop
+        else
+          commands << [socket, command]
+        end
       end
     end
-    old_writer = registry.lock.synchronize do
-      registry.queue_subscriptions(%i[first second], transport)
-      registry.flush_in_background { |error| errors << error }
-    end
-    expect(started.pop(timeout: 5)).to eq([:subscribe, :first, 0])
 
-    registry.lock.synchronize do
-      expect { registry.queue_subscription(:excess, transport) }
-        .to raise_error(Bitflyer::Realtime::SubscriptionCapacityError)
-      registry.reset
-      expect(registry).not_to be_pending(:first)
-      expect(registry).not_to be_pending(:second)
-      registry.setup(%i[first second], replacement)
+    let(:started) { Queue.new }
+    let(:resume) { Queue.new }
+    let(:errors) { Queue.new }
+    let(:replacement) { instance_double(Bitflyer::Realtime::Transport) }
+
+    def start_writer
+      registry.lock.synchronize do
+        registry.queue_subscriptions(%i[first second], transport)
+        registry.flush_in_background { |error| errors << error }
+      end
     end
-    drain(registry)
-    expect(commands).to eq([[replacement, [:subscribe, :first, 0]], [replacement, [:subscribe, :second, 1]]])
-    resume.close
-    expect(old_writer.join(5)).to eq(old_writer)
-    expect(started).to be_empty
-    expect(errors).to be_empty
-  ensure
-    resume&.close
-    old_writer&.join(5)
+
+    it 'replays on the replacement while the old session writer is still blocked' do
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 2)
+      old_writer = start_writer
+      expect(started.pop(timeout: 5)).to eq([:subscribe, :first, 0])
+
+      registry.lock.synchronize do
+        expect { registry.queue_subscription(:excess, transport) }
+          .to raise_error(Bitflyer::Realtime::SubscriptionCapacityError)
+        registry.reset
+        expect(registry).not_to be_pending(:first)
+        expect(registry).not_to be_pending(:second)
+        registry.setup(%i[first second], replacement)
+      end
+      drain(registry)
+      expect(commands).to eq([[replacement, [:subscribe, :first, 0]], [replacement, [:subscribe, :second, 1]]])
+      resume.close
+      expect(old_writer.join(5)).to eq(old_writer)
+      expect(started).to be_empty
+      expect(errors).to be_empty
+    ensure
+      resume.close
+      old_writer&.join(5)
+    end
   end
 
-  it 'starts the runtime deadline when the writer authorizes the frame and removes canceled requests before they are sent' do
+  it 'starts the deadline at write authorization and skips canceled requests' do
     registry.lock.synchronize do
       registry.setup([], transport)
       registry.queue_subscription(:canceled, transport)
@@ -277,12 +287,13 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
 
     drain(registry)
 
-    expect(commands).to eq([
+    expected = [
       [transport, [:subscribe, :first, 2]],
       [transport, [:unsubscribe, :active, nil]],
       [transport, [:subscribe, :last, 4]],
       [transport, [:unsubscribe, :other_active, nil]]
-    ])
+    ]
+    expect(commands).to eq(expected)
   end
 
   it 'keeps setup and queued runtime subscriptions out of runtime expiry' do
@@ -317,10 +328,11 @@ RSpec.describe Bitflyer::Realtime::SubscriptionRegistry do
       registry.cancel_subscriptions(%i[late polled], transport)
     end
     drain(registry)
-    expect(commands.last(2)).to eq([
+    expected = [
       [transport, [:unsubscribe, :late, nil]],
       [transport, [:unsubscribe, :polled, nil]]
-    ])
+    ]
+    expect(commands.last(2)).to eq(expected)
   end
 
   it 'clears started runtime deadlines when the setup deadline invalidates pending subscriptions' do

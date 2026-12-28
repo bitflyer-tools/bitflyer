@@ -10,7 +10,7 @@ describe 'README history page errors' do
     allow(client).to receive(:executions).and_return([{}])
 
     expect { client.each_execution.to_a }.to raise_error(Bitflyer::HTTP::InvalidHistoryIdError) do |error|
-      expect(readme).to include("| A record lacks the `id` key | `#{error.class}` |")
+      expect(readme).to include("| A record is not a JSON object or lacks the `id` key | `#{error.class}` |")
     end
   end
 
@@ -19,7 +19,7 @@ describe 'README history page errors' do
     allow(client).to receive(:balance_history).and_return([{}])
 
     expect { client.each_balance_history.to_a }.to raise_error(Bitflyer::HTTP::InvalidHistoryIdError) do |error|
-      expect(readme).to include("| A record lacks the `id` key | `#{error.class}` |")
+      expect(readme).to include("| A record is not a JSON object or lacks the `id` key | `#{error.class}` |")
     end
   end
 end
