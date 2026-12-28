@@ -172,7 +172,7 @@ See https://lightning.bitflyer.jp/docs for details.
 
 See [public.rb](./lib/bitflyer/http/public.rb) / [private.rb](./lib/bitflyer/http/private.rb) for method definition.
 
-For a successful (2xx) HTTP response, the client returns the parsed Ruby value if the body is valid JSON
+For a complete 2xx HTTP response, the client returns the parsed Ruby value if the body is valid JSON
 within the default `JSON.parse` nesting limit of 100 levels.
 The client returns the original string unchanged if the body contains invalid UTF-8, is empty,
 exceeds the nesting limit, or is non-JSON text (including JSON with comments outside strings).
@@ -190,8 +190,9 @@ connection establishment, the full response, and any GET retry. An expired reque
 the active request keeps its connection. If it expires while using the connection, the client closes
 that connection and the next request opens a new one.
 
-HTTP responses from the bitFlyer endpoint outside the 2xx range raise
-`Bitflyer::HTTP::ResponseError`. The error provides the numeric HTTP status in `status`
+The client never requests byte ranges, so it rejects `206 Partial Content` before parsing JSON.
+Both 206 and responses outside the 2xx range raise `Bitflyer::HTTP::ResponseError`.
+The error provides the numeric HTTP status in `status`
 and the raw response body in `body`.
 
 The HTTP response status line and headers share a 64 KiB (65,536 byte) limit, including
@@ -212,10 +213,16 @@ extensions, and trailer section, including their line endings. Exceeding this li
 `Bitflyer::HTTP::ResponseChunkMetadataTooLargeError` and closes the connection. The next
 request opens a new connection.
 
-Malformed or conflicting `Content-Length` values in fixed-length responses raise
-`Net::HTTPBadResponse` and close the connection. The same applies to invalid chunk-size lines,
-chunk-data terminators, or trailer fields in chunked responses. The next request opens a new
-connection.
+If `Transfer-Encoding` is present, the client accepts only a single `chunked` coding.
+Unsupported or repeated transfer codings and malformed or conflicting `Content-Length`
+values in fixed-length responses raise `Net::HTTPBadResponse` and close the connection.
+The same applies to invalid chunk-size lines, chunk-data terminators, or trailer fields
+in chunked responses. The next request opens a new connection.
+
+The client accepts responses without `Content-Encoding` or with a single `identity`,
+`gzip`, `x-gzip`, or `deflate` coding. Unknown, empty, or multiple codings and compressed
+responses with `Content-Range` raise `Net::HTTPBadResponse` before the body is read.
+The next request opens a new connection.
 
 Automatic decompression requires gzip members for `gzip` and `x-gzip` and a single
 zlib-wrapped stream for `deflate`. A mismatched format raises `Zlib::DataError`.
@@ -423,7 +430,7 @@ the last completed page. Records from earlier pages have already been yielded.
 | Page content | Exception |
 | --- | --- |
 | The response is not an array | `TypeError` |
-| A record lacks the `id` key | `KeyError` |
+| A record is not a JSON object or lacks the `id` key | `Bitflyer::HTTP::InvalidHistoryIdError` |
 | An ID is `null` | `Bitflyer::HTTP::NullHistoryIdError` |
 | An ID has any other non-integer value | `Bitflyer::HTTP::InvalidHistoryIdError` |
 
@@ -591,7 +598,7 @@ Each client runs one asynchronous `disconnected` callback at a time and retains 
 notification. A new notification replaces any pending one while the worker is busy.
 
 If the server rejects authentication or the authentication acknowledgment contains malformed
-JSON, the client closes the connection, passes a `RuntimeError` with the response to
+JSON or invalid Unicode, the client closes the connection, passes a `RuntimeError` with the response to
 `disconnected`, and stops automatic reconnection. To retry, call `shutdown` and create a new
 realtime client.
 If authentication fails before callback registration, assigning `disconnected` delivers the
@@ -608,9 +615,12 @@ pending payload budget, measured as the sum of the compact JSON byte lengths of 
 data messages or subscription errors, respectively. The client drops a new entry if its
 count limit has already been reached or if adding it would exceed its byte budget.
 Dequeuing or discarding an entry frees its capacity. The limits exclude the running callback.
+If the callback thread cannot start, the client drops the incoming notification without
+using queue capacity and retries thread creation on the next notification.
 Pending entries run in the order they were queued, including `ready` notifications.
 If a callback exits the worker with `Thread.exit`, a new worker delivers pending and future callbacks.
-If an event callback raises a `StandardError`, a separate worker attempts to write a fixed
+If an event callback or a `ready` callback (including one delivered synchronously) raises
+a `StandardError`, a separate worker attempts to write a fixed
 diagnostic to standard output while callback delivery continues. All realtime clients share
 one diagnostic writer, and new diagnostics are dropped while a write is in progress.
 The frame reader discards event payloads with malformed JSON and skips failed order-book
@@ -641,24 +651,44 @@ A close observer receives the error, or `nil` when the connection closes without
 
 #### Examples
 
-For public events only:
+**Requires master** for `shutdown`. Run either example as a script in a
+terminal. The callbacks run in the background, so the script waits for
+you to press Enter before closing the connection.
+
+Watch public BTC/JPY tickers and executions without credentials:
+
 ```ruby
+require 'bitflyer'
+
 client = Bitflyer.realtime_client
-client.ticker_btc_jpy = ->(json){ p json } # will print json object
-client.executions_btc_jpy = ->(json){ p json }
-# ...
+begin
+  client.ticker_btc_jpy = ->(ticker) { p ticker }
+  client.executions_btc_jpy = ->(executions) { p executions }
+  puts 'Press Enter to stop.'
+  $stdin.gets
+ensure
+  client.shutdown
+end
 ```
 
-For both public and private events:
+To also watch private order events, set the environment variables from
+[Configuration](#configuration). This example prints account activity
+alongside public market data.
+
 ```ruby
-client = Bitflyer.realtime_client('YOUR_API_KEY', 'YOUR_API_SECRET')
-# Private events:
-client.child_order_events = ->(json){ p json }
-client.parent_order_events = ->(json){ p json }
-# Public events:
-client.ticker_btc_jpy = ->(json){ p json }
-client.executions_btc_jpy = ->(json){ p json }
-# ...
+require 'bitflyer'
+
+client = Bitflyer.realtime_client(ENV.fetch('BITFLYER_API_KEY'), ENV.fetch('BITFLYER_API_SECRET'))
+begin
+  client.child_order_events = ->(events) { p events }
+  client.parent_order_events = ->(events) { p events }
+  client.ticker_btc_jpy = ->(ticker) { p ticker }
+  client.executions_btc_jpy = ->(executions) { p executions }
+  puts 'Press Enter to stop.'
+  $stdin.gets
+ensure
+  client.shutdown
+end
 ```
 
 #### Update a watchlist
@@ -668,10 +698,12 @@ client.executions_btc_jpy = ->(json){ p json }
 To update a watchlist on the same connection, pass the full Socket.IO channel name
 as a positional argument to the realtime client's `subscribe` and `unsubscribe` methods.
 A second callback for the same channel replaces the
-previous callback. Unsubscribing discards pending events for that subscription,
-immediately freeing their queue space, and allows any callback already running to finish.
-It also removes the channel from the subscriptions restored on reconnect. For runtime
-subscriptions, `subscription_failed` reports server rejections and acknowledgment
+previous callback. Unsubscribing discards pending market data and `subscription_failed`
+notifications for that subscription, immediately freeing their queue space. Any callback
+already running can finish. Unsubscribing also removes the channel from the subscriptions
+restored on reconnect.
+
+For runtime subscriptions, `subscription_failed` reports server rejections and acknowledgment
 timeouts. The 10-second acknowledgment deadline starts when the writer begins
 sending the request. The next connection check after the deadline reports the
 timeout if the acknowledgment is still pending. Other subscriptions stay active.
@@ -696,7 +728,13 @@ remove it. A feed still in use by an order book stays subscribed.
 When calling these methods directly on `WebSocketClient`, pass the channel as a
 `Symbol` with the `channel_name:` keyword.
 
+Run this example in a terminal. Wait for BTC/JPY and ETH/JPY tickers, then
+press Enter to replace BTC/JPY with XRP/JPY while keeping ETH/JPY active.
+Press Enter again to stop.
+
 ```ruby
+require 'bitflyer'
+
 client = Bitflyer.realtime_client
 watchlist = []
 
@@ -710,20 +748,39 @@ update_watchlist = lambda do |product_codes|
   watchlist = product_codes
 end
 
-update_watchlist.call(%w[BTC_JPY ETH_JPY])
-# Call again when the user changes the watchlist.
-update_watchlist.call(%w[ETH_JPY XRP_JPY])
+begin
+  update_watchlist.call(%w[BTC_JPY ETH_JPY])
+  puts 'Press Enter to switch from BTC_JPY to XRP_JPY.'
+  $stdin.gets
+  update_watchlist.call(%w[ETH_JPY XRP_JPY])
+  puts 'Press Enter to stop.'
+  $stdin.gets
+ensure
+  client.shutdown
+end
 ```
 
 #### Monitor connection status
 
-**Requires master** for `subscription_failed`.
+**Requires master**. Run this example in a terminal to monitor a public
+BTC/JPY ticker subscription without printing every tick. The `ready` callback
+reports connection setup. If you subscribe after setup, the server can still
+reject the subscription. Press Enter to stop monitoring.
 
 ```ruby
+require 'bitflyer'
+
 client = Bitflyer.realtime_client
-client.ready = -> { p "Connection setup complete" }
-client.disconnected = ->(error) { p "Client got disconnected" }
-client.subscription_failed = ->(channel, error) { p [channel, error] }
+begin
+  client.ready = -> { puts 'Connection setup complete' }
+  client.disconnected = ->(error) { warn "Disconnected: #{error.inspect}" }
+  client.subscription_failed = ->(channel, error) { warn "#{channel}: #{error}" }
+  client.subscribe('lightning_ticker_BTC_JPY')
+  puts 'Press Enter to stop monitoring.'
+  $stdin.gets
+ensure
+  client.shutdown
+end
 ```
 
 ### Type signatures

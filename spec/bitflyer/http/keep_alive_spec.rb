@@ -95,6 +95,24 @@ describe 'HTTPS connection reuse' do
     server_result
   end
 
+  shared_examples 'partial history responses' do |method|
+    it "rejects a partial empty array in #{method}" do
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 18-19/22\r\nContent-Length: 2\r\n\r\n[]")
+        end
+      end
+
+      expect { client.public_send(method).to_a }.to raise_error(Bitflyer::HTTP::ResponseError) { |error|
+        expect(error).to have_attributes(status: 206, body: '[]')
+      }
+      server_result
+    end
+  end
+
+  include_examples 'partial history responses', :each_execution
+
   it 'retries a GET after incomplete response headers and accepts a complete empty response' do
     serve do
       interrupted_request = with_socket { |socket| respond_incompletely(socket, 'headers') }
@@ -585,6 +603,28 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with unsupported transfer codings' do
+    ['gzip, chunked', 'chunked, gzip', 'chunked, chunked', "chunked\r\nTransfer-Encoding: chunked",
+     'gzip', 'chunked;foo=bar', ''].each do |coding|
+      it "rejects Transfer-Encoding #{coding.inspect} and opens a fresh connection on the next request" do
+        serve do
+          disconnected = with_socket do |socket|
+            read_request(socket)
+            body = coding.include?('chunked') ? "\r\n2\r\n{}\r\n0\r\n\r\n" : "Content-Length: 2\r\n\r\n{}"
+            socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: #{coding}\r\n#{body}")
+            socket.gets
+          end
+          with_socket { |socket| respond(socket) }
+          disconnected
+        end
+
+        expect { client.ticker }.to raise_error(Net::HTTPBadResponse)
+        expect(client.ticker).to eq('status' => 'ok')
+        expect(server_result).to be_nil
+      end
+    end
+  end
+
   context 'with chunked response framing' do
     [false, true].each do |gzip|
       context "with #{gzip ? 'gzip' : 'plain'} content" do
@@ -641,6 +681,32 @@ describe 'HTTPS connection reuse' do
         end
       end
     end
+  end
+
+  context 'with unsupported content encodings' do
+    ['gzip, deflate', "gzip\r\nContent-Encoding: gzip", 'br', 'gzip,', '',
+     "gzip\r\nContent-Range: bytes 0-1/2"].each do |encoding|
+      it "rejects #{encoding.inspect} and opens a fresh connection on the next request" do
+        serve do
+          disconnected = with_socket do |socket|
+            read_request(socket)
+            socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: #{encoding}\r\nContent-Length: 2\r\n\r\n{}")
+            socket.gets
+          end
+          with_socket { |socket| respond(socket) }
+          disconnected
+        end
+
+        expect { client.ticker }.to raise_error(Net::HTTPBadResponse)
+        expect(client.ticker).to eq('status' => 'ok')
+        expect(server_result).to be_nil
+      end
+    end
+  end
+
+  it 'accepts an explicit identity content encoding' do
+    serve_encoded_response('identity', "Content-Length: 2\r\n\r\n{}")
+    expect(client.ticker).to eq({})
   end
 
   %w[gzip x-gzip deflate].each do |encoding|
@@ -819,6 +885,9 @@ describe 'HTTPS connection reuse' do
 
   context 'with a private client' do
     let(:client) { Bitflyer.http_private_client('key', 'secret') }
+
+    include_examples 'partial history responses', :each_execution
+    include_examples 'partial history responses', :each_balance_history
 
     { nil => 'before responding', 'headers' => 'during the response headers',
       'chunked' => 'during a chunked response body',

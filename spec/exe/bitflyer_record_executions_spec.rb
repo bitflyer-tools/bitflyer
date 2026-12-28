@@ -28,7 +28,7 @@ describe 'exe/bitflyer-record-executions' do
       require 'bitflyer'
       require 'io/nonblock'
 
-      if ENV['CALLBACK_OVERFLOW'] || ENV['DISCONNECT_ON_WAIT']
+      if ENV['BLOCK_STDOUT']
         STDOUT_BLOCKED = Queue.new
 
         def STDOUT.wait_writable(...)
@@ -40,9 +40,9 @@ describe 'exe/bitflyer-record-executions' do
         end
       end
 
-      if ENV['CALLBACK_OVERFLOW']
+      if ENV['CALLBACK_OVERFLOW'] || ENV['STOP_ON_OVERFLOW']
         def STDERR.write_nonblock(message, ...)
-          return super unless message.include?('Callback queue overflow')
+          return super unless message.include?(' queue overflow')
 
           warn 'Overflow write attempted' if ENV['STOP_ON_OVERFLOW']
           @attempts = @attempts.to_i + 1
@@ -94,6 +94,7 @@ describe 'exe/bitflyer-record-executions' do
         def subscribe(channel, &callback)
           raise "Unexpected channel" unless channel == #{expected_channel.to_sym.inspect}
 
+          @channel = channel
           @callback = callback
         end
 
@@ -101,7 +102,14 @@ describe 'exe/bitflyer-record-executions' do
           Thread.new do
             STDIN.gets
             callback.call
-            if ENV['DISCONNECT_ON_WAIT']
+            if ENV['REJECT_ON_RECONNECT']
+              reject_on_reconnect
+            elsif ENV['OUTPUT_OVERFLOW']
+              @callback.call(execution_batch)
+              STDOUT_BLOCKED.pop
+              4.times { |id| @callback.call([{ 'id' => id }, *execution_batch]) }
+              @callback.call([{ 'id' => 4 }])
+            elsif ENV['DISCONNECT_ON_WAIT']
               Thread.new { @callback.call(execution_batch) }
               STDOUT_BLOCKED.pop
               disconnected.call(EOFError.new('connection lost'))
@@ -109,7 +117,6 @@ describe 'exe/bitflyer-record-executions' do
               @callback.call(execution_batch)
               next if ENV['CALLBACK_OVERFLOW']
 
-              warn JSON.generate(STDOUT.chunk_sizes) if ENV['COUNT_STDOUT_WRITES']
               disconnected.call(EOFError.new('connection lost'))
               callback.call
               STDIN.gets # Keep the simulated connection alive until shutdown.
@@ -118,10 +125,26 @@ describe 'exe/bitflyer-record-executions' do
         end
 
         def shutdown
+          warn JSON.generate(STDOUT.chunk_sizes) if ENV['COUNT_STDOUT_WRITES']
           warn 'Stub client shut down' unless ENV['BLOCK_STDERR_AT']
         end
 
         private
+
+        def reject_on_reconnect
+          lock = Mutex.new
+          dispatcher = Bitflyer::Realtime::CallbackDispatcher.new(lock) { @callback }
+          transport = Struct.new(:closed?)
+          socket = transport.new(false)
+          lock.synchronize { dispatcher.reset(socket) }
+          dispatcher.enqueue_callback(@channel, 1, execution_batch, socket)
+          STDOUT_BLOCKED.pop
+          replacement = transport.new(false)
+          lock.synchronize { dispatcher.reset(replacement) }
+          dispatcher.enqueue_failure(replacement, 'invalid channel') do
+            subscription_failed.call(@channel, 'invalid channel')
+          end
+        end
 
         def execution_batch
           return [{ 'payload' => 'x' * (2 * 1024 * 1024) }] if ENV['BLOCK_STDOUT']
@@ -232,13 +255,12 @@ describe 'exe/bitflyer-record-executions' do
       expected = large_batch.map { |execution| "#{JSON.generate(execution)}\n" }.join
       expect(output.read(expected.bytesize)).to eq(expected)
 
-      2.times { error.gets }
-      sizes = JSON.parse(error.gets)
+      Process.kill('TERM', process.pid)
+      expect(process.value).to be_success
+      sizes = JSON.parse(error.each_line.find { |line| line.start_with?('[') })
       expect(sizes.size).to be <= 3
       expect(sizes).to all(be <= 16 * 1024)
       expect(sizes.sum).to eq(expected.bytesize)
-      Process.kill('TERM', process.pid)
-      expect(process.value).to be_success
       expect(output.read).to be_empty
     end
   end
@@ -251,6 +273,33 @@ describe 'exe/bitflyer-record-executions' do
       Process.kill('TERM', process.pid)
       expect(process.value).to be_success
       expect(output.read).to be_empty
+    end
+  end
+
+  it 'exits on subscription rejection after reconnect while stdout remains full' do
+    env = { 'BLOCK_STDOUT' => '1', 'REJECT_ON_RECONNECT' => '1' }
+    run_recorder(env:) do |input, output, error, process|
+      input.puts
+      expect(output.wait_readable(2)).not_to be_nil
+      expect(process.join(2)).not_to be_nil
+      expect(process.value.exitstatus).to eq(1)
+      expect(error.read).to include('Subscription failed for lightning_executions_BTC_JPY', 'invalid channel')
+    end
+  end
+
+  it 'drops a whole batch at the output byte limit and preserves the order of retained batches' do
+    env = { 'BLOCK_STDOUT' => '1', 'OUTPUT_OVERFLOW' => '1' }
+    run_recorder(env:) do |input, output, error, process|
+      input.puts
+      expect(3.times.map { error.gets }.last).to include('Output queue overflow (possible data gap)')
+      output.readline
+      3.times do |id|
+        expect(JSON.parse(output.readline)).to eq('id' => id)
+        output.readline
+      end
+      expect(JSON.parse(output.readline)).to eq('id' => 4)
+      Process.kill('TERM', process.pid)
+      expect(process.value).to be_success
     end
   end
 
@@ -286,9 +335,9 @@ describe 'exe/bitflyer-record-executions' do
     end
   end
 
-  %w[writable blocked].each do |state|
-    it "retries a pending overflow once on shutdown when stderr is #{state}" do
-      env = { 'BLOCK_STDOUT' => '1', 'CALLBACK_OVERFLOW' => '1', 'STOP_ON_OVERFLOW' => state }
+  %w[Callback Output].product(%w[writable blocked]).each do |queue, state|
+    it "retries a pending #{queue} overflow once on shutdown when stderr is #{state}" do
+      env = { 'BLOCK_STDOUT' => '1', "#{queue.upcase}_OVERFLOW" => '1', 'STOP_ON_OVERFLOW' => state }
       run_recorder(env:) do |input, _output, error, process|
         input.puts
         expect(process.join(2)).not_to be_nil
@@ -297,7 +346,7 @@ describe 'exe/bitflyer-record-executions' do
         expect(diagnostics.lines.grep(/Overflow write attempted|Stub client shut down/).map(&:chomp)).to eq(
           ['Overflow write attempted', 'Stub client shut down', 'Overflow write attempted']
         )
-        expect(diagnostics.scan('Callback queue overflow').size).to eq(state == 'writable' ? 1 : 0)
+        expect(diagnostics.scan("#{queue} queue overflow").size).to eq(state == 'writable' ? 1 : 0)
       end
     end
   end
