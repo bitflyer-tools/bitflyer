@@ -306,6 +306,7 @@ module Bitflyer
       def stop: () -> void
       def take_callback_overflow: () -> bool
       def enqueue_callback: (Symbol, Object, untyped, Transport?) -> void
+      def invoke_callback: () { () -> void } -> void
       def enqueue_ready: (Transport?) { () -> void } -> void
       def enqueue_failure: (Transport?, Symbol, untyped, ?(^() -> bool)?) { () -> void } -> void
       def discard_channel_callbacks: (Symbol) -> void

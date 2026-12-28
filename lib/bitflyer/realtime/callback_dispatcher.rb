@@ -33,7 +33,7 @@ module Bitflyer
         @disconnect_notifications = LatestNotificationWorker.new
         @callback_queue = CallbackQueue.new
         @callback_worker = FifoWorker.new(lock, @callback_queue, stopping: -> { @stopped }) do |event|
-          deliver_callback(event)
+          invoke_callback { deliver_callback(event) }
         end
         @callback_overflow = false
       end
@@ -67,6 +67,12 @@ module Bitflyer
 
           push_callback(CallbackQueue::Entry.new(kind: :market_data, bytes:, channel:, token:, message:, socket:))
         end
+      end
+
+      def invoke_callback
+        yield
+      rescue StandardError
+        CallbackDispatcher.report_callback_failure
       end
 
       def enqueue_ready(socket, &notification)
@@ -145,8 +151,6 @@ module Bitflyer
           @resolve_callback.call(channel, event.token, event.socket) if channel
         end
         channel ? callback&.call(event.message) : event.message.call
-      rescue StandardError
-        CallbackDispatcher.report_callback_failure
       end
 
       def active_callback_transport?(socket)
