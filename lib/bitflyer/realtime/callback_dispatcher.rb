@@ -33,7 +33,7 @@ module Bitflyer
         @disconnect_notifications = LatestNotificationWorker.new
         @callback_queue = CallbackQueue.new
         @callback_worker = FifoWorker.new(lock, @callback_queue, stopping: -> { @stopped }) do |event|
-          deliver_callback(event)
+          invoke_callback { deliver_callback(event) }
         end
         @callback_overflow = false
       end
@@ -69,6 +69,12 @@ module Bitflyer
         end
       end
 
+      def invoke_callback
+        yield
+      rescue StandardError
+        CallbackDispatcher.report_callback_failure
+      end
+
       def enqueue_ready(socket, &notification)
         @lock.synchronize do
           return unless active_callback_transport?(socket)
@@ -77,15 +83,17 @@ module Bitflyer
         end
       end
 
-      def enqueue_failure(socket, error, &notification)
+      def enqueue_failure(socket, channel, error, guard = nil, &notification)
         bytes = payload_size(:subscription_failed, error)
         return unless bytes
 
         @lock.synchronize do
           return unless active_callback_transport?(socket)
           return unless @callback_queue.fits?(:subscription_failed, bytes)
+          return if guard && !guard.call
 
-          push_callback(CallbackQueue::Entry.new(kind: :subscription_failed, bytes:, message: notification, socket:))
+          push_callback(CallbackQueue::Entry.new(kind: :subscription_failed, bytes:, channel:,
+                                                 message: notification, socket:))
         end
       end
 
@@ -136,15 +144,13 @@ module Bitflyer
       end
 
       def deliver_callback(event)
-        channel = event.channel
+        channel = event.channel if event.kind == :market_data
         callback = @lock.synchronize do
           return unless active_callback_transport?(event.socket)
 
           @resolve_callback.call(channel, event.token, event.socket) if channel
         end
         channel ? callback&.call(event.message) : event.message.call
-      rescue StandardError
-        CallbackDispatcher.report_callback_failure
       end
 
       def active_callback_transport?(socket)

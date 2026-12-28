@@ -298,7 +298,8 @@ module Bitflyer
 
       def close_socket(socket)
         # SSLSocket#close flushes pending writes, which can stall on the same peer.
-        socket = socket.io if (@write_timeout || @outbound.overflow) && socket.is_a?(OpenSSL::SSL::SSLSocket)
+        abort_write = @write_lock.locked? || @write_timeout || @outbound.overflow
+        socket = socket.io if abort_write && socket.is_a?(OpenSSL::SSL::SSLSocket)
         socket&.close
         nil
       rescue IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error => e
