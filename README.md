@@ -218,6 +218,11 @@ Unsupported or repeated transfer codings, malformed or conflicting `Content-Leng
 in fixed-length responses, invalid chunk-size lines, and invalid chunk-data terminators
 raise `Net::HTTPBadResponse` and close the connection. The next request opens a new connection.
 
+The client accepts responses without `Content-Encoding` or with a single `identity`,
+`gzip`, `x-gzip`, or `deflate` coding. Unknown, empty, or multiple codings and compressed
+responses with `Content-Range` raise `Net::HTTPBadResponse` before the body is read.
+The next request opens a new connection.
+
 Automatic decompression requires gzip members for `gzip` and `x-gzip` and a single
 zlib-wrapped stream for `deflate`. A mismatched format raises `Zlib::DataError`.
 A missing or truncated stream raises `Zlib::BufError`. A complete stream encoding

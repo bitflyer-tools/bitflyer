@@ -676,6 +676,32 @@ describe 'HTTPS connection reuse' do
     end
   end
 
+  context 'with unsupported content encodings' do
+    ['gzip, deflate', "gzip\r\nContent-Encoding: gzip", 'br', 'gzip,', '',
+     "gzip\r\nContent-Range: bytes 0-1/2"].each do |encoding|
+      it "rejects #{encoding.inspect} and opens a fresh connection on the next request" do
+        serve do
+          disconnected = with_socket do |socket|
+            read_request(socket)
+            socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: #{encoding}\r\nContent-Length: 2\r\n\r\n{}")
+            socket.gets
+          end
+          with_socket { |socket| respond(socket) }
+          disconnected
+        end
+
+        expect { client.ticker }.to raise_error(Net::HTTPBadResponse)
+        expect(client.ticker).to eq('status' => 'ok')
+        expect(server_result).to be_nil
+      end
+    end
+  end
+
+  it 'accepts an explicit identity content encoding' do
+    serve_encoded_response('identity', "Content-Length: 2\r\n\r\n{}")
+    expect(client.ticker).to eq({})
+  end
+
   %w[gzip x-gzip deflate].each do |encoding|
     context "with an empty #{encoding} response" do
       it 'rejects a missing fixed-length stream' do
