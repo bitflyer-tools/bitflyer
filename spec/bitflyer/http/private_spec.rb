@@ -54,7 +54,8 @@ describe Bitflyer::HTTP::Private::Client do
     it 'omits product_code when consuming the execution enumerator' do
       client.each_execution(product_code: nil, count: 10).to_a
 
-      expect(http).to have_received(:request).with(have_attributes(method: 'GET', path: '/v1/me/getexecutions?count=10'))
+      expect(http).to have_received(:request)
+        .with(have_attributes(method: 'GET', path: '/v1/me/getexecutions?count=10'))
     end
 
     it 'omits product_code when iterating over executions with a block' do
@@ -160,14 +161,14 @@ describe Bitflyer::HTTP::Private::Client do
 
       it "rejects a nil #{field} before making an HTTP request" do
         expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
-        expect { client.send_child_order(**order.merge(field => nil)) }
+        expect { client.send_child_order(**order, field => nil) }
           .to raise_error(ArgumentError, "#{field} is required")
       end
     end
 
     it 'rejects a nil product_code before making an HTTP request' do
       expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
-      expect { client.send_child_order(**order.merge(product_code: nil)) }
+      expect { client.send_child_order(**order, product_code: nil) }
         .to raise_error(ArgumentError, 'product_code is required')
     end
 
@@ -178,15 +179,15 @@ describe Bitflyer::HTTP::Private::Client do
           .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
         expect(connection).not_to receive(:post)
 
-        expect { client.send_child_order(**order.merge(child_order_type: order_type)) }
+        expect { client.send_child_order(**order, child_order_type: order_type) }
           .to raise_error(ArgumentError, 'child_order_type must be a String')
       end
     end
 
     [{}, { price: nil }].each do |price_option|
-      it "rejects a limit order with #{price_option.empty? ? 'an omitted' : 'a nil'} price before making an HTTP request" do
+      it "rejects a limit order with #{price_option.empty? ? 'an omitted' : 'a nil'} price before dispatch" do
         expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
-        expect { client.send_child_order(**order.merge(child_order_type: 'LIMIT', **price_option)) }
+        expect { client.send_child_order(**order, child_order_type: 'LIMIT', **price_option) }
           .to raise_error(ArgumentError, 'price is required for LIMIT orders')
       end
     end
@@ -257,8 +258,9 @@ describe Bitflyer::HTTP::Private::Client do
       filters = '?currency_code=BTC&count=2'
       first_request = have_attributes(path: "#{path}#{filters}&before=100&after=50")
       second_request = have_attributes(path: "#{path}#{filters}&before=90&after=50")
-      allow(http).to receive(:request).with(first_request)
-                                      .and_return(instance_double(Net::HTTPOK, code: '200', body: '[{"id":90},{"id":95}]'))
+      allow(http).to receive(:request)
+        .with(first_request)
+        .and_return(instance_double(Net::HTTPOK, code: '200', body: '[{"id":90},{"id":95}]'))
       allow(http).to receive(:request).with(second_request)
                                       .and_return(instance_double(Net::HTTPOK, code: '200', body: '[{"id":80}]'))
 
@@ -290,8 +292,9 @@ describe Bitflyer::HTTP::Private::Client do
 
     it 'replays a partial page before resuming from the completed page minimum' do
       filters = "#{path}?currency_code=JPY&count=2"
-      allow(http).to receive(:request).with(have_attributes(path: "#{filters}&before=100"))
-                                      .and_return(instance_double(Net::HTTPOK, code: '200', body: '[{"id":90},{"id":95}]'))
+      allow(http).to receive(:request)
+        .with(have_attributes(path: "#{filters}&before=100"))
+        .and_return(instance_double(Net::HTTPOK, code: '200', body: '[{"id":90},{"id":95}]'))
       allow(http).to receive(:request).with(have_attributes(path: "#{filters}&before=90"))
                                       .and_return(instance_double(Net::HTTPOK, code: '200', body: '[{"id":80}]'))
       options = { currency_code: 'JPY', count: 2, max_pages: 1 }
@@ -427,6 +430,20 @@ describe Bitflyer::HTTP::Private::Client do
         .with('test_key', 'test_secret', decimal_class: nil).and_return(connection)
     end
 
+    shared_examples 'single identifier forwarding' do |method, verb, path, order_id, acceptance_id|
+      [[order_id, acceptance_id], [acceptance_id, order_id]].each do |identifier, other_identifier|
+        it "forwards only #{identifier} when supplied" do
+          parameters = { identifier => 'identifier' }
+          parameters[:product_code] = 'BTC_JPY' if verb == :post
+          expect(connection).to receive(verb).with(path, parameters).twice
+                                             .and_return(Bitflyer::HTTP::Response.new({}))
+
+          expect(client.public_send(method, identifier => 'identifier')).to eq({})
+          expect(client.public_send(method, identifier => 'identifier', other_identifier => nil)).to eq({})
+        end
+      end
+    end
+
     {
       cancel_child_order: [:post, '/v1/me/cancelchildorder', :child_order_id, :child_order_acceptance_id],
       cancel_parent_order: [:post, '/v1/me/cancelparentorder', :parent_order_id, :parent_order_acceptance_id],
@@ -446,17 +463,7 @@ describe Bitflyer::HTTP::Private::Client do
             .to raise_error(ArgumentError, /exactly one/)
         end
 
-        [[order_id, acceptance_id], [acceptance_id, order_id]].each do |identifier, other_identifier|
-          it "forwards only #{identifier} when supplied" do
-            parameters = { identifier => 'identifier' }
-            parameters[:product_code] = 'BTC_JPY' if verb == :post
-            expect(connection).to receive(verb).with(path, parameters).twice
-                                               .and_return(Bitflyer::HTTP::Response.new({}))
-
-            expect(client.public_send(method, identifier => 'identifier')).to eq({})
-            expect(client.public_send(method, identifier => 'identifier', other_identifier => nil)).to eq({})
-          end
-        end
+        include_examples 'single identifier forwarding', method, verb, path, order_id, acceptance_id
 
         next unless verb == :post
 
@@ -487,13 +494,13 @@ describe Bitflyer::HTTP::Private::Client do
 
     it 'sends the default product code when omitted' do
       expect(connection).to receive(:post).with('/v1/me/cancelallchildorders', product_code: 'BTC_JPY')
-                                           .and_return(Bitflyer::HTTP::Response.new({}))
+                                          .and_return(Bitflyer::HTTP::Response.new({}))
       expect(client.cancel_all_child_orders).to eq({})
     end
 
     it 'sends the supplied product code' do
       expect(connection).to receive(:post).with('/v1/me/cancelallchildorders', product_code: 'ETH_JPY')
-                                           .and_return(Bitflyer::HTTP::Response.new({}))
+                                          .and_return(Bitflyer::HTTP::Response.new({}))
       expect(client.cancel_all_child_orders(product_code: 'ETH_JPY')).to eq({})
     end
   end
@@ -514,7 +521,7 @@ describe Bitflyer::HTTP::Private::Client do
     %i[bank_account_id amount currency_code].each do |field|
       it "rejects a nil #{field} before posting" do
         expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
-        expect { client.withdraw(**fields.merge(field => nil)) }.to raise_error(ArgumentError, "#{field} is required")
+        expect { client.withdraw(**fields, field => nil) }.to raise_error(ArgumentError, "#{field} is required")
       end
     end
 
@@ -522,7 +529,7 @@ describe Bitflyer::HTTP::Private::Client do
      Float::INFINITY, -Float::INFINITY, Float::NAN].each do |amount|
       it "rejects amount #{amount.inspect} before making an HTTP request" do
         expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
-        expect { client.withdraw(**fields.merge(amount: amount)) }
+        expect { client.withdraw(**fields, amount: amount) }
           .to raise_error(ArgumentError, 'amount must be an Integer or a finite Float')
       end
     end
@@ -539,7 +546,7 @@ describe Bitflyer::HTTP::Private::Client do
           response
         end
 
-        expect(client.withdraw(**fields.merge(amount: amount))).to eq('message_id' => 'withdrawal-id')
+        expect(client.withdraw(**fields, amount: amount)).to eq('message_id' => 'withdrawal-id')
       end
     end
 
@@ -611,7 +618,9 @@ describe Bitflyer::HTTP::Private::Client do
 
     it 'rejects a hash before making an HTTP request' do
       expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
-      expect { client.send_parent_order(parameters: condition) }.to raise_error(ArgumentError, 'parameters must be an array')
+      expect do
+        client.send_parent_order(parameters: condition)
+      end.to raise_error(ArgumentError, 'parameters must be an array')
     end
 
     { nil => 1, 'SIMPLE' => 1, 'IFD' => 2, 'OCO' => 2, 'IFDOCO' => 3 }.each do |method, count|
@@ -623,7 +632,8 @@ describe Bitflyer::HTTP::Private::Client do
           expect(Bitflyer::HTTP.const_get(:Transport)).not_to receive(:start)
 
           expect { client.send_parent_order(parameters: Array.new(invalid_count, condition), **order_options) }
-            .to raise_error(ArgumentError, "#{method || 'SIMPLE'} requires exactly #{count} in parameters (got #{invalid_count})")
+            .to raise_error(ArgumentError,
+                            "#{method || 'SIMPLE'} requires exactly #{count} in parameters (got #{invalid_count})")
         end
       end
 
@@ -731,11 +741,12 @@ describe Bitflyer::HTTP::Private::Client do
       allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start).and_return(http)
       expect(http).to receive(:request) do |request|
         expect(request.path).to eq('/v1/me/sendparentorder')
-        expect(request.body).to eq(JSON.generate(
+        expected_body = JSON.generate(
           'order_method' => 'IFDOCO',
           'time_in_force' => 'GTC',
           'parameters' => [symbol_trail.transform_keys(&:to_s), string_trail, mixed.transform_keys(&:to_s)]
-        ))
+        )
+        expect(request.body).to eq(expected_body)
         response
       end
 

@@ -84,12 +84,7 @@ module Bitflyer
         @subscriptions.subscribe_channels(socket: socket, authenticated: state == :authenticated)
       end
 
-      def authentication_succeeded?(json)
-        arguments = SocketIOProtocol.parse_json(json)
-        arguments.is_a?(Array) && !arguments.empty? && arguments.first.nil?
-      rescue JSON::ParserError
-        false
-      end
+      def authentication_succeeded?(json) = SocketIOProtocol.authentication_succeeded?(json)
 
       def session_expired?(socket)
         stage = @connection.synchronize do
@@ -125,7 +120,9 @@ module Bitflyer
         return unless channel_name.is_a?(String)
 
         @log&.call("Received event on #{channel_name}")
-        @subscriptions.deliver(channel_name.to_sym, messages, socket)
+        @subscriptions.deliver(channel_name.to_sym, messages, socket) do
+          @decimal_class ? SocketIOProtocol.parse_json(json).drop(1) : messages
+        end
       end
 
       private

@@ -154,10 +154,14 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(records.reverse_each, interval: 60)).to eq(expected)
   end
 
-  %w[2026-02-29T00:00:00Z 1900-02-29T00:00:00.123Z 2026-04-31T00:00:00+09:00].each do |timestamp|
-    it "rejects the impossible execution date in #{timestamp}" do
+  %w[
+    12:34:56Z 2026/01/01T12:34:56Z 2026-01T12:34:56Z
+    2026-02-29T00:00:00Z 1900-02-29T00:00:00.123Z 2026-04-31T00:00:00+09:00
+  ].each do |timestamp|
+    it "reports an invalid calendar date for #{timestamp}" do
       record = execution(1, timestamp, 100, 1)
-      expect { described_class.ohlcv([record], interval: 60) }.to raise_error(ArgumentError)
+      expect { described_class.ohlcv([record], interval: 60) }
+        .to raise_error(ArgumentError, 'execution timestamp must contain a valid calendar date')
     end
   end
 

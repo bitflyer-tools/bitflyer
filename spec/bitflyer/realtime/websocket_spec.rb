@@ -723,7 +723,7 @@ describe Bitflyer::Realtime::WebSocketClient do
     expect(events.pop(timeout: 5)).to eq({ 'ltp' => 100 })
   end
 
-  context 'when a session stalls before readiness' do
+  context 'with a monitored session' do
     let(:pongs) { Queue.new }
     let(:notifications) { Queue.new }
     let(:replacement) do
@@ -760,6 +760,39 @@ describe Bitflyer::Realtime::WebSocketClient do
           true
         end
       end
+    end
+
+    it 'keeps expiring runtime subscriptions and reconnects after callback worker startup fails' do
+      stub_const('Bitflyer::Realtime::CallbackQueue::FAILURE_NOTIFICATION_QUEUE_LIMIT', 1)
+      @client = Bitflyer.realtime_client
+      @client.subscription_failed = ->(channel, error) { notifications << [channel, error] }
+      receive_message('0{"pingInterval":120000}')
+      @client.subscribe(:first) {}
+      wait_for_subscription_writes(@client.websocket_client)
+
+      connection = @client.websocket_client.instance_variable_get(:@connection)
+      monitor = connection.instance_variable_get(:@monitor)
+      failed = Queue.new
+      allow(Thread).to receive(:new).and_wrap_original do |create, *args, &work|
+        if Thread.current.equal?(monitor) && !failed.closed?
+          failed.close
+          raise ThreadError, 'cannot start callback worker'
+        end
+        create.call(*args, &work)
+      end
+      @session_time += 10_000
+      failed.pop(timeout: 5)
+      expect(failed).to be_closed
+      expect(monitor).to be_alive
+
+      @client.subscribe(:second) {}
+      wait_for_subscription_writes(@client.websocket_client)
+      @session_time += 10_000
+      expect(notifications.pop(timeout: 5)).to eq([:second, 'Timed out waiting for subscription acknowledgment'])
+
+      socket.close
+      expect(@reconnected.pop(timeout: 5)).to be(true)
+      expect { @client.shutdown }.not_to raise_error
     end
 
     it 'ignores a setup packet received at the deadline before the monitor runs' do
@@ -807,6 +840,7 @@ describe Bitflyer::Realtime::WebSocketClient do
       [
         '0"pingInterval"',
         '0[]',
+        '0{"\pingInterval":123}',
         '0{"sid":"\uDC00","pingInterval":500}',
         '0{"extra":[{"\uDC00":1}]}',
         '0{/*bad*/"pingInterval":500}',
@@ -1606,6 +1640,49 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     receive_frame('431[]')
     expect(ready_notifications.pop(timeout: 5)).to be(true)
     expect(ready).to have_received(:call).once
+  end
+
+  %i[before after].each do |timing|
+    it "contains ready callback errors when registered #{timing} setup and signals readiness on reconnect" do
+      client = @client = Bitflyer.realtime_client
+      events = Queue.new
+      client.ticker_btc_jpy = ->(message) { events << message }
+      failing = lambda do
+        events << Thread.current
+        raise 'Sensitive callback details'
+      end
+      receive_frame('0{}')
+      dispatcher = Bitflyer::Realtime::CallbackDispatcher
+      dispatcher.instance_variable_get(:@diagnostic_worker)&.join(5)
+
+      expect do
+        client.ready = failing if timing == :before
+        receive_frame('431[null]')
+        if timing == :after
+          client.ready = failing
+          expect(events.pop(true)).to equal(Thread.current)
+        else
+          expect(events.pop(timeout: 5)).to be_a(Thread)
+        end
+        client.ready = ready
+        receive_frame('42["lightning_ticker_BTC_JPY",1]')
+        expect(events.pop(timeout: 5)).to eq(1)
+        dispatcher.instance_variable_get(:@diagnostic_worker)&.join(5)
+      end.to output("Realtime callback failed\n").to_stdout.and output('').to_stderr
+      expect(ready).not_to have_received(:call)
+
+      replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false)
+      replacement_handlers = {}
+      stub_transport(replacement, replacement_handlers)
+      stub_transports(replacement)
+      allow(transport).to receive_messages(closed?: true, reconnectable?: true)
+      handlers.fetch(:close).call(nil)
+      client.websocket_client.reconnect
+      receive_frame('0{}', replacement_handlers)
+      receive_frame('431[null]', replacement_handlers)
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
+      expect(ready).to have_received(:call).once
+    end
   end
 
   it 'handles runtime acknowledgments without scanning pending IDs before or after ready registration' do
@@ -2691,6 +2768,56 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(ready).to have_received(:call).once
   end
 
+  context 'while the ready callback blocks the worker' do
+    let(:client) { realtime_client }
+    let(:resume) { Queue.new }
+
+    before do
+      client.ready = lambda do
+        ready_notifications << true
+        resume.pop
+      end
+      receive_frame('0{}')
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
+    end
+
+    after { resume.close }
+
+    it 'discards queued private subscription failures even when the channel is resubscribed' do
+      client.subscription_failed = ->(channel, _error) { failure_notifications << channel }
+      client.subscribe(:child_order_events)
+      client.unsubscribe(:child_order_events)
+      expect(client.websocket_client.channel_names).to be_empty
+      client.subscribe(:parent_order_events)
+      client.subscribe(:child_order_events)
+      client.ticker_btc_jpy = ->(message) { failure_notifications << message }
+      receive_frame('42["lightning_ticker_BTC_JPY","done"]')
+      resume.close
+
+      expect(Array.new(3) { failure_notifications.pop(timeout: 5) }).to eq(
+        [:parent_order_events, :child_order_events, 'done']
+      )
+    end
+
+    it 'does not reserve capacity for a rejection canceled during payload measurement' do
+      stub_const('Bitflyer::Realtime::CallbackQueue::FAILURE_NOTIFICATION_QUEUE_LIMIT', 1)
+      client.subscribe(:lightning_ticker_BTC_JPY)
+      wait_for_subscription_writes(client.websocket_client)
+      allow(JSON).to receive(:generate).and_call_original
+      allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
+        client.unsubscribe(:lightning_ticker_BTC_JPY)
+        client.subscribe(:lightning_ticker_BTC_JPY)
+        '1.5'
+      end
+
+      receive_frame('431[1.5]')
+      client.subscribe(:child_order_events)
+      resume.close
+
+      expect(failure_notifications.pop(timeout: 5)).to match([:child_order_events, a_kind_of(String)])
+    end
+  end
+
   it 'bounds pending failures independently of market data while processing acknowledgments and pongs' do
     client = realtime_client
     websocket = client.websocket_client
@@ -2893,6 +3020,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(socket).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]')
 
     expect { receive_frame('431[') }.not_to output.to_stdout
+    receive_frame('431[null,"\q"]')
     receive_frame('431[null/*bad*/]')
     receive_frame("431[null//bad\n]")
     client.ready = ready
@@ -3191,6 +3319,30 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     it_behaves_like 'a rejected authentication response', '[{"message":"Invalid API key"}]'
     it_behaves_like 'a rejected authentication response', '[]'
     it_behaves_like 'a rejected authentication response', '['
+    it_behaves_like 'a rejected authentication response', '[null,"\q"]'
+
+    it_behaves_like 'a rejected authentication response', '[null,"\uDC00"]'
+    it_behaves_like 'a rejected authentication response', '[null,{"errors":["\uDC00"]}]'
+    it_behaves_like 'a rejected authentication response', '[null,{"\uDC00":1}]'
+
+    it 'reports authentication failure when a permissive parser returns invalid UTF-8' do
+      receive_frame('0{}')
+      response = '[null,"value"]'
+      expect(JSON).to receive(:parse).with(response, any_args).and_return([nil, "\xED\xB0\x80"])
+
+      receive_frame("430#{response}")
+
+      errors = []
+      client.disconnected = ->(error) { errors << error }
+      expect(errors.map(&:message)).to eq(["Authentication failed: #{response}"])
+    end
+
+    it 'accepts Unicode text and valid surrogate pairs in authentication responses' do
+      receive_frame('0{}')
+      receive_frame('430[null,{"café":["\uD83D\uDE00"]}]')
+
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
+    end
 
     ['[', '[null/*comment*/]', "[null//comment\n]"].each do |response|
       it "closes the connection, reports #{response.inspect} and stops reconnecting" do
@@ -3242,6 +3394,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
       with_blocked_stdout do
         receive_frame('42["child_order_events",{"order_id":INVALID"demo-private-order"}]')
+        receive_frame('42["child_order_events",{"order_id":"\q"}]')
         receive_frame('42["child_order_events",{"order_id":"valid-order"}]')
       end
       expect(events.pop(timeout: 5)).to eq({ 'order_id' => 'valid-order' })
