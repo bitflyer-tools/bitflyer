@@ -640,24 +640,44 @@ A close observer receives the error, or `nil` when the connection closes without
 
 #### Examples
 
-For public events only:
+**Requires master** for `shutdown`. Run either example as a script in a
+terminal. The callbacks run in the background, so the script waits for
+you to press Enter before closing the connection.
+
+Watch public BTC/JPY tickers and executions without credentials:
+
 ```ruby
+require 'bitflyer'
+
 client = Bitflyer.realtime_client
-client.ticker_btc_jpy = ->(json){ p json } # will print json object
-client.executions_btc_jpy = ->(json){ p json }
-# ...
+begin
+  client.ticker_btc_jpy = ->(ticker) { p ticker }
+  client.executions_btc_jpy = ->(executions) { p executions }
+  puts 'Press Enter to stop.'
+  $stdin.gets
+ensure
+  client.shutdown
+end
 ```
 
-For both public and private events:
+To also watch private order events, set the environment variables from
+[Configuration](#configuration). This example prints account activity
+alongside public market data.
+
 ```ruby
-client = Bitflyer.realtime_client('YOUR_API_KEY', 'YOUR_API_SECRET')
-# Private events:
-client.child_order_events = ->(json){ p json }
-client.parent_order_events = ->(json){ p json }
-# Public events:
-client.ticker_btc_jpy = ->(json){ p json }
-client.executions_btc_jpy = ->(json){ p json }
-# ...
+require 'bitflyer'
+
+client = Bitflyer.realtime_client(ENV.fetch('BITFLYER_API_KEY'), ENV.fetch('BITFLYER_API_SECRET'))
+begin
+  client.child_order_events = ->(events) { p events }
+  client.parent_order_events = ->(events) { p events }
+  client.ticker_btc_jpy = ->(ticker) { p ticker }
+  client.executions_btc_jpy = ->(executions) { p executions }
+  puts 'Press Enter to stop.'
+  $stdin.gets
+ensure
+  client.shutdown
+end
 ```
 
 #### Update a watchlist
