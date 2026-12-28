@@ -135,7 +135,7 @@ module Bitflyer
 
       def ready=(callback)
         notification = @registry.lock.synchronize { @notifications.register_ready(callback, @connection.transport) }
-        notification&.call
+        @dispatcher.invoke_callback { notification.call } if notification
         callback
       end
 

@@ -1608,6 +1608,49 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(ready).to have_received(:call).once
   end
 
+  %i[before after].each do |timing|
+    it "contains ready callback errors when registered #{timing} setup and signals readiness on reconnect" do
+      client = @client = Bitflyer.realtime_client
+      events = Queue.new
+      client.ticker_btc_jpy = ->(message) { events << message }
+      failing = lambda do
+        events << Thread.current
+        raise 'Sensitive callback details'
+      end
+      receive_frame('0{}')
+      dispatcher = Bitflyer::Realtime::CallbackDispatcher
+      dispatcher.instance_variable_get(:@diagnostic_worker)&.join(5)
+
+      expect do
+        client.ready = failing if timing == :before
+        receive_frame('431[null]')
+        if timing == :after
+          client.ready = failing
+          expect(events.pop(true)).to equal(Thread.current)
+        else
+          expect(events.pop(timeout: 5)).to be_a(Thread)
+        end
+        client.ready = ready
+        receive_frame('42["lightning_ticker_BTC_JPY",1]')
+        expect(events.pop(timeout: 5)).to eq(1)
+        dispatcher.instance_variable_get(:@diagnostic_worker)&.join(5)
+      end.to output("Realtime callback failed\n").to_stdout.and output('').to_stderr
+      expect(ready).not_to have_received(:call)
+
+      replacement = instance_double(Bitflyer::Realtime::Transport, send: nil, closed?: false)
+      replacement_handlers = {}
+      stub_transport(replacement, replacement_handlers)
+      stub_transports(replacement)
+      allow(transport).to receive_messages(closed?: true, reconnectable?: true)
+      handlers.fetch(:close).call(nil)
+      client.websocket_client.reconnect
+      receive_frame('0{}', replacement_handlers)
+      receive_frame('431[null]', replacement_handlers)
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
+      expect(ready).to have_received(:call).once
+    end
+  end
+
   it 'handles runtime acknowledgments without scanning pending IDs before or after ready registration' do
     client = @client = Bitflyer.realtime_client
     client.ticker_btc_jpy = ->(_message) {}
