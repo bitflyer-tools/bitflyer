@@ -114,6 +114,33 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     release << true
   end
 
+  it 'shuts down a blocked TLS write before its deadline and notifies close once' do
+    limit_send_buffer
+    subscriptions = Queue.new
+    stalled_peer = serve_stalled_peer(subscriptions)
+    @client = described_class.new(host: host, key: nil, secret: nil)
+    @client.subscribe(channel_name: :lightning_ticker_BTC_JPY) { nil }
+    expect(subscriptions.pop(timeout: 5)).to eq(%w[subscribe lightning_ticker_BTC_JPY])
+
+    transport = @client.websocket_client
+    expect(transport).to receive(:notify_close).once.and_call_original
+    closes = Queue.new
+    transport.on(:close) { |error| closes << [error] }
+    tcp = transport.instance_variable_get(:@socket).io
+    writer = Thread.new { transport.send('x' * (4 * 1024 * 1024)) }
+    Timeout.timeout(5) { Thread.pass until writer.status == 'sleep' && !tcp.wait_writable(0) }
+
+    Timeout.timeout(2) { @client.shutdown }
+    expect(writer.join(2)&.value).to be(false)
+    expect(transport.thread.join(2)).to be_a(Thread)
+    expect(transport).to be_reconnectable
+    expect(closes.pop(timeout: 2)).to eq([nil])
+    expect(stalled_peer).to be_alive
+  ensure
+    stalled_peer&.kill&.join
+    writer&.kill&.join
+  end
+
   it 'reports a stalled TLS write and replays the subscription while the first peer stays open' do
     configure_write_timeout
     subscriptions = Queue.new
@@ -184,6 +211,10 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
   def configure_write_timeout
     stub_const('Bitflyer::Realtime::Transport::WRITE_TIMEOUT', 0.25)
     allow_any_instance_of(Bitflyer::Realtime::ConnectionLifecycle).to receive(:start_monitoring).and_call_original
+    limit_send_buffer
+  end
+
+  def limit_send_buffer
     allow_any_instance_of(Bitflyer::Realtime::Transport).to receive(:connect_tls).and_wrap_original do |connect, uri|
       connect.call(uri).tap { |socket| socket.io.setsockopt(Socket::SOL_SOCKET, Socket::SO_SNDBUF, 4096) }
     end
