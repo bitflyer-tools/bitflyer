@@ -609,7 +609,8 @@ count limit has already been reached or if adding it would exceed its byte budge
 Dequeuing or discarding an entry frees its capacity. The limits exclude the running callback.
 Pending entries run in the order they were queued, including `ready` notifications.
 If a callback exits the worker with `Thread.exit`, a new worker delivers pending and future callbacks.
-If an event callback raises a `StandardError`, a separate worker attempts to write a fixed
+If an event callback or a `ready` callback (including synchronous delivery) raises a
+`StandardError`, a separate worker attempts to write a fixed
 diagnostic to standard output while callback delivery continues. All realtime clients share
 one diagnostic writer, and new diagnostics are dropped while a write is in progress.
 The frame reader discards event payloads with malformed JSON and skips failed order-book

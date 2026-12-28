@@ -28,6 +28,27 @@ describe 'Realtime ready notifications' do
     handlers.fetch(:message).call(Struct.new(:data).new(data))
   end
 
+  def reconnect(client)
+    replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false, close_for_shutdown: nil)
+    stub_connection(replacement)
+    stub_transports(replacement)
+    allow(transport).to receive(:reconnectable?).and_return(true)
+    client.websocket_client.reconnect
+  end
+
+  def capture_diagnostic
+    original_stdout = $stdout
+    IO.pipe do |reader, writer|
+      writer.sync = true
+      $stdout = writer
+      yield
+      expect(reader.wait_readable(5)).to be_truthy
+      reader.gets
+    ensure
+      $stdout = original_stdout
+    end
+  end
+
   def run_setup_and_registration(client)
     start = Queue.new
     workers = [
@@ -107,6 +128,33 @@ describe 'Realtime ready notifications' do
     expect(notifications).to be_empty
   end
 
+  %i[before after].each do |registration|
+    it "contains a ready callback failure registered #{registration} setup and notifies again on reconnect" do
+      client = @client = Bitflyer.realtime_client
+      failing_callback = lambda do
+        notifications << Thread.current
+        raise 'private callback details'
+      end
+
+      diagnostic = capture_diagnostic do
+        client.ready = failing_callback if registration == :before
+        receive_message('0{}')
+        client.ready = failing_callback if registration == :after
+      end
+      expect(diagnostic).to eq("Realtime callback failed\n")
+      thread = notifications.pop(true)
+      expect(thread).to equal(Thread.current) if registration == :after
+
+      client.ready = callback
+      expect(notifications).to be_empty
+      handlers.fetch(:close).call(nil)
+      reconnect(client)
+      receive_message('0{}')
+      expect(notifications.pop(timeout: 5)).to eq(:ready)
+      expect(notifications).to be_empty
+    end
+  end
+
   it 'notifies once when setup and registration run concurrently and again after reconnect' do
     client = @client = Bitflyer.realtime_client
     run_setup_and_registration(client)
@@ -116,11 +164,7 @@ describe 'Realtime ready notifications' do
     client.ready = callback
     expect(notifications).to be_empty
 
-    replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false, close_for_shutdown: nil)
-    stub_connection(replacement)
-    stub_transports(replacement)
-    allow(transport).to receive(:reconnectable?).and_return(true)
-    client.websocket_client.reconnect
+    reconnect(client)
     receive_message('0{}')
 
     expect(notifications.pop(timeout: 5)).to eq(:ready)
