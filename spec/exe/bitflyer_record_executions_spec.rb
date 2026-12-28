@@ -141,7 +141,7 @@ describe 'exe/bitflyer-record-executions' do
           STDOUT_BLOCKED.pop
           replacement = transport.new(false)
           lock.synchronize { dispatcher.reset(replacement) }
-          dispatcher.enqueue_failure(replacement, 'invalid channel') do
+          dispatcher.enqueue_failure(replacement, @channel, 'invalid channel') do
             subscription_failed.call(@channel, 'invalid channel')
           end
         end
