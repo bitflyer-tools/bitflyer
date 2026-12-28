@@ -70,15 +70,10 @@ module Bitflyer
       end
 
       def subscribe_channels(socket:, authenticated:)
-        rejected, writer = @registry.lock.synchronize do
-          return if !@connection.transport.equal?(socket) || @session_ready
+        replay = start_replay(socket, authenticated)
+        return unless replay
 
-          @session_authenticated = authenticated
-          @session_ready = true
-          allowed, rejected_channels = registered_channels.partition { |channel| subscription_allowed?(channel) }
-          @registry.setup(allowed, socket)
-          [rejected_channels.map { |channel| guarded_channel(channel) }, schedule_writer(socket)]
-        end
+        rejected, writer = replay
         await_replay(writer, socket)
         rejected.each { |channel, guard| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED, guard) }
         finish_setup(socket)
@@ -147,8 +142,19 @@ module Bitflyer
         writer.join if writer && !Thread.current.equal?(socket&.thread)
       end
 
-      def schedule_writer(socket)
-        @registry.flush_in_background(&writer_error_handler(socket))
+      def start_replay(socket, authenticated)
+        @registry.lock.synchronize do
+          return if !@connection.transport.equal?(socket) || @session_ready
+
+          allowed, rejected = registered_channels.partition { |channel| subscription_allowed?(channel, authenticated) }
+          writer = @registry.setup(allowed, socket, &writer_error_handler(socket))
+          @session_authenticated = authenticated
+          @session_ready = true
+          [rejected.map { |channel| guarded_channel(channel) }, writer]
+        end
+      rescue ThreadError => e
+        writer_error_handler(socket).call(e)
+        nil
       end
 
       def writer_error_handler(socket)
@@ -245,7 +251,9 @@ module Bitflyer
 
       def private_channel?(channel) = PRIVATE_CHANNEL_NAMES.include?(channel.name)
 
-      def subscription_allowed?(channel) = @session_authenticated || !private_channel?(channel)
+      def subscription_allowed?(channel, authenticated = @session_authenticated)
+        authenticated || !private_channel?(channel)
+      end
 
       def callback_channel_ready?(channel)
         !private_channel?(channel) || (@session_authenticated && @registry.acknowledged?(channel))
