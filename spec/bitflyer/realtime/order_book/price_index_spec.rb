@@ -14,6 +14,8 @@ RSpec.describe Bitflyer::Realtime::OrderBook::PriceIndex do
     expect(heap).to match_array(keys)
     expect(index.instance_variable_get(:@positions)).to eq(heap.each_with_index.to_h)
     expect(index.best).to eq(best_of(keys))
+    levels = keys.to_h { |key| [key, key] }
+    expect(index.ordered_levels(levels)).to eq(descending ? keys.sort.reverse : keys.sort)
   end
 
   shared_examples 'a price index' do
@@ -72,6 +74,34 @@ RSpec.describe Bitflyer::Realtime::OrderBook::PriceIndex do
   end
 
   shared_examples 'indexed heap repair' do
+    include_examples 'indexed removals'
+
+    it 'writes each new best price once and ignores duplicates with cached depth' do
+      keys = (1..16).to_a
+      keys.reverse! unless descending
+      positions = index.instance_variable_get(:@positions)
+      allow(positions).to receive(:[]=).and_call_original
+
+      keys.each_with_index do |key, i|
+        index.add(key)
+        index.add(key)
+        expect(positions).to have_received(:[]=).with(key, anything).once
+        check_index(keys.take(i + 1))
+      end
+    end
+
+    it 'moves the last key up when removing a worse key below the root' do
+      keys = [1, 8, 2, 9, 10, 3, 4]
+      keys.map! { |key| 11 - key } if descending
+      index.rebuild(keys)
+      check_index(keys)
+      index.remove(keys[3])
+      check_index(keys - [keys[3]])
+      expect(index.instance_variable_get(:@positions).fetch(keys.last)).to eq(1)
+    end
+  end
+
+  shared_examples 'indexed removals' do
     it 'writes the displaced key only at its final position after removing the root' do
       keys = (1..15).to_a
       keys.reverse! if descending
