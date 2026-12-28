@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'net/http'
+require 'resolv'
 
 module Bitflyer
   module HTTP
@@ -206,22 +207,26 @@ module Bitflyer
             response.extend(StrictChunkFraming)
           else
             @socket.line_bytes_remaining = nil
-            validate_content_length(response['Content-Length'])
+            normalize_content_length(response)
           end
           on_response&.call(response)
         end
         super(request, &read_body)
       end
 
-      def validate_content_length(header)
+      def normalize_content_length(response)
+        header = response['Content-Length']
         return unless header
 
         lengths = header.split(',', -1)
-        unless lengths.any? && lengths.all? { |value| /\A[ \t]*[0-9]+[ \t]*\z/.match?(value) }
+        unless lengths.any? && lengths.all?(/\A[ \t]*[0-9]+[ \t]*\z/)
           raise Net::HTTPBadResponse, 'Invalid Content-Length'
         end
 
         raise Net::HTTPBadResponse, 'Conflicting Content-Length values' unless lengths.uniq(&:to_i).one?
+
+        # Net::HTTP compares repeated lengths as strings, including leading zeros.
+        response['Content-Length'] = lengths.fetch(0).strip if lengths.size > 1
       end
     end
     private_constant :Transport

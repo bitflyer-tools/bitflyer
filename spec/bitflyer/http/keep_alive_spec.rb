@@ -588,18 +588,20 @@ describe 'HTTPS connection reuse' do
       end
     end
 
-    it 'accepts equivalent lengths on a reusable connection' do
-      serve do
-        with_socket do |socket|
-          read_request(socket)
-          socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 02,\t2\r\n\r\n{}")
-          respond(socket)
+    ["2\r\nContent-Length: 02,\t2", '002, 2'].each do |length|
+      it "accepts equivalent lengths #{length.inspect} on a reusable connection" do
+        serve do
+          with_socket do |socket|
+            read_request(socket)
+            socket.write("HTTP/1.1 200 OK\r\nContent-Length: #{length}\r\n\r\n{}")
+            respond(socket)
+          end
         end
-      end
 
-      expect(client.ticker).to eq({})
-      expect(client.ticker).to eq('status' => 'ok')
-      server_result
+        expect(client.ticker).to eq({})
+        expect(client.ticker).to eq('status' => 'ok')
+        server_result
+      end
     end
   end
 
