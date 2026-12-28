@@ -56,10 +56,13 @@ describe Bitflyer::Realtime::Client do
 
     expect(websocket_client).to receive(:subscribe).with(channel_name: :lightning_ticker_BTC_JPY).ordered
     expect(websocket_client).to receive(:subscribe).with(channel_name: :lightning_ticker_ETH_JPY).ordered
+    expect($stdin).to receive(:gets).ordered.and_return("\n")
     expect(websocket_client).to receive(:unsubscribe).with(channel_name: :lightning_ticker_BTC_JPY).ordered
     expect(websocket_client).to receive(:subscribe).with(channel_name: :lightning_ticker_XRP_JPY).ordered
+    expect($stdin).to receive(:gets).ordered.and_return("\n")
+    expect(websocket_client).to receive(:shutdown).ordered
 
-    eval(example, binding, readme)
+    expect { eval(example, binding, readme) }.to output(/Press Enter to switch.*Press Enter to stop/m).to_stdout
   end
 
   it 'subscribes, unsubscribes, and shuts down in the realtime guide example' do

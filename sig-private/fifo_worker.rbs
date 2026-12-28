@@ -19,7 +19,7 @@ module Bitflyer
 
       private
 
-      def start: () -> void
+      def start: () -> Thread?
       def drain: () -> void
       def next_entry: () -> Entry?
     end

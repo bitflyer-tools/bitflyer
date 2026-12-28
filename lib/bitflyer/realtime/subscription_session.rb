@@ -31,12 +31,12 @@ module Bitflyer
 
       def subscribe(channel_name:, &block)
         @log.call("Subscribe #{channel_name}")
-        rejected_socket = @registry.lock.synchronize do
+        rejected_socket, guard = @registry.lock.synchronize do
           rejected = queue_or_reject_subscription(channel_name) if @session_ready
           @registry.register(channel_name, block)
-          rejected
+          [rejected, @registry.registration_guard(channel_name)] if rejected
         end
-        @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED) if rejected_socket
+        @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED, guard) if rejected_socket
       end
 
       def order_book(product_code:)
@@ -75,7 +75,7 @@ module Bitflyer
 
         rejected, writer = replay
         await_replay(writer, socket)
-        rejected.each { |channel| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED) }
+        rejected.each { |channel, guard| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED, guard) }
         finish_setup(socket)
       end
 
@@ -109,8 +109,8 @@ module Bitflyer
         end
       end
 
-      def deliver(channel, messages, socket)
-        token = message_token(channel, messages, socket)
+      def deliver(channel, messages, socket, &)
+        token = message_token(channel, messages, socket, &)
         return unless token
 
         messages.each { |message| @dispatcher.enqueue_callback(channel, token, message, socket) }
@@ -130,11 +130,13 @@ module Bitflyer
 
       def ready=(callback)
         notification = @registry.lock.synchronize { @notifications.register_ready(callback, @connection.transport) }
-        notification&.call
+        @dispatcher.invoke_callback { notification.call } if notification
         callback
       end
 
       private
+
+      def guarded_channel(channel) = [channel, @registry.registration_guard(channel)]
 
       def await_replay(writer, socket)
         writer.join if writer && !Thread.current.equal?(socket&.thread)
@@ -148,7 +150,7 @@ module Bitflyer
           writer = @registry.setup(allowed, socket, &writer_error_handler(socket))
           @session_authenticated = authenticated
           @session_ready = true
-          [rejected, writer]
+          [rejected.map { |channel| guarded_channel(channel) }, writer]
         end
       rescue ThreadError => e
         writer_error_handler(socket).call(e)
@@ -209,6 +211,7 @@ module Bitflyer
         @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
+          messages = yield if @feeds.include?(channel) && block_given?
           @feeds.route(channel, messages) { |feed| @registry.subscription_state(feed) }
           return unless callback_channel_ready?(channel)
 
@@ -223,14 +226,18 @@ module Bitflyer
           outcomes = yield
           next :expired if outcomes.is_a?(Symbol)
 
-          outcomes.each { |channel, error| update_order_book_subscription(channel, error) }
+          outcomes.map do |channel, error|
+            update_order_book_subscription(channel, error)
+            guard = @registry.registration_guard(channel) unless error.nil?
+            [channel, error, guard]
+          end
         end
         if results.is_a?(Symbol)
           close_subscription_timeout(socket)
           return false
         end
 
-        results.each { |channel, error| @notifications.failure(socket, channel, error) }
+        results.each { |channel, error, guard| @notifications.failure(socket, channel, error, guard) }
         true
       end
 

@@ -199,10 +199,13 @@ module Bitflyer
         # @type var read_body: ^(Net::HTTPResponse) -> void
         read_body = lambda do |response|
           @socket.line_limit_error = ResponseChunkMetadataTooLargeError
-          @socket.line_bytes_remaining = response.chunked? ? MAX_RESPONSE_CHUNK_METADATA_BYTES : nil
-          if response.chunked?
+          if (coding = response['Transfer-Encoding'])
+            raise Net::HTTPBadResponse, 'Unsupported Transfer-Encoding' unless /\A[ \t]*chunked[ \t]*\z/i.match?(coding)
+
+            @socket.line_bytes_remaining = MAX_RESPONSE_CHUNK_METADATA_BYTES
             response.extend(StrictChunkFraming)
           else
+            @socket.line_bytes_remaining = nil
             validate_content_length(response['Content-Length'])
           end
           on_response&.call(response)

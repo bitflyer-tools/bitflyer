@@ -30,7 +30,8 @@ execution history, `before` and `after` are exclusive execution ID bounds.
 cursor. Each ID must be an integer.
 Before yielding any rows from a page, the iterator raises
 `Bitflyer::HTTP::NullHistoryIdError` for a null ID or
-`Bitflyer::HTTP::InvalidHistoryIdError` for a missing ID or any other non-integer ID.
+`Bitflyer::HTTP::InvalidHistoryIdError` for a non-object record, a missing ID,
+or any other non-integer ID.
 If the lowest ID is at or above `before`, iteration stops. Otherwise, any ID
 at or above `before` or at or below `after` raises `Bitflyer::HTTP::HistoryIdRangeError`
 before the iterator yields any rows from that page.

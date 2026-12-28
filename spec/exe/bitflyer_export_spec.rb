@@ -65,7 +65,7 @@ describe 'exe/bitflyer-export' do
     Open3.capture3(env, RbConfig.ruby, '-e', command_stub, '--', exe, *args)
   end
 
-  def export_page(page, *args)
+  def run_export_page(page, *args)
     stub = <<~RUBY
       require 'bitflyer'
 
@@ -78,7 +78,11 @@ describe 'exe/bitflyer-export' do
       load ARGV.shift
     RUBY
     env = credentials.merge('EXPORT_TEST_PAGE' => page)
-    stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', stub, '--', exe, *args, '--max-pages', '1')
+    Open3.capture3(env, RbConfig.ruby, '-e', stub, '--', exe, *args, '--max-pages', '1')
+  end
+
+  def export_page(page, *args)
+    stdout, stderr, status = run_export_page(page, *args)
     expect(status).to be_success, stderr
     CSV.parse(stdout, headers: true)
   end
@@ -113,6 +117,10 @@ describe 'exe/bitflyer-export' do
     RUBY
   end
 
+  let(:execution_headers) do
+    %w[id product_code exec_date side price size commission child_order_id child_order_acceptance_id]
+  end
+
   let(:execution_args) do
     %w[executions --product-code BTC_JPY --count 2 --before 100 --after 20 --max-pages 3]
   end
@@ -123,7 +131,7 @@ describe 'exe/bitflyer-export' do
     expect(status.exitstatus).to eq(0), stderr
     expect(stderr).to be_empty
     expected = [
-      %w[id product_code exec_date side price size commission child_order_id child_order_acceptance_id],
+      execution_headers,
       ['99', 'BTC_JPY', nil, 'BUY', '10', '0.5', '0', "order,\"with quotes\"\nand a newline", nil],
       ['98', 'BTC_JPY', nil, 'SELL', nil, nil, nil, nil, nil]
     ]
@@ -141,6 +149,15 @@ describe 'exe/bitflyer-export' do
       ['28', 'JPY', nil, nil, 'BTC_JPY', nil, nil, nil, nil, nil, nil, nil]
     ]
     expect(CSV.parse(stdout)).to eq(expected)
+  end
+
+  it 'writes only the CSV header and keeps truncated JSON out of the error message' do
+    page = '[{"id":42,"child_order_id":"private-order"},{"id":'
+    stdout, stderr, status = run_export_page(page, 'executions', '--product-code', 'BTC_JPY')
+
+    expect(status.exitstatus).to eq(1)
+    expect(CSV.parse(stdout)).to eq([execution_headers])
+    expect(stderr).to eq("bitflyer-export: Export failed (TypeError)\n")
   end
 
   it 'preserves execution decimals and escapes negative-looking text' do
@@ -252,14 +269,18 @@ describe 'exe/bitflyer-export' do
     %w[executions --product-code BTC_JPY],
     %w[balance-history --currency-code JPY]
   ].each do |args|
-    { 'missing' => {}, 'null' => { id: nil } }.each do |kind, record|
-      it "reports a #{kind} ID in #{args.first} and keeps only rows from completed pages" do
+    {
+      'bitFlyer history page contains a missing ID' => {},
+      'bitFlyer history page contains a null ID' => { id: nil },
+      'Expected a bitFlyer history record to be a Hash, got NilClass' => nil
+    }.each do |diagnostic, record|
+      it "reports #{diagnostic.inspect} in #{args.first} and keeps only rows from completed pages" do
         env = credentials.merge('EXPORT_TEST_NEXT_PAGE' => JSON.generate([{ id: 41 }, record]))
         stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, '-e', history_page_stub, '--', exe, *args)
 
         expect(status.exitstatus).to eq(1)
         expect(CSV.parse(stdout, headers: true).map { |row| row.values_at('id', 'price') }).to eq([['42', nil]])
-        expect(stderr).to eq("bitflyer-export: bitFlyer history page contains a #{kind} ID\n")
+        expect(stderr).to eq("bitflyer-export: #{diagnostic}\n")
       end
     end
   end
@@ -289,6 +310,8 @@ describe 'exe/bitflyer-export' do
   end
 
   [
+    ['executions', '--product-code', "\u3000--count", '--max-pages', '0'],
+    ['balance-history', '--currency-code', "\u00A0-h", '--max-pages', '0'],
     %w[executions --product-code --max-pages],
     %w[balance-history --currency-code --count],
     %w[executions --product-code=-h],
@@ -304,8 +327,20 @@ describe 'exe/bitflyer-export' do
     end
   end
 
+  [%w[executions --product-code], %w[balance-history --currency-code]].each do |dataset, option|
+    it "rejects a blank #{option} containing Unicode whitespace before creating the client" do
+      env = credentials.merge('EXPORT_TEST_NO_CLIENT' => '1')
+      stdout, stderr, status = run_export(dataset, option, " \u3000\u00A0", '--max-pages', '0', env: env)
+
+      expect(status.exitstatus).to eq(2), stderr
+      expect(stdout).to be_empty
+      expect(stderr).to include("missing argument: #{option}")
+    end
+  end
+
   %w[BITFLYER_API_KEY BITFLYER_API_SECRET].each do |variable|
-    { 'missing' => nil, 'empty' => '', 'whitespace-only' => " \t\n" }.each do |kind, value|
+    values = { 'missing' => nil, 'empty' => '', 'whitespace-only' => " \t\n", 'Unicode whitespace' => "\u3000\u00A0" }
+    values.each do |kind, value|
       it "rejects #{kind} values for #{variable} before creating the client" do
         env = credentials.merge(variable => value, 'EXPORT_TEST_NO_CLIENT' => '1')
         stdout, stderr, status = run_export(*execution_args, env: env)

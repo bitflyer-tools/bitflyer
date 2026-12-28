@@ -27,6 +27,18 @@ RSpec.describe Bitflyer.const_get(:JsonParser) do
       expect { described_class.parse('{}') }.to raise_error(JSON::ParserError, 'Invalid Unicode in JSON string')
     end
 
+    it 'decodes adjacent surrogate pairs with mixed-case hex digits' do
+      expect(described_class.parse('"\uD83D\uDE00\ud83d\ude01"')).to eq('😀😁')
+    end
+
+    ['\uD800', '\uDC00', '\uD800\u0041'].each do |escape|
+      it "rejects #{escape} after a valid pair before decoding" do
+        expect(JSON).not_to receive(:parse)
+        expect { described_class.parse(%("\\uD83D\\uDE00#{escape}")) }
+          .to raise_error(JSON::ParserError, 'Unpaired Unicode surrogate')
+      end
+    end
+
     it 'preserves escaped backslashes next to surrogate pairs' do
       expect(described_class.parse('"\\\\uDC00\\\\\uD83D\uDE00"')).to eq('\\uDC00\\😀')
     end
