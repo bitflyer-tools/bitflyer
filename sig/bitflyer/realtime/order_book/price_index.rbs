@@ -20,8 +20,7 @@ module Bitflyer
         def sort_prices: () -> Array[price_key]
         def ordered_position: (Array[price_key] keys, price_key key) -> Integer
         def before?: (price_key lhs, price_key rhs) -> bool
-        def swap: (Integer pos_a, Integer pos_b) -> void
-        def sift_up: (Integer idx) -> void
+        def sift_up: (Integer idx, price_key key) -> void
         def sift_down: (Integer idx, price_key key) -> void
       end
     end
