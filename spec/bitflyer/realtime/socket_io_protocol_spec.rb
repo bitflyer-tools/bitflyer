@@ -1,8 +1,20 @@
 # frozen_string_literal: true
 
+require 'bigdecimal'
 require 'spec_helper'
 
 RSpec.describe Bitflyer::Realtime::SocketIOProtocol do
+  describe '.parse_json' do
+    it 'preserves decimal precision when validating escapes' do
+      result = described_class.parse_json('["\u0061",0.1234567890123456789]', decimal_class: BigDecimal)
+      expect(result).to eq(['a', BigDecimal('0.1234567890123456789')])
+    end
+
+    it 'rejects invalid escapes even when a decimal class is specified' do
+      expect { described_class.parse_json('["\q",0.1]', decimal_class: BigDecimal) }.to raise_error(JSON::ParserError)
+    end
+  end
+
   describe '.subscription_sequence' do
     it 'accepts the latest issued ID when its width increases' do
       expect(described_class.subscription_sequence('10', 9)).to be_nil

@@ -840,6 +840,7 @@ describe Bitflyer::Realtime::WebSocketClient do
       [
         '0"pingInterval"',
         '0[]',
+        '0{"\pingInterval":123}',
         '0{"sid":"\uDC00","pingInterval":500}',
         '0{"extra":[{"\uDC00":1}]}',
         '0{/*bad*/"pingInterval":500}',
@@ -2976,6 +2977,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     expect(socket).to have_received(:send).with('421["subscribe","lightning_ticker_BTC_JPY"]')
 
     expect { receive_frame('431[') }.not_to output.to_stdout
+    receive_frame('431[null,"\q"]')
     receive_frame('431[null/*bad*/]')
     receive_frame("431[null//bad\n]")
     client.ready = ready
@@ -3249,6 +3251,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     it_behaves_like 'a rejected authentication response', '[{"message":"Invalid API key"}]'
     it_behaves_like 'a rejected authentication response', '[]'
     it_behaves_like 'a rejected authentication response', '['
+    it_behaves_like 'a rejected authentication response', '[null,"\q"]'
 
     it_behaves_like 'a rejected authentication response', '[null,"\uDC00"]'
     it_behaves_like 'a rejected authentication response', '[null,{"errors":["\uDC00"]}]'
@@ -3323,6 +3326,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
       with_blocked_stdout do
         receive_frame('42["child_order_events",{"order_id":INVALID"demo-private-order"}]')
+        receive_frame('42["child_order_events",{"order_id":"\q"}]')
         receive_frame('42["child_order_events",{"order_id":"valid-order"}]')
       end
       expect(events.pop(timeout: 5)).to eq({ 'order_id' => 'valid-order' })
