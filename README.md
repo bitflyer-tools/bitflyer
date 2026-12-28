@@ -735,13 +735,25 @@ end
 
 #### Monitor connection status
 
-**Requires master** for `subscription_failed`.
+**Requires master**. Run this example in a terminal to monitor a public
+BTC/JPY ticker subscription without printing every tick. The `ready` callback
+reports connection setup. If you subscribe after setup, the server can still
+reject the subscription. Press Enter to stop monitoring.
 
 ```ruby
+require 'bitflyer'
+
 client = Bitflyer.realtime_client
-client.ready = -> { p "Connection setup complete" }
-client.disconnected = ->(error) { p "Client got disconnected" }
-client.subscription_failed = ->(channel, error) { p [channel, error] }
+begin
+  client.ready = -> { puts 'Connection setup complete' }
+  client.disconnected = ->(error) { warn "Disconnected: #{error.inspect}" }
+  client.subscription_failed = ->(channel, error) { warn "#{channel}: #{error}" }
+  client.subscribe('lightning_ticker_BTC_JPY')
+  puts 'Press Enter to stop monitoring.'
+  $stdin.gets
+ensure
+  client.shutdown
+end
 ```
 
 ### Type signatures
