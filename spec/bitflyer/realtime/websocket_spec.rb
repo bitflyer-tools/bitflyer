@@ -2691,6 +2691,56 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect(ready).to have_received(:call).once
   end
 
+  context 'while the ready callback blocks the worker' do
+    let(:client) { realtime_client }
+    let(:resume) { Queue.new }
+
+    before do
+      client.ready = lambda do
+        ready_notifications << true
+        resume.pop
+      end
+      receive_frame('0{}')
+      expect(ready_notifications.pop(timeout: 5)).to be(true)
+    end
+
+    after { resume.close }
+
+    it 'discards queued private subscription failures even when the channel is resubscribed' do
+      client.subscription_failed = ->(channel, _error) { failure_notifications << channel }
+      client.subscribe(:child_order_events)
+      client.unsubscribe(:child_order_events)
+      expect(client.websocket_client.channel_names).to be_empty
+      client.subscribe(:parent_order_events)
+      client.subscribe(:child_order_events)
+      client.ticker_btc_jpy = ->(message) { failure_notifications << message }
+      receive_frame('42["lightning_ticker_BTC_JPY","done"]')
+      resume.close
+
+      expect(Array.new(3) { failure_notifications.pop(timeout: 5) }).to eq(
+        [:parent_order_events, :child_order_events, 'done']
+      )
+    end
+
+    it 'does not reserve capacity for a rejection canceled during payload measurement' do
+      stub_const('Bitflyer::Realtime::CallbackQueue::FAILURE_NOTIFICATION_QUEUE_LIMIT', 1)
+      client.subscribe(:lightning_ticker_BTC_JPY)
+      wait_for_subscription_writes(client.websocket_client)
+      allow(JSON).to receive(:generate).and_call_original
+      allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
+        client.unsubscribe(:lightning_ticker_BTC_JPY)
+        client.subscribe(:lightning_ticker_BTC_JPY)
+        '1.5'
+      end
+
+      receive_frame('431[1.5]')
+      client.subscribe(:child_order_events)
+      resume.close
+
+      expect(failure_notifications.pop(timeout: 5)).to match([:child_order_events, a_kind_of(String)])
+    end
+  end
+
   it 'bounds pending failures independently of market data while processing acknowledgments and pongs' do
     client = realtime_client
     websocket = client.websocket_client

@@ -31,12 +31,12 @@ module Bitflyer
 
       def subscribe(channel_name:, &block)
         @log.call("Subscribe #{channel_name}")
-        rejected_socket = @registry.lock.synchronize do
+        rejected_socket, guard = @registry.lock.synchronize do
           rejected = queue_or_reject_subscription(channel_name) if @session_ready
           @registry.register(channel_name, block)
-          rejected
+          [rejected, @registry.registration_guard(channel_name)] if rejected
         end
-        @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED) if rejected_socket
+        @notifications.failure(rejected_socket, channel_name, AUTHENTICATION_REQUIRED, guard) if rejected_socket
       end
 
       def order_book(product_code:)
@@ -77,10 +77,10 @@ module Bitflyer
           @session_ready = true
           allowed, rejected_channels = registered_channels.partition { |channel| subscription_allowed?(channel) }
           @registry.setup(allowed, socket)
-          [rejected_channels, schedule_writer(socket)]
+          [rejected_channels.map { |channel| guarded_channel(channel) }, schedule_writer(socket)]
         end
         await_replay(writer, socket)
-        rejected.each { |channel| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED) }
+        rejected.each { |channel, guard| @notifications.failure(socket, channel, AUTHENTICATION_REQUIRED, guard) }
         finish_setup(socket)
       end
 
@@ -140,6 +140,8 @@ module Bitflyer
       end
 
       private
+
+      def guarded_channel(channel) = [channel, @registry.registration_guard(channel)]
 
       def await_replay(writer, socket)
         writer.join if writer && !Thread.current.equal?(socket&.thread)
@@ -217,14 +219,18 @@ module Bitflyer
           outcomes = yield
           next :expired if outcomes.is_a?(Symbol)
 
-          outcomes.each { |channel, error| update_order_book_subscription(channel, error) }
+          outcomes.map do |channel, error|
+            update_order_book_subscription(channel, error)
+            guard = @registry.registration_guard(channel) unless error.nil?
+            [channel, error, guard]
+          end
         end
         if results.is_a?(Symbol)
           close_subscription_timeout(socket)
           return false
         end
 
-        results.each { |channel, error| @notifications.failure(socket, channel, error) }
+        results.each { |channel, error, guard| @notifications.failure(socket, channel, error, guard) }
         true
       end
 
