@@ -128,14 +128,20 @@ only to the realtime connection. The server may still need to acknowledge
 the execution subscription and can still reject it.
 
 A blocked stderr can cause diagnostics to be skipped or truncated. A blocked
-stdout does not delay disconnect warnings.
+stdout does not delay disconnect warnings or prevent the recorder from
+exiting on subscription rejection, including after a reconnect.
 The client resubscribes on reconnect. Trades can be
 missing across disconnects or when the client's callback queue fills. The
 recorder reports a possible gap on stderr when either callback queue budget
 is exceeded, even while stdout is blocked. It retries the overflow diagnostic
 while stderr would block and combines repeated drops into one pending warning.
-After the client stops accepting callbacks, the recorder checks for drops
-one last time and makes one nonblocking attempt to report any pending warning.
+A single writer preserves execution order. While it writes a batch, the
+recorder buffers up to 1,024 additional batches or 8 MiB of NDJSON, whichever
+limit is reached first. If a new batch would exceed either limit, the recorder
+drops that entire batch and warns of an output queue overflow on stderr.
+After the client stops accepting callbacks, the recorder checks both queues
+for drops one last time and makes one nonblocking attempt to report each
+pending warning.
 The recorder does not backfill missing trades. If a batch is not an array of
 JSON objects, the recorder rejects the entire batch before writing any of it,
 reports the error on stderr, and exits with a nonzero status. A reported
@@ -207,7 +213,11 @@ updates. Repeated calls for the same product return the same read-only handle.
 | `book.top_of_book` | An immutable view with `best_bid`, `best_ask`, and `spread`, or `nil` while the book is unavailable. |
 | `book.current` | The same fields plus `bids` (highest price first) and `asks` (lowest price first), or `nil` while the book is unavailable. |
 
-Each level has a `price` and a `size`. A ready book can have an empty side.
+Each level has a `price` and a `size`. The book uses `Integer` and `Float` even
+when you pass `decimal_class: BigDecimal` to `Bitflyer.realtime_client`. Raw
+callbacks still receive fractional values as `BigDecimal` in that case.
+
+A ready book can have an empty side.
 In that case, the corresponding best level and the spread are both `nil`.
 When both sides have levels, the spread is the best ask price minus the best
 bid price.

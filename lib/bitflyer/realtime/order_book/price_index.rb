@@ -37,10 +37,7 @@ module Bitflyer
           return if @positions.key?(key)
 
           @ordered_keys&.then { |keys| keys.insert(ordered_position(keys, key), key) }
-          @heap << key
-          i = @heap.size - 1
-          @positions[key] = i
-          sift_up(i)
+          sift_up(@heap.size, key)
         end
 
         def remove(key)
@@ -52,8 +49,7 @@ module Bitflyer
           return unless moved
           return if i == @heap.size
 
-          sift_down(i, moved)
-          sift_up(i)
+          before?(moved, key) ? sift_up(i, moved) : sift_down(i, moved)
         end
 
         private
@@ -72,23 +68,18 @@ module Bitflyer
           @descending ? lhs > rhs : lhs < rhs
         end
 
-        def swap(pos_a, pos_b)
-          val_a = @heap.fetch(pos_a)
-          val_b = @heap.fetch(pos_b)
-          @heap[pos_a] = val_b
-          @heap[pos_b] = val_a
-          @positions[val_b] = pos_a
-          @positions[val_a] = pos_b
-        end
-
-        def sift_up(idx)
+        def sift_up(idx, key)
           while idx.positive?
             parent = (idx - 1) / 2
-            break unless before?(@heap.fetch(idx), @heap.fetch(parent))
+            candidate = @heap.fetch(parent)
+            break unless before?(key, candidate)
 
-            swap(idx, parent)
+            @heap[idx] = candidate
+            @positions[candidate] = idx
             idx = parent
           end
+          @heap[idx] = key
+          @positions[key] = idx
         end
 
         def sift_down(idx, key)

@@ -1,10 +1,16 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'strscan'
 
 module Bitflyer
   module JsonParser
+    # Skip pairs of literal backslashes before checking the remaining escape.
+    INVALID_ESCAPE = %r{(?<!\\)(?:\\\\)*+\\(?!["\\/bfnrt]|u\h{4})}
+
     def self.parse(json, decimal_class: nil)
+      raise JSON::ParserError, 'Invalid JSON escape' if INVALID_ESCAPE.match?(json.b)
+
       if json.include?('/') && slash_outside_string?(json.b)
         raise JSON::ParserError, 'Unexpected slash outside JSON string'
       end
@@ -19,8 +25,11 @@ module Bitflyer
     # Some parsers combine a high surrogate with any following Unicode escape.
     # Skip escaped backslashes and valid pairs before matching lone surrogates.
     def self.validate_surrogates(json)
-      json.scan(/\\\\|\\uD[89AB]\h{2}\\uD[C-F]\h{2}|(\\uD[89A-F]\h{2})/i) do |unpaired,|
-        raise JSON::ParserError, 'Unpaired Unicode surrogate' if unpaired
+      scanner = StringScanner.new(json)
+      while scanner.skip_until(/(?=\\\\|\\uD[89A-F]\h{2})/i)
+        next if scanner.skip(/(?:\\\\|\\uD[89AB]\h{2}\\uD[C-F]\h{2})+/i)
+
+        raise JSON::ParserError, 'Unpaired Unicode surrogate'
       end
     end
     private_class_method :validate_surrogates

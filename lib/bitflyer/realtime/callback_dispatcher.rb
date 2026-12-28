@@ -83,15 +83,17 @@ module Bitflyer
         end
       end
 
-      def enqueue_failure(socket, error, &notification)
+      def enqueue_failure(socket, channel, error, guard = nil, &notification)
         bytes = payload_size(:subscription_failed, error)
         return unless bytes
 
         @lock.synchronize do
           return unless active_callback_transport?(socket)
           return unless @callback_queue.fits?(:subscription_failed, bytes)
+          return if guard && !guard.call
 
-          push_callback(CallbackQueue::Entry.new(kind: :subscription_failed, bytes:, message: notification, socket:))
+          push_callback(CallbackQueue::Entry.new(kind: :subscription_failed, bytes:, channel:,
+                                                 message: notification, socket:))
         end
       end
 
@@ -142,7 +144,7 @@ module Bitflyer
       end
 
       def deliver_callback(event)
-        channel = event.channel
+        channel = event.channel if event.kind == :market_data
         callback = @lock.synchronize do
           return unless active_callback_transport?(event.socket)
 
