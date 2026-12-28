@@ -21,9 +21,7 @@ module Bitflyer
         @log = log
       end
 
-      def opened
-        @session_deadline = [monotonic_milliseconds + RESPONSE_TIMEOUT_MS, :setup]
-      end
+      def opened = @session_deadline = [monotonic_milliseconds + RESPONSE_TIMEOUT_MS, :setup]
 
       def reset
         @authentication_state = nil
@@ -123,7 +121,9 @@ module Bitflyer
         return unless channel_name.is_a?(String)
 
         @log&.call("Received event on #{channel_name}")
-        @subscriptions.deliver(channel_name.to_sym, messages, socket)
+        @subscriptions.deliver(channel_name.to_sym, messages, socket) do
+          @decimal_class ? SocketIOProtocol.parse_json(json).drop(1) : messages
+        end
       end
 
       private

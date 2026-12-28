@@ -207,7 +207,11 @@ updates. Repeated calls for the same product return the same read-only handle.
 | `book.top_of_book` | An immutable view with `best_bid`, `best_ask`, and `spread`, or `nil` while the book is unavailable. |
 | `book.current` | The same fields plus `bids` (highest price first) and `asks` (lowest price first), or `nil` while the book is unavailable. |
 
-Each level has a `price` and a `size`. A ready book can have an empty side.
+Each level has a `price` and a `size`. The book uses `Integer` and `Float` even
+when you pass `decimal_class: BigDecimal` to `Bitflyer.realtime_client`. Raw
+callbacks still receive fractional values as `BigDecimal` in that case.
+
+A ready book can have an empty side.
 In that case, the corresponding best level and the spread are both `nil`.
 When both sides have levels, the spread is the best ask price minus the best
 bid price.
