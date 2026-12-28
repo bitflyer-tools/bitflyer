@@ -20,7 +20,7 @@ RSpec.describe Bitflyer::Realtime::LatestNotificationWorker do
     started.pop(timeout: 5).tap { |thread| expect(thread).to be_a(Thread) }
   end
 
-  it 'delivers only the latest pending notification serially and retires when idle' do
+  def expect_serial_delivery
     thread = block_first_notification { delivered << :first }
     worker.dispatch { delivered << :superseded }
     worker.dispatch { delivered << [:latest, Thread.current] }
@@ -28,10 +28,11 @@ RSpec.describe Bitflyer::Realtime::LatestNotificationWorker do
 
     release.close
     expect(thread.join(5)).to equal(thread)
-    expect(delivered.pop(timeout: 5)).to eq(:first)
-    expect(delivered.pop(timeout: 5)).to eq([:latest, thread])
-    expect(delivered).to be_empty
+    expect(Array.new(delivered.size) { delivered.pop(true) }).to eq([:first, [:latest, thread]])
+  end
 
+  it 'delivers only the latest pending notification serially and retires when idle' do
+    expect_serial_delivery
     worker.dispatch { delivered << :later }
     expect(delivered.pop(timeout: 5)).to eq(:later)
   end
@@ -49,5 +50,16 @@ RSpec.describe Bitflyer::Realtime::LatestNotificationWorker do
     expect(successor).not_to equal(thread)
     expect(successor.join(5)).to equal(successor)
     expect(delivered).to be_empty
+  end
+
+  it 'recovers serial delivery after a successor fails to start' do
+    exiting = block_first_notification { Thread.exit }
+    worker.dispatch { delivered << :dropped }
+    expect(Thread).to receive(:new).ordered.and_raise(ThreadError)
+    expect(Thread).to receive(:new).ordered.and_call_original
+
+    release << true
+    expect(exiting.join(5)).to equal(exiting)
+    expect_serial_delivery
   end
 end
