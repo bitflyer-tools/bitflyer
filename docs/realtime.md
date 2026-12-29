@@ -238,9 +238,9 @@ end
 After a disconnect, keep the handle and wait for a fresh snapshot.
 Calling `release_order_book(product_code:)` makes the handle unavailable
 permanently. A later `order_book` call creates a new handle.
-Releasing the book removes its snapshot and delta feed registrations. Each feed
-stays subscribed if you explicitly registered it with `subscribe`, with or without
-a block.
+Releasing the book discards pending subscription failures for each snapshot
+or delta feed it removes. If you explicitly registered a feed with `subscribe`,
+with or without a block, it stays subscribed and keeps its pending notifications.
 
 To stop receiving both feeds, release the book and call `unsubscribe` for each
 feed to remove any explicit registrations:

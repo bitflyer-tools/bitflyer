@@ -90,7 +90,7 @@ module Bitflyer
       def acknowledged?: (Symbol) -> bool
       def pending?: (Symbol) -> bool
       def awaiting_acknowledgment?: (Symbol) -> bool
-      def registration_guard: (Symbol) -> (^() -> bool)?
+      def registration_guard: (Symbol) -> ^() -> bool
       def subscription_state: (Symbol) -> subscription_state?
       def token: (Symbol) -> Object?
       def callback: (Symbol, Object?) -> message_callback?
@@ -156,6 +156,7 @@ module Bitflyer
       def schedule_subscriptions: (Array[Symbol], Transport?) -> void
       def queue_or_reject_subscription: (Symbol channel_name) -> Transport?
 
+      def unregister_channel: (Symbol) -> void
       def cancel_subscriptions: () { () -> [Array[Symbol], ^() -> void] } -> void
       def reset: () -> void
       def registered_channels: () -> Array[Symbol]
