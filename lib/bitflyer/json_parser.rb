@@ -55,11 +55,16 @@ module Bitflyer
     # Some JSON parsers accept comments, but JSON only allows slashes inside strings.
     def self.slash_outside_string?(body)
       quoted = false
-      prefix = body[0..body.rindex('/')].to_s
-      prefix.scan(%r{\\.|["/]}m) do |token|
-        return true if token == '/' && !quoted
+      scanner = StringScanner.new(body[0..body.rindex('/')].to_s)
+      while scanner.skip_until(%r{\\.|["/]}m)
+        # Only escape sequences match two bytes in the binary input.
+        next if scanner.matched_size == 2
 
-        quoted = !quoted if token == '"'
+        if body.getbyte(scanner.pos - 1) == '/'.ord
+          return true unless quoted
+        else
+          quoted = !quoted
+        end
       end
       false
     end
