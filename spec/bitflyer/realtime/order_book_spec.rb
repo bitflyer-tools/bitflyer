@@ -69,6 +69,54 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     context "with decimal_class: #{decimal_class.inspect}" do
       let(:client) { Bitflyer.realtime_client(decimal_class: decimal_class) }
 
+      it 'decodes each book event once without a raw callback, including after unsubscribe' do
+        raw = Queue.new
+        book
+        frame('0{}')
+        frame('431[null]')
+        frame('432[null]')
+        allow(JSON).to receive(:parse).and_call_original
+
+        [snapshot, delta].each do |channel|
+          board(channel, bids: [[100.25, 0.125]])
+          expect(book.current.best_bid.size).to eql(0.125)
+          client.subscribe(channel) { |message| raw << message }
+          board(channel, bids: [[100.25, 0.25]])
+          expect(raw.pop(timeout: 5).fetch('bids').first.fetch('size')).to be_a(decimal_class || Float)
+          expect(book.current.best_bid.size).to eql(0.25)
+          client.unsubscribe(channel)
+          board(channel, bids: [[100.25, 0.375]])
+          expect(book.current.best_bid.size).to eql(0.375)
+        end
+
+        expect(JSON).to have_received(:parse).with(anything, decimal_class: nil).exactly(6).times
+        expect(JSON).to have_received(:parse).exactly(decimal_class ? 8 : 6).times
+      end
+
+      it 'uses the decoded channel for an escaped snapshot name' do
+        book
+        frame('0{}')
+        frame('431[null]')
+        frame('432[null]')
+        allow(JSON).to receive(:parse).and_call_original
+
+        frame('42[ "lightning_board_snapshot_BTC_\u004aPY",{"bids":[{"price":1,"size":0.5}],"asks":[]}]')
+        expect(book.current.best_bid.size).to eql(0.5)
+        expect(JSON).to have_received(:parse).once
+      end
+
+      it 'decodes a raw-only board event once with the configured precision' do
+        raw = Queue.new
+        client.subscribe(delta) { |message| raw << message }
+        frame('0{}')
+        frame('431[null]')
+        allow(JSON).to receive(:parse).and_call_original
+
+        board(delta, bids: [[100.25, 0.125]])
+        expect(raw.pop(timeout: 5).fetch('bids').first.fetch('size')).to be_a(decimal_class || Float)
+        expect(JSON).to have_received(:parse).once
+      end
+
       it 'applies fractional snapshots and deltas while preserving raw callback precision' do
         raw = Queue.new
         book

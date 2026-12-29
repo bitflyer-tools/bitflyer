@@ -166,6 +166,7 @@ module Bitflyer
       type heartbeat_settings = { interval_ms: Integer, timeout_ms: Integer }
 
       def self.parse_json: (String, ?decimal_class: Class?) -> untyped
+      def self.decode_event: (String, SubscriptionSession, Class?) -> [untyped, Class?]
       def self.decode_setup: (String) -> heartbeat_settings?
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String

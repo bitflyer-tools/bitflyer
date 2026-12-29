@@ -116,13 +116,14 @@ module Bitflyer
       end
 
       def emit_message(json:, socket: @connection.transport)
-        event = SocketIOProtocol.parse_json(json, decimal_class: @decimal_class)
+        event, initial_class = SocketIOProtocol.decode_event(json, @subscriptions, @decimal_class)
         channel_name, *messages = Array.try_convert(event)
         return unless channel_name.is_a?(String)
 
         @log&.call("Received event on #{channel_name}")
-        @subscriptions.deliver(channel_name.to_sym, messages, socket) do
-          @decimal_class ? SocketIOProtocol.parse_json(json).drop(1) : messages
+        @subscriptions.deliver(channel_name.to_sym, messages, socket) do |target|
+          type = @decimal_class if target == :callback
+          initial_class == type ? messages : SocketIOProtocol.parse_json(json, decimal_class: type).drop(1)
         end
       end
 
