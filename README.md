@@ -214,6 +214,8 @@ extensions, and trailer section, including their line endings. Exceeding this li
 request opens a new connection.
 
 If `Transfer-Encoding` is present, the client accepts only a single `chunked` coding.
+The client rejects `Content-Range` on `200 OK` responses with `Net::HTTPBadResponse`
+before reading the body so a JSON prefix cannot be mistaken for a complete page.
 Unsupported or repeated transfer codings, malformed or conflicting `Content-Length` values
 in fixed-length responses, invalid chunk-size lines, and invalid chunk-data terminators
 raise `Net::HTTPBadResponse` and close the connection. The next request opens a new connection.
