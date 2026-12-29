@@ -31,6 +31,31 @@ RSpec.describe Bitflyer::Realtime::ObserverDispatcher do
     expect(worker.join(5)).to equal(worker)
   end
 
+  it 'preserves queued notifications in order when another transport is discarded' do
+    closed = instance_double(Bitflyer::Realtime::Transport)
+    blocking_observer = lambda do |_payload|
+      started << Thread.current
+      release.pop
+    end
+    dispatcher.dispatch(closed, blocking_observer, nil)
+    worker = started.pop(timeout: 5)
+    expect(worker).to be_a(Thread)
+
+    observer = ->(payload) { received << payload }
+    dispatcher.dispatch(transport, observer, :first)
+    dispatcher.dispatch(closed, observer, :stale)
+    dispatcher.dispatch(transport, observer, :second)
+    dispatcher.discard(closed)
+
+    release.close
+    expect(received.pop(timeout: 5)).to eq(:first)
+    expect(received.pop(timeout: 5)).to eq(:second)
+    wait_until_idle(worker)
+    expect(received).to be_empty
+    dispatcher.discard(transport)
+    expect(worker.join(5)).to equal(worker)
+  end
+
   it 'drains a full queue in order after an observer exits without another dispatch' do
     exiting_observer = lambda do |_payload|
       started << Thread.current
