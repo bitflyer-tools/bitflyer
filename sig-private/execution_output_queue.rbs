@@ -1,0 +1,16 @@
+module Bitflyer
+  class ExecutionOutputQueue
+    @max_batches: Integer
+    @max_bytes: Integer
+    @batches: Array[[Array[String], Integer]]
+    @pending_bytes: Integer
+    @lock: Mutex
+    @ready: Thread::ConditionVariable
+    @closed: bool
+
+    def initialize: (max_batches: Integer, max_bytes: Integer) -> void
+    def push: (Array[String]) -> bool
+    def pop: () -> Array[String]?
+    def close: () -> void
+  end
+end
