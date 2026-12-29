@@ -109,10 +109,13 @@ module Bitflyer
         end
       end
 
+      def managed_feed?(channel) = @registry.lock.synchronize { @feeds.include?(channel) }
+
       def deliver(channel, messages, socket, &)
         token = message_token(channel, messages, socket, &)
         return unless token
 
+        messages = yield(:callback) if block_given?
         messages.each { |message| @dispatcher.enqueue_callback(channel, token, message, socket) }
       end
 
@@ -211,7 +214,7 @@ module Bitflyer
         @registry.lock.synchronize do
           return unless @connection.transport.equal?(socket)
 
-          messages = yield if @feeds.include?(channel) && block_given?
+          messages = yield(:book) if @feeds.include?(channel) && block_given?
           @feeds.route(channel, messages) { |feed| @registry.subscription_state(feed) }
           return unless callback_channel_ready?(channel)
 

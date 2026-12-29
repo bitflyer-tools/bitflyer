@@ -17,6 +17,14 @@ module Bitflyer
         JsonParser.parse(json, decimal_class:)
       end
 
+      # The prefix only selects the first decode. Always route by the parsed channel,
+      # since names can contain escapes and registrations can change during parsing.
+      def self.decode_event(json, subscriptions, decimal_class)
+        name = json[/\A\s*\[\s*"([^"\\]*)"/, 1] if decimal_class
+        initial_class = decimal_class if name && !subscriptions.managed_feed?(name.to_sym)
+        [parse_json(json, decimal_class: initial_class), initial_class]
+      end
+
       def self.decode_setup(json)
         body = parse_json(json)
         return unless body.is_a?(Hash)
