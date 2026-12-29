@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require 'bitflyer'
+require 'bitflyer/execution_output_queue'
 require 'io/wait'
 require 'json'
 require 'time'
@@ -22,8 +23,7 @@ class ExecutionRecorder
     @channel = Bitflyer::Realtime.public_channel_name(:executions, product_code).to_sym
     @stop = Queue.new
     @state_lock = Mutex.new
-    @output = Queue.new
-    @pending_bytes = 0
+    @output = Bitflyer::ExecutionOutputQueue.new(max_batches: MAX_PENDING_BATCHES, max_bytes: MAX_PENDING_BYTES)
   end
 
   def run
@@ -91,17 +91,10 @@ class ExecutionRecorder
   def enqueue_output(executions)
     validate_batch(executions)
     chunks = encode_chunks(executions)
-    bytes = chunks.sum(&:bytesize)
     @state_lock.synchronize do
       return if @stopped || @failure
 
-      if @output.size >= MAX_PENDING_BATCHES || @pending_bytes + bytes > MAX_PENDING_BYTES
-        @output_overflow = true
-        return
-      end
-
-      @pending_bytes += bytes
-      @output << [chunks, bytes]
+      @output_overflow = true unless @output.push(chunks)
     end
   end
 
@@ -114,11 +107,9 @@ class ExecutionRecorder
   end
 
   def drain_output
-    while (batch = @output.pop)
+    while (chunks = @output.pop)
       break if stopped?
 
-      chunks, bytes = batch
-      @state_lock.synchronize { @pending_bytes -= bytes }
       chunks.each { |chunk| write_chunk(chunk) }
     end
   end
