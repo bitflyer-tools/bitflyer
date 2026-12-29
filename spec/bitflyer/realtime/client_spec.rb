@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'tempfile'
 
 describe Bitflyer::Realtime::Client do
   let(:client) { described_class.new('key', 'secret') }
@@ -62,7 +63,7 @@ describe Bitflyer::Realtime::Client do
     expect($stdin).to receive(:gets).ordered.and_return("\n")
     expect(websocket_client).to receive(:shutdown).ordered
 
-    expect { eval(example, binding, readme) }.to output(/Press Enter to switch.*Press Enter to stop/m).to_stdout
+    expect { run_example(example) }.to output(/Press Enter to switch.*Press Enter to stop/m).to_stdout
   end
 
   it 'subscribes, unsubscribes, and shuts down in the realtime guide example' do
@@ -76,7 +77,7 @@ describe Bitflyer::Realtime::Client do
     expect(websocket_client).to receive(:unsubscribe).with(channel_name: :lightning_ticker_BTC_JPY).ordered
     expect(websocket_client).to receive(:shutdown).ordered
 
-    expect { eval(example, binding, guide) }.to output(/Press Enter/).to_stdout
+    expect { run_example(example) }.to output(/Press Enter/).to_stdout
   end
 
   describe 'channel mapping' do
@@ -96,6 +97,14 @@ describe Bitflyer::Realtime::Client do
 
         described_class.new.public_send("#{setter}=", callback)
       end
+    end
+  end
+
+  def run_example(source)
+    Tempfile.create(['realtime_example', '.rb']) do |file|
+      file.write(source)
+      file.close
+      load file.path, true
     end
   end
 end
