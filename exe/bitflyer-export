@@ -20,6 +20,7 @@ DATASETS = {
 }.freeze
 
 def run_export(args)
+  validate_argument_encoding!(args)
   dataset = args.shift unless %w[-h --help --version].include?(args.first)
   iterator, code, columns = DATASETS[dataset]
   options = {}
@@ -40,6 +41,10 @@ rescue Bitflyer::HTTP::ResponseError, Bitflyer::HTTP::InvalidHistoryIdError, Bit
 rescue StandardError => e
   warn "bitflyer-export: Export failed (#{e.class})"
   1
+end
+
+def validate_argument_encoding!(args)
+  raise OptionParser::InvalidArgument, 'Invalid byte sequence' unless args.all?(&:valid_encoding?)
 end
 
 def export_parser(code, options)
