@@ -90,19 +90,23 @@ class ExecutionRecorder
 
   def enqueue_output(executions)
     validate_batch(executions)
+    return if @state_lock.synchronize { reject_output?(executions.empty? ? 0 : 1) }
+
     chunks = encode_chunks(executions)
     bytes = chunks.sum(&:bytesize)
     @state_lock.synchronize do
-      return if @stopped || @failure
-
-      if @output.size >= MAX_PENDING_BATCHES || @pending_bytes + bytes > MAX_PENDING_BYTES
-        @output_overflow = true
-        return
-      end
+      return if reject_output?(bytes)
 
       @pending_bytes += bytes
       @output << [chunks, bytes]
     end
+  end
+
+  def reject_output?(bytes)
+    return true if @stopped || @failure
+    return false if @output.size < MAX_PENDING_BATCHES && @pending_bytes + bytes <= MAX_PENDING_BYTES
+
+    @output_overflow = true
   end
 
   def take_output_overflow
