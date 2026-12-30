@@ -66,16 +66,19 @@ describe Bitflyer::HTTP::Private::Client do
   end
 
   describe '#executions' do
-    it 'refreshes the timestamp and signature when retrying an interrupted response' do
+    it 'signs after connecting and refreshes the signature when retrying an interrupted response' do
       client = Bitflyer.http_private_client('test_key', 'test_secret')
       http = instance_double(Net::HTTP)
       response = instance_double(Net::HTTPOK, code: '200', body: '[{"id":1}]')
       path = '/v1/me/getexecutions?product_code=BTC_JPY'
       attempts = []
-      now = Time.at(1000)
+      now = Time.at(990)
 
       allow(Time).to receive(:now) { now }
-      allow(Net::HTTP).to receive(:start).and_return(http)
+      allow(Bitflyer::HTTP.const_get(:Transport)).to receive(:start) do
+        now += 10
+        http
+      end
       expect(http).to receive(:request).with(have_attributes(method: 'GET', path: path)).twice do |request|
         attempts << [request['ACCESS-TIMESTAMP'], request['ACCESS-SIGN']]
         if attempts.one?
