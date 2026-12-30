@@ -7,6 +7,7 @@ require 'timeout'
 
 RSpec.describe Bitflyer::Realtime::Transport do
   include RealtimeTransports
+
   subject(:transport) { described_class.new }
 
   let(:socket) { instance_double(TCPSocket, close: nil) }
@@ -229,7 +230,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
       end
       ticker = '42["lightning_ticker_BTC_JPY",{"ltp":10000}]'
       server.ping('probe') { pongs << :pong }
-      incoming << drain_output + frame(ticker)
+      incoming << (drain_output + frame(ticker))
 
       writer = write_started.pop(timeout: 2)
       expect(writer).to be_a(Thread)
@@ -276,7 +277,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
       opcodes = Queue.new
       allow(socket).to receive(:write) { |request| opcodes << (request.getbyte(0) & 0x0f) }
       server.ping('probe')
-      incoming << drain_output + "\x88\x00".b
+      incoming << (drain_output + "\x88\x00".b)
 
       expect(disconnects.pop(timeout: 2)).to eq([nil])
       expect([opcodes.pop(true), opcodes.pop(true)]).to eq([0x0a, 0x08])
@@ -399,7 +400,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
 
         @unrelated_writer = Thread.new { transport.send('unrelated') }
         expect(started.pop(timeout: 2)).to be(true)
-        @subscription_writer = Thread.new { @client.subscribe(channel_name: :ticker) {} }
+        @subscription_writer = Thread.new { @client.subscribe(channel_name: :ticker) { nil } }
         expect(dispatching.pop(timeout: 2)).to be(true)
       end
 
@@ -666,7 +667,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
         end
         expect(snapshots.pop(timeout: 5)).to eq(snapshot)
 
-        oversized = packet + ' '
+        oversized = "#{packet} "
         if fragmented
           enqueue_frame(0x01, packet)
           enqueue_frame(0x80, ' ')
