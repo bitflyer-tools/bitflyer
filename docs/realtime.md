@@ -94,6 +94,25 @@ The client ignores malformed subscription acknowledgments, including those with
 invalid Unicode. A corrected acknowledgment can still arrive before the original
 setup or runtime deadline.
 
+## Inspect the connection heartbeat
+
+On `master`, read these values from the realtime client inside
+`client.ready = -> { ... }` to inspect the current connection after setup.
+The durations are in milliseconds, while the timestamps are in Unix seconds.
+
+| Client method | Meaning |
+| --- | --- |
+| `ping_interval` | Minimum time between pings. Defaults to 25,000 ms if the server omits `pingInterval`. |
+| `ping_timeout` | Time to wait for a pong after the ping write completes. Defaults to 60,000 ms if the server omits `pingTimeout`. |
+| `last_ping_at` | Time the last ping write completed. |
+| `last_pong_at` | Time the client last accepted a pong. |
+
+Replacing the connection resets all four values to `nil`. Socket.IO setup
+sets both timestamps to the current time, so equal timestamps immediately
+after setup do not prove that a ping and pong have been exchanged.
+If the pong deadline expires, the client closes the connection on the next
+heartbeat check and reconnects when automatic reconnection is enabled.
+
 ## Record live executions
 
 **Requires master** for `bitflyer-record-executions`.
