@@ -6,6 +6,8 @@ require 'rbconfig'
 require 'timeout'
 require 'tmpdir'
 
+require_relative '../support/cli_credentials'
+
 describe 'exe/bitflyer-console' do
   let(:exe) { File.expand_path('../../exe/bitflyer-console', __dir__) }
   let(:gemspec) { Gem::Specification.load(File.expand_path('../../bitflyer.gemspec', __dir__)) }
@@ -47,11 +49,7 @@ describe 'exe/bitflyer-console' do
     expect(irb.requirement).to be_satisfied_by(Gem::Version.new('1.12.0'))
   end
 
-  {
-    'neither credential is set' => [nil, nil],
-    'only the key is set' => ['key', nil],
-    'only the secret is set' => [nil, 'secret']
-  }.each do |description, (key, secret)|
+  CliCredentials::INVALID_PAIRS.each do |description, (key, secret)|
     it "exposes only the public client when #{description}" do
       stdout, stderr, status = run_console('BITFLYER_API_KEY' => key, 'BITFLYER_API_SECRET' => secret)
 
@@ -62,8 +60,8 @@ describe 'exe/bitflyer-console' do
     end
   end
 
-  it 'exposes the private client when credentials are set' do
-    stdout, stderr, status = run_console('BITFLYER_API_KEY' => 'key', 'BITFLYER_API_SECRET' => 'secret')
+  it 'exposes the private client when credentials contain surrounding whitespace' do
+    stdout, stderr, status = run_console(CliCredentials::NONBLANK_ENV)
 
     expect(status.success?).to be(true), stderr
     expect(stdout).to include('public_client and private_client are ready')

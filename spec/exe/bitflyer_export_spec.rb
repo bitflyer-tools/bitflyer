@@ -6,6 +6,8 @@ require 'json'
 require 'open3'
 require 'rbconfig'
 
+require_relative '../support/cli_credentials'
+
 describe 'exe/bitflyer-export' do
   let(:exe) { File.expand_path('../../exe/bitflyer-export', __dir__) }
   let(:credentials) { { 'BITFLYER_API_KEY' => 'key', 'BITFLYER_API_SECRET' => 'secret' } }
@@ -15,7 +17,7 @@ describe 'exe/bitflyer-export' do
 
       def Bitflyer.http_private_client(key, secret, **)
         abort 'Unexpected client creation' if ENV['EXPORT_TEST_NO_CLIENT']
-        raise 'Incorrect credentials' unless [key, secret] == %w[key secret]
+        raise 'Incorrect credentials' unless [key, secret] == ENV.values_at('BITFLYER_API_KEY', 'BITFLYER_API_SECRET')
 
         stub = Object.new
         def stub.each_execution(**options)
@@ -338,17 +340,21 @@ describe 'exe/bitflyer-export' do
     end
   end
 
-  %w[BITFLYER_API_KEY BITFLYER_API_SECRET].each do |variable|
-    values = { 'missing' => nil, 'empty' => '', 'whitespace-only' => " \t\n", 'Unicode whitespace' => "\u3000\u00A0" }
-    values.each do |kind, value|
-      it "rejects #{kind} values for #{variable} before creating the client" do
-        env = credentials.merge(variable => value, 'EXPORT_TEST_NO_CLIENT' => '1')
-        stdout, stderr, status = run_export(*execution_args, env: env)
+  it 'passes nonblank credentials unchanged to the client' do
+    stdout, stderr, status = run_export(*execution_args, env: CliCredentials::NONBLANK_ENV)
 
-        expect(status.exitstatus).to eq(2), stderr
-        expect(stdout).to be_empty
-        expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
-      end
+    expect(status).to be_success, stderr
+    expect(CSV.parse(stdout, headers: true).size).to eq(2)
+  end
+
+  CliCredentials::INVALID_PAIRS.each do |description, (key, secret)|
+    it "rejects credentials before creating the client when #{description}" do
+      env = { 'BITFLYER_API_KEY' => key, 'BITFLYER_API_SECRET' => secret, 'EXPORT_TEST_NO_CLIENT' => '1' }
+      stdout, stderr, status = run_export(*execution_args, env: env)
+
+      expect(status.exitstatus).to eq(2), stderr
+      expect(stdout).to be_empty
+      expect(stderr).to include('Set BITFLYER_API_KEY and BITFLYER_API_SECRET')
     end
   end
 
