@@ -249,6 +249,43 @@ describe 'exe/bitflyer-record-executions' do
     end
   end
 
+  describe 'an idle output writer' do
+    let(:stub_client) do
+      <<~RUBY
+        require 'weakref'
+
+        module TrackOutput
+          def run
+            enqueue_output([{ 'id' => 1 }])
+            writer = Thread.new { drain_output }
+            Thread.pass until @output.num_waiting == 1
+            GC.start
+            abort 'Completed chunk still reachable' if @chunk.weakref_alive?
+          ensure
+            @output.close
+            writer&.value
+          end
+
+          def write_chunk(chunk)
+            @chunk = WeakRef.new(chunk)
+          end
+        end
+
+        class ExecutionRecorder
+          prepend TrackOutput
+        end
+
+        load ARGV.shift
+      RUBY
+    end
+
+    it 'releases the completed chunk before another batch arrives' do
+      run_recorder do |_input, _output, error, process|
+        expect(process.value).to be_success, error.read
+      end
+    end
+  end
+
   it 'writes 1000 executions in at most three bounded chunks' do
     run_recorder(env: { 'COUNT_STDOUT_WRITES' => '1' }) do |input, output, error, process|
       input.puts
