@@ -3343,7 +3343,7 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
 
     it 'reports authentication failure when a permissive parser returns invalid UTF-8' do
       receive_frame('0{}')
-      response = '[null,"value"]'
+      response = '[null,"café"]'
       expect(JSON).to receive(:parse).with(response, any_args).and_return([nil, "\xED\xB0\x80"])
 
       receive_frame("430#{response}")

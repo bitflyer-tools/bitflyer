@@ -9,6 +9,16 @@ module Bitflyer
     INVALID_ESCAPE = %r{(?<!\\)(?:\\\\)*+\\(?!["\\/bfnrt]|u\h{4})}
 
     def self.parse(json, decimal_class: nil)
+      validate_syntax(json)
+      value = JSON.parse(json, decimal_class:)
+      return value if decimal_class.nil? && json.ascii_only? && !json.include?('\\')
+
+      raise JSON::ParserError, 'Invalid Unicode in JSON string' unless valid_unicode?(value)
+
+      value
+    end
+
+    def self.validate_syntax(json)
       raise JSON::ParserError, 'Invalid JSON escape' if INVALID_ESCAPE.match?(json.b)
 
       if json.include?('/') && slash_outside_string?(json.b)
@@ -16,11 +26,8 @@ module Bitflyer
       end
 
       validate_surrogates(json) if json.include?('\u')
-      value = JSON.parse(json, decimal_class:)
-      raise JSON::ParserError, 'Invalid Unicode in JSON string' unless valid_unicode?(value)
-
-      value
     end
+    private_class_method :validate_syntax
 
     # Some parsers combine a high surrogate with any following Unicode escape.
     # Skip escaped backslashes and valid pairs before matching lone surrogates.

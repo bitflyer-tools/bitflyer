@@ -10,11 +10,28 @@ RSpec.describe Bitflyer.const_get(:JsonParser) do
       end
     end
 
+    it 'skips recursive validation for unescaped ASCII JSON' do
+      expect(described_class).not_to receive(:valid_unicode?)
+
+      expect(described_class.parse('[{"side":"BUY","size":0.11}]')).to eq([{ 'side' => 'BUY', 'size' => 0.11 }])
+    end
+
+    it 'rejects invalid strings from custom decimal conversions even for ASCII JSON' do
+      decimal_class = Class.new do
+        def self.try_convert(_number)
+          "\xFF"
+        end
+      end
+
+      expect { described_class.parse('[{"size":0.11}]', decimal_class:) }
+        .to raise_error(JSON::ParserError, 'Invalid Unicode in JSON string')
+    end
+
     it 'rejects invalid nested strings and keys returned by permissive JSON parsers' do
       invalid = "\xED\xB0\x80"
       [[{ 'errors' => [invalid] }], [{ 'errors' => [{ invalid => 1 }] }]].each do |decoded|
         allow(JSON).to receive(:parse).and_return(decoded)
-        expect { described_class.parse('[]') }.to raise_error(JSON::ParserError)
+        expect { described_class.parse('[{"errors":["\u00FF"]}]') }.to raise_error(JSON::ParserError)
       end
     end
 
@@ -24,7 +41,8 @@ RSpec.describe Bitflyer.const_get(:JsonParser) do
       allow(JSON).to receive(:parse).and_return(decoded)
       expect(later).not_to receive(:valid_encoding?)
 
-      expect { described_class.parse('{}') }.to raise_error(JSON::ParserError, 'Invalid Unicode in JSON string')
+      expect { described_class.parse('{"nested":{"name":"é"}}') }
+        .to raise_error(JSON::ParserError, 'Invalid Unicode in JSON string')
     end
 
     it 'decodes adjacent surrogate pairs with mixed-case hex digits' do
