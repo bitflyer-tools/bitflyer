@@ -114,10 +114,10 @@ class ExecutionRecorder
   end
 
   def drain_output
-    while (batch = @output.pop)
-      break if stopped?
+    loop do
+      chunks, bytes = @output.pop
+      break if chunks.nil? || stopped?
 
-      chunks, bytes = batch
       @state_lock.synchronize { @pending_bytes -= bytes }
       chunks.each { |chunk| write_chunk(chunk) }
     end
