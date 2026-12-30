@@ -269,6 +269,27 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(executions, interval: 60).first.fetch(:volume)).to eq(1.6)
   end
 
+  it 'preserves a single fractional size supplied as a float or decimal string' do
+    [9.831534453572127, '9.831534453572127'].each do |size|
+      record = execution(1, '2026-12-03T00:00:00Z', 100, size)
+      expect(described_class.ohlcv([record], interval: 60).first.fetch(:volume)).to eql(9.831534453572127)
+    end
+  end
+
+  it 'rounds the exact sum of fractional sizes to the nearest float' do
+    sizes = [9.8, '0.031534453572127']
+    records = sizes.each_with_index.map { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eql(9.831534453572127)
+  end
+
+  it 'rounds halfway totals to the even significand' do
+    { 0.5 => 0, 1.5 => 2 }.each do |size, offset|
+      records = [2**52, size].each_with_index.map { |value, id| execution(id, '2026-12-03T00:00:00Z', 100, value) }
+      expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eql(((2**52) + offset).to_f)
+    end
+  end
+
   it 'accepts a decimal point without fractional digits with or without an exponent' do
     volumes = %w[1.e1 1.0e1 10.].map do |size|
       record = execution(1, '2026-12-03T00:00:00Z', 100, size)

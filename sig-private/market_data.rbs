@@ -43,6 +43,7 @@ module Bitflyer
 
       private def add_volume: (volume) -> void
       private def total_volume: () -> volume
+      private def rounded_volume: (volume) -> Float
       private def before_first?: (Time, Integer) -> bool
       private def after_last?: (Time, Integer) -> bool
     end

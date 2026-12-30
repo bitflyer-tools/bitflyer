@@ -187,7 +187,7 @@ module Bitflyer
       end
 
       def candle(start)
-        volume = total_volume.to_f
+        volume = rounded_volume(total_volume)
         raise ArgumentError, 'candle volume must be finite' unless volume.finite?
 
         { start: start, open: @open, high: @high, low: @low, close: @close, volume: volume }
@@ -217,6 +217,19 @@ module Bitflyer
 
         subtotal = @pending_count == 1 ? size : size * @pending_count
         subtotal + @volume
+      end
+
+      def rounded_volume(total)
+        return total.to_f if total.is_a?(Integer)
+
+        # Round in units of the float spacing, which stays constant for subnormals.
+        magnitude = total.abs
+        exponent = magnitude.numerator.bit_length - magnitude.denominator.bit_length
+        exponent += 1 if magnitude >= 2**exponent
+        spacing_exponent = [exponent, Float::MIN_EXP].max - Float::MANT_DIG
+        significand = (magnitude / (2**spacing_exponent)).round(half: :even)
+        value = Math.ldexp(significand.to_f, spacing_exponent)
+        total.negative? ? -value : value
       end
 
       def before_first?(time, id)
