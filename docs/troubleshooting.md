@@ -34,6 +34,22 @@ response from bitFlyer. For a failed private request, try the
 [public market walkthrough](getting-started.md) to check whether public
 requests work without credentials.
 
+## An HTTP request raises `Net::HTTPBadResponse`
+
+Check the exception message to identify which part of the response the
+client rejected:
+
+| Message | What to check |
+| --- | --- |
+| `Invalid Content-Length` or `Conflicting Content-Length values` | Each length must contain only decimal digits apart from surrounding spaces or tabs. Repeated lengths must agree numerically. |
+| `Unsupported Transfer-Encoding` | If present, the header must specify `chunked` alone. A list such as `gzip, chunked` is rejected. |
+| `Unsupported Content-Encoding` | Check for unsupported encodings such as `br`, multiple encodings, or a compressed response with a `Content-Range` header. |
+
+The client closes the connection after these errors. If the problem recurs
+through a proxy, check whether it rewrites these headers. To test a direct
+connection, add `api.bitflyer.jp` to `no_proxy` and run the
+[public market walkthrough](getting-started.md) in a new process.
+
 ## An HTTP proxy rejects CONNECT with 407
 
 If an HTTPS request through an HTTP proxy raises `Net::HTTPClientException`,
