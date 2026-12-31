@@ -156,7 +156,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
       expect(registry).not_to be_pending(delta.to_sym)
       expect(registry).not_to be_pending(snapshot.to_sym)
 
-      client.subscribe(:ticker) {}
+      client.subscribe(:ticker) { nil }
       wait_for_subscription_writes(websocket)
       expect(transport).to have_received(:send).with(/"subscribe"/).once
       expect(transport).to have_received(:send).with('421["subscribe","ticker"]')
@@ -179,11 +179,11 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
     end
 
     it 'discards an ordinary subscription and its callback' do
-      fail_writer_start { client.subscribe(:ticker) {} }
+      fail_writer_start { client.subscribe(:ticker) { nil } }
       expect(websocket.channel_callbacks).to be_empty
       expect(registry).not_to be_pending(:ticker)
 
-      client.subscribe(:executions) {}
+      client.subscribe(:executions) { nil }
       wait_for_subscription_writes(websocket)
       expect(transport).to have_received(:send).with(/"subscribe"/).once
       expect(transport).to have_received(:send).with('421["subscribe","executions"]')
@@ -970,7 +970,8 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
       client.release_order_book(product_code: product)
     end
     wait_for_subscription_writes(client.websocket_client)
-    expect(transport).to have_received(:send).with(/"unsubscribe","lightning_board_(snapshot_)?PRODUCT_/).exactly(40).times
+    expect(transport).to have_received(:send)
+      .with(/"unsubscribe","lightning_board_(snapshot_)?PRODUCT_/).exactly(40).times
     book
     expect(client.websocket_client.channel_names).to eq([delta.to_sym, snapshot.to_sym])
 
@@ -1038,7 +1039,7 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
       started << true
       release.pop
     end
-    client.subscribe(delta) { |_message| }
+    client.subscribe(delta) { |_message| nil }
     book
     frame('0{}')
     frame('431[null]')
@@ -1245,14 +1246,13 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
         client.subscribe(failed_channel) { |message| raw << message }
         callbacks = websocket.channel_callbacks
         frame("43#{acknowledged_id}[null]")
+        board(snapshot, bids: [[7, 1]])
         if feed == :snapshot
-          board(snapshot, bids: [[7, 1]])
           expect(book).to be_ready
           expect(book.current.best_bid.price).to eq(7)
           expect(book.top_of_book.best_bid.price).to eq(7)
           expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 7, 'size' => 1 }])
         else
-          board(snapshot, bids: [[7, 1]])
           board(delta, bids: [[7, 2]])
           expect(raw.pop(timeout: 5).fetch('bids')).to eq([{ 'price' => 7, 'size' => 2 }])
         end
