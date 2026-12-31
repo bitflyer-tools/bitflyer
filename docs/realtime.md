@@ -130,17 +130,18 @@ the execution subscription and can still reject it.
 A blocked stderr can cause diagnostics to be skipped or truncated. A blocked
 stdout does not delay disconnect warnings or prevent the recorder from
 exiting on subscription rejection, including after a reconnect.
-The client resubscribes on reconnect. Trades can be
-missing across disconnects or when the client's callback queue fills. The
-recorder reports a possible gap on stderr when either callback queue budget
-is exceeded, even while stdout is blocked. It retries the overflow diagnostic
-while stderr would block and combines repeated drops into one pending warning.
+The client resubscribes on reconnect. Trades can be missing across disconnects.
+Even while connected, the client drops a batch if either callback queue budget
+is exceeded or the callback worker cannot start. The client retries worker
+startup on the next notification. The recorder reports each cause as a possible
+gap on stderr, even while stdout is blocked. If stderr would block, it retries
+the warning and combines repeated drops into one pending warning per cause.
 A single writer preserves execution order. While it writes a batch, the
 recorder buffers up to 1,024 additional batches or 8 MiB of NDJSON, whichever
 limit is reached first. If a new batch would exceed either limit, the recorder
 drops that entire batch and warns of an output queue overflow on stderr.
-After the client stops accepting callbacks, the recorder checks both queues
-for drops one last time and makes one nonblocking attempt to report each
+After the client stops accepting callbacks, the recorder checks for dropped
+batches one last time and makes one nonblocking attempt to report each
 pending warning.
 The recorder does not backfill missing trades. If a batch is not an array of
 JSON objects, the recorder rejects the entire batch before writing any of it,
@@ -150,7 +151,9 @@ exit status.
 
 Realtime clients can call `take_callback_overflow` to check and clear a
 client-wide flag for market-data callbacks dropped by either queue budget.
-The flag combines drops across channels and persists across reconnects until read.
+Call `take_callback_startup_failure` to check and clear a separate flag for
+market-data callbacks dropped because the callback worker could not start.
+Both flags combine drops across channels and persist across reconnects until read.
 
 Read up to 1,000 newline-terminated execution records into one-minute candles.
 The example skips an unterminated final line and passes each complete record

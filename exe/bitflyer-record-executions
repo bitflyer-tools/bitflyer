@@ -34,7 +34,7 @@ class ExecutionRecorder
     raise @failure if @failure
   ensure
     client&.shutdown
-    report_overflows(client) if client
+    report_gaps(client) if client
   end
 
   private
@@ -42,7 +42,7 @@ class ExecutionRecorder
   def record(client)
     writer = Thread.new { handle_callback { drain_output } }
     subscribe(client)
-    report_overflows(client) until @stop.pop(timeout: 0.1)
+    report_gaps(client) until @stop.pop(timeout: 0.1)
   ensure
     @state_lock.synchronize do
       @stopped = true
@@ -51,13 +51,18 @@ class ExecutionRecorder
     writer&.join
   end
 
-  def report_overflows(client)
-    @callback_pending = overflow_warning_blocked?('Callback') if client.take_callback_overflow || @callback_pending
-    @output_pending = overflow_warning_blocked?('Output') if take_output_overflow || @output_pending
+  def report_gaps(client)
+    if client.take_callback_startup_failure || @startup_pending
+      @startup_pending = gap_warning_blocked?('Callback worker startup failed')
+    end
+    if client.take_callback_overflow || @callback_pending
+      @callback_pending = gap_warning_blocked?('Callback queue overflow')
+    end
+    @output_pending = gap_warning_blocked?('Output queue overflow') if take_output_overflow || @output_pending
   end
 
-  def overflow_warning_blocked?(queue)
-    log("#{queue} queue overflow (possible data gap) for #{@channel}") == :wait_writable
+  def gap_warning_blocked?(reason)
+    log("#{reason} (possible data gap) for #{@channel}") == :wait_writable
   end
 
   def subscribe(client)

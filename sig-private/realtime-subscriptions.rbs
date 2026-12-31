@@ -294,6 +294,7 @@ module Bitflyer
       @resolve_callback: ^(Symbol, Object?, Transport?) -> message_callback?
       @callback_queue: CallbackQueue
       @callback_overflow: bool
+      @callback_startup_failure: bool
       @callback_transport: Transport?
       @callback_worker: FifoWorker[CallbackQueue::Entry]
       @disconnect_notifications: LatestNotificationWorker
@@ -306,6 +307,7 @@ module Bitflyer
       def reset: (?Transport?) -> void
       def stop: () -> void
       def take_callback_overflow: () -> bool
+      def take_callback_startup_failure: () -> bool
       def enqueue_callback: (Symbol, Object, untyped, Transport?) -> void
       def invoke_callback: () { () -> void } -> void
       def enqueue_ready: (Transport?) { () -> void } -> void
@@ -319,7 +321,7 @@ module Bitflyer
 
       def payload_size: (CallbackQueue::bounded_kind, untyped) -> Integer?
       def measure_callback_payload: (untyped) { () -> Integer } -> Integer?
-      def push_callback: (CallbackQueue::Entry) -> void
+      def push_callback: (CallbackQueue::Entry) -> (:enqueued | :startup_failed)
       def deliver_callback: (CallbackQueue::Entry) -> void
       def active_callback_transport?: (Transport?) -> boolish
       def notify_disconnected: (untyped, disconnected_callback) -> void

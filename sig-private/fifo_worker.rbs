@@ -14,7 +14,7 @@ module Bitflyer
       @thread: Thread?
 
       def initialize: (Mutex, _FifoQueue[Entry], stopping: ^() -> bool?) { (Entry) -> void } -> void
-      def enqueue: () { () -> void } -> void
+      def enqueue: () { () -> void } -> (:enqueued | :startup_failed)
       def wake: () -> void
 
       private
