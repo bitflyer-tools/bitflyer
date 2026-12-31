@@ -214,7 +214,7 @@ module Bitflyer
       def reject_authentication: (String, socket: Transport?) -> void
       def apply_setup: (SocketIOProtocol::heartbeat_settings?, Transport?) -> bool
       def awaiting_setup?: (session_deadline) -> bool
-      def session_after_setup: () -> ([Integer, :authentication] | :public)
+      def response_deadline: () -> Integer
       def session_deadline_elapsed?: (deadline) -> bool
       def monotonic_milliseconds: () -> Integer
     end
