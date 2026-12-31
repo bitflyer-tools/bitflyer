@@ -71,6 +71,12 @@ RSpec.describe Bitflyer.const_get(:JsonParser) do
     end
 
     ['/*comment*/', "//comment\n"].each do |comment|
+      it "rejects #{comment.inspect} outside strings without backslashes" do
+        json = %(["https://example.com"#{comment}])
+        expect(JSON).not_to receive(:parse)
+        expect { described_class.parse(json) }.to raise_error(JSON::ParserError, 'Unexpected slash outside JSON string')
+      end
+
       it "rejects #{comment.inspect} between an escaped slash and a URL" do
         json = %([ "€\\/", #{comment}"https://example.com" ])
         expect(JSON.parse(json)).to eq(['€/', 'https://example.com'])
