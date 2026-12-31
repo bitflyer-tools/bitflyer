@@ -2824,6 +2824,54 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
 
     after { resume.close }
 
+    def subscribe_shared_board
+      client.order_book(product_code: 'BTC_JPY')
+      client.subscribe(:lightning_board_BTC_JPY) { |message| failure_notifications << message }
+      wait_for_subscription_writes(client.websocket_client)
+    end
+
+    it 'keeps the shared feed failure and frees the market data slot of the removed callback' do
+      stub_const('Bitflyer::Realtime::CallbackQueue::CALLBACK_QUEUE_LIMIT', 1)
+      subscribe_shared_board
+      receive_frame('42["lightning_board_BTC_JPY",{"mid_price":1}]')
+      receive_frame('431["denied"]')
+      client.unsubscribe(:lightning_board_BTC_JPY)
+      receive_frame('432["marker"]')
+      client.ticker_btc_jpy = ->(message) { failure_notifications << message }
+      receive_frame('42["lightning_ticker_BTC_JPY","done"]')
+      resume.close
+
+      expect(Array.new(3) { failure_notifications.pop(timeout: 5) }).to eq(
+        [[:lightning_board_BTC_JPY, 'denied'], [:lightning_board_snapshot_BTC_JPY, 'marker'], 'done']
+      )
+    end
+
+    it 'keeps a shared rejection when the raw callback is removed during payload measurement' do
+      subscribe_shared_board
+      allow(JSON).to receive(:generate).and_call_original
+      allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
+        client.unsubscribe(:lightning_board_BTC_JPY)
+        '1.5'
+      end
+
+      receive_frame('431[1.5]')
+      resume.close
+
+      expect(failure_notifications.pop(timeout: 5)).to eq([:lightning_board_BTC_JPY, 1.5])
+    end
+
+    it 'frees pending failure capacity when the last registration is released' do
+      stub_const('Bitflyer::Realtime::CallbackQueue::FAILURE_NOTIFICATION_QUEUE_LIMIT', 1)
+      subscribe_shared_board
+      receive_frame('431["denied"]')
+      client.unsubscribe(:lightning_board_BTC_JPY)
+      client.release_order_book(product_code: 'BTC_JPY')
+      client.subscribe(:child_order_events)
+      resume.close
+
+      expect(failure_notifications.pop(timeout: 5)).to match([:child_order_events, a_kind_of(String)])
+    end
+
     it 'discards queued private subscription failures even when the channel is resubscribed' do
       client.subscription_failed = ->(channel, _error) { failure_notifications << channel }
       client.subscribe(:child_order_events)
