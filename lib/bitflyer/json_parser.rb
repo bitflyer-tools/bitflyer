@@ -9,23 +9,24 @@ module Bitflyer
     INVALID_ESCAPE = %r{(?<!\\)(?:\\\\)*+\\(?!["\\/bfnrt]|u\h{4})}
 
     def self.parse(json, decimal_class: nil)
-      validate_syntax(json)
+      has_backslash = json.include?('\\')
+      validate_syntax(json, has_backslash:)
       value = JSON.parse(json, decimal_class:)
-      return value if decimal_class.nil? && json.ascii_only? && !json.include?('\\')
+      return value if decimal_class.nil? && json.ascii_only? && !has_backslash
 
       raise JSON::ParserError, 'Invalid Unicode in JSON string' unless valid_unicode?(value)
 
       value
     end
 
-    def self.validate_syntax(json)
-      raise JSON::ParserError, 'Invalid JSON escape' if INVALID_ESCAPE.match?(json.b)
+    def self.validate_syntax(json, has_backslash:)
+      raise JSON::ParserError, 'Invalid JSON escape' if has_backslash && INVALID_ESCAPE.match?(json.b)
 
       if json.include?('/') && slash_outside_string?(json.b)
         raise JSON::ParserError, 'Unexpected slash outside JSON string'
       end
 
-      validate_surrogates(json) if json.include?('\u')
+      validate_surrogates(json) if has_backslash && json.include?('\u')
     end
     private_class_method :validate_syntax
 
