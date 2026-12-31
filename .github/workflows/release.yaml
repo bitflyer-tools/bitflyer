@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f884dc15baee04711bdc8ba045734660bee089a8 # v1.350.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           bundler-cache: true
           ruby-version: .ruby-version
