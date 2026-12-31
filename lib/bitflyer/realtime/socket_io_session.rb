@@ -50,10 +50,14 @@ module Bitflyer
         when SocketIOProtocol::AUTHENTICATION_ACK then authenticated(json: prefix.post_match, socket: socket)
         when SocketIOProtocol::SUBSCRIPTION_ACK
           id = Regexp.last_match(1)
-          SocketIOProtocol.acknowledge_subscription(@subscriptions, id, prefix.post_match, socket) if id
+          acknowledge_subscription(id:, json: prefix.post_match, socket:) if id
         end
       rescue StandardError
         nil
+      end
+
+      def acknowledge_subscription(id:, json:, socket: @connection.transport)
+        SocketIOProtocol.acknowledge_subscription(@subscriptions, id, json, socket, decimal_class: @decimal_class)
       end
 
       def setup_by_response(json:, socket: @connection.transport)
@@ -80,12 +84,7 @@ module Bitflyer
         @subscriptions.subscribe_channels(socket: socket, authenticated: state == :authenticated)
       end
 
-      def authentication_succeeded?(json)
-        arguments = SocketIOProtocol.decode_acknowledgment(json)
-        !arguments.nil? && !arguments.empty? && arguments.first.nil?
-      rescue JSON::ParserError
-        false
-      end
+      def authentication_succeeded?(json) = SocketIOProtocol.authentication_succeeded?(json)
 
       def session_expired?(socket)
         stage = @connection.synchronize do

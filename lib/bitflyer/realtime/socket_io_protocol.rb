@@ -47,14 +47,21 @@ module Bitflyer
         "42#{id}#{[operation, channel].to_json}"
       end
 
-      def self.decode_acknowledgment(json)
-        arguments = parse_json(json)
+      def self.decode_acknowledgment(json, decimal_class: nil)
+        arguments = parse_json(json, decimal_class:)
         arguments if arguments.is_a?(Array)
       end
 
-      def self.acknowledge_subscription(subscriptions, id, json, socket)
+      def self.authentication_succeeded?(json)
+        arguments = decode_acknowledgment(json)
+        !arguments.nil? && !arguments.empty? && arguments.first.nil?
+      rescue JSON::ParserError
+        false
+      end
+
+      def self.acknowledge_subscription(subscriptions, id, json, socket, decimal_class:)
         subscriptions.acknowledge_subscription(id, socket) do
-          arguments = decode_acknowledgment(json)
+          arguments = decode_acknowledgment(json, decimal_class:)
           [arguments.first] if arguments
         end
       end
