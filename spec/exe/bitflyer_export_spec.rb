@@ -165,8 +165,9 @@ describe 'exe/bitflyer-export' do
       [{"id":2,"price":123456789.12345677,"size":0.5000,"commission":-0.00000001,"child_order_id":"-0.00000001"},
        {"id":1,"price":123456789.12345678}]
     JSON
-    rows = export_page(page, 'executions', '--product-code', 'BTC_JPY')
+    rows = export_page(page, 'executions', '--product-code', '=SUM(1,2)')
 
+    expect(rows['product_code']).to eq(["'=SUM(1,2)", "'=SUM(1,2)"])
     expect(rows['price']).to eq(%w[123456789.12345677 123456789.12345678])
     expect(rows.first.values_at('size', 'commission', 'child_order_id')).to eq(
       ['0.5000', '-0.00000001', "'-0.00000001"]
@@ -178,8 +179,9 @@ describe 'exe/bitflyer-export' do
       [{"id":2,"balance":123456789.12345677,"amount":-20.5000,"quantity":1.00E-08},
        {"id":1,"balance":123456789.12345678,"amount":-0.00000001}]
     JSON
-    rows = export_page(page, 'balance-history', '--currency-code', 'JPY')
+    rows = export_page(page, 'balance-history', '--currency-code', '@JPY')
 
+    expect(rows['currency_code']).to eq(["'@JPY", "'@JPY"])
     expect(rows['balance']).to eq(%w[123456789.12345677 123456789.12345678])
     expect(rows['amount']).to eq(%w[-20.5000 -0.00000001])
     expect(rows.first['quantity']).to eq('1.00E-08')

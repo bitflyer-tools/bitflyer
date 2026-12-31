@@ -103,11 +103,11 @@ def export_csv(iterator, options, columns, code)
   end
 
   client = Bitflyer.http_private_client(*credentials, decimal_class: ExportDecimal)
-  csv = CSV.new($stdout, headers: columns, write_headers: true, write_converters: method(:escape_formula).to_proc)
+  csv = CSV.new($stdout, headers: columns, write_headers: true)
   code_column = code.name
   code_value = options.fetch(code)
   client.public_send(iterator, **options).each do |record|
-    csv << columns.map { |column| column == code_column ? code_value : record[column] }
+    csv << columns.map { |column| escape_formula(column == code_column ? code_value : record[column]) }
   end
   $stdout.flush
 ensure
