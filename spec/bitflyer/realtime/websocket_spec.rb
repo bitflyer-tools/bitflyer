@@ -1549,7 +1549,50 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
     expect { websocket.shutdown }.not_to raise_error
   end
 
+  def reconnect_and_setup(websocket)
+    replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false)
+    replacement_handlers = {}
+    stub_transport(replacement, replacement_handlers)
+    stub_transports(replacement)
+    allow(transport).to receive(:reconnectable?).and_return(true)
+    websocket.reconnect
+    receive_frame('0{}', replacement_handlers)
+    receive_frame('430[null]', replacement_handlers) if key
+    [replacement, replacement_handlers]
+  end
+
   shared_examples 'setup subscription recovery' do
+    it 'discards replay when the transport closes after authorization and before scheduling' do
+      stub_const('Bitflyer::Realtime::SubscriptionCommandQueue::COMMAND_LIMIT', 1)
+      client = realtime_client
+      websocket = client.websocket_client
+      client.subscribe(:first) {}
+      subscriptions = websocket.instance_variable_get(:@subscriptions)
+      registry = subscriptions.instance_variable_get(:@registry)
+      allow(registry).to receive(:setup).and_call_original
+      allow(subscriptions).to receive(:subscribe_channels).and_wrap_original do |replay, **options|
+        if options.fetch(:socket).equal?(transport)
+          allow(transport).to receive(:closed?).and_return(true)
+          handlers.fetch(:close).call(nil)
+        end
+        replay.call(**options)
+      end
+
+      receive_frame('0{}')
+      receive_frame('430[null]') if key
+      expect(transport).to be_closed
+      expect(registry).not_to have_received(:setup)
+      expect(transport).not_to have_received(:send)
+      client.subscribe(:second) {}
+      client.subscribe(:third) {}
+
+      replacement, = reconnect_and_setup(websocket)
+      expect(replacement).to have_received(:send).exactly(3).times
+      %i[first second third].each_with_index do |name, index|
+        expect(replacement).to have_received(:send).with(%(42#{index + 1}["subscribe","#{name}"])).once
+      end
+    end
+
     it 'closes immediately and replays each channel once when the setup writer cannot start' do
       client = realtime_client
       websocket = client.websocket_client
@@ -1570,15 +1613,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       expect(ready).not_to have_received(:call)
       expect(websocket.channel_callbacks.fetch(channel)).to equal(callback)
 
-      replacement = instance_double(Bitflyer::Realtime::Transport, closed?: false)
-      replacement_handlers = {}
-      stub_transport(replacement, replacement_handlers)
-      stub_transports(replacement)
-      allow(transport).to receive(:reconnectable?).and_return(true)
-      websocket.reconnect
-      receive_frame('0{}', replacement_handlers)
-      receive_frame('430[null]', replacement_handlers) if key
-
+      replacement, replacement_handlers = reconnect_and_setup(websocket)
       expect(replacement).to have_received(:send).exactly(3).times
       channels = %i[lightning_board_BTC_JPY lightning_board_snapshot_BTC_JPY] << channel
       channels.each_with_index do |name, index|

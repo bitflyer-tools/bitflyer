@@ -11,6 +11,8 @@ module Bitflyer
       AUTHENTICATION_REQUIRED = 'Private subscriptions require authentication'
       private_constant :AUTHENTICATION_REQUIRED
 
+      attr_reader :generation
+
       def initialize(connection, registry, feeds, dispatcher, log)
         @connection = connection
         @registry = registry
@@ -69,8 +71,8 @@ module Bitflyer
         end
       end
 
-      def subscribe_channels(socket:, authenticated:)
-        replay = start_replay(socket, authenticated)
+      def subscribe_channels(socket:, authenticated:, generation:)
+        replay = start_replay(socket, authenticated, generation)
         return unless replay
 
         rejected, writer = replay
@@ -145,9 +147,10 @@ module Bitflyer
         writer.join if writer && !Thread.current.equal?(socket&.thread)
       end
 
-      def start_replay(socket, authenticated)
+      def start_replay(socket, authenticated, generation)
         @registry.lock.synchronize do
-          return if !@connection.transport.equal?(socket) || @session_ready
+          return unless @generation.equal?(generation) && @connection.transport.equal?(socket)
+          return if @session_ready
 
           allowed, rejected = registered_channels.partition { |channel| subscription_allowed?(channel, authenticated) }
           writer = @registry.setup(allowed, socket, &writer_error_handler(socket))
@@ -200,6 +203,7 @@ module Bitflyer
       end
 
       def reset
+        @generation = Object.new
         @feeds.invalidate
         @registry.reset
         @session_authenticated = false

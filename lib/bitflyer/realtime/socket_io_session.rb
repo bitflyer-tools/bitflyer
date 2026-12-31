@@ -21,7 +21,7 @@ module Bitflyer
         @log = log
       end
 
-      def opened = @session_deadline = [monotonic_milliseconds + RESPONSE_TIMEOUT_MS, :setup]
+      def opened = @session_deadline = [response_deadline, :setup]
 
       def reset
         @authentication_state = nil
@@ -74,10 +74,13 @@ module Bitflyer
       end
 
       def subscribe_channels(socket: @connection.transport)
-        state = @connection.synchronize { @session_deadline if active_socket?(socket) }
-        return unless %i[public authenticated].include?(state)
+        generation, authenticated = @connection.synchronize do
+          return unless active_socket?(socket) && %i[public authenticated].include?(@session_deadline)
 
-        @subscriptions.subscribe_channels(socket: socket, authenticated: state == :authenticated)
+          [@subscriptions.generation, @session_deadline == :authenticated]
+        end
+
+        @subscriptions.subscribe_channels(socket:, authenticated:, generation:)
       end
 
       def authentication_succeeded?(json)
@@ -176,7 +179,7 @@ module Bitflyer
           return false unless settings && active_socket?(socket) && awaiting_setup?(@session_deadline)
 
           @heartbeat.setup(**settings)
-          @session_deadline = session_after_setup
+          @session_deadline = @key && @secret ? [response_deadline, :authentication] : :public
           true
         end
       end
@@ -187,9 +190,7 @@ module Bitflyer
         deadline.is_a?(Array) && deadline[1] == :setup && !session_deadline_elapsed?(deadline)
       end
 
-      def session_after_setup
-        @key && @secret ? [monotonic_milliseconds + RESPONSE_TIMEOUT_MS, :authentication] : :public
-      end
+      def response_deadline = monotonic_milliseconds + RESPONSE_TIMEOUT_MS
 
       def session_deadline_elapsed?(deadline) = monotonic_milliseconds >= deadline[0]
 

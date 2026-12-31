@@ -93,7 +93,8 @@ RSpec.describe Bitflyer::Realtime::Transport do
 
       expect(socket).to receive(:write).with(start_with('420["auth",')) do
         session.handle_message(payload: double(data: '430[null]'))
-        expect(subscriptions).to have_received(:subscribe_channels).with(socket: transport, authenticated: true).once
+        expect(subscriptions).to have_received(:subscribe_channels)
+          .with(socket: transport, authenticated: true, generation: subscriptions.generation).once
       end
       transport.__send__(:flush_writes)
     ensure
