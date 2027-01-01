@@ -35,6 +35,31 @@ RSpec.describe Bitflyer::Realtime::PendingSubscriptions do
     expect(pending.expire_runtime).to be_empty
   end
 
+  it 'checks only the first deadline when all runtime requests are unexpired' do
+    1024.times { |i| pending.start_write?(pending.enqueue(:"channel#{i}")) }
+    @now += 9_999
+    expect(pending).to receive(:expire_runtime_request).once.with(:channel0, @now).and_call_original
+
+    expect(pending.expire_runtime).to be_empty
+    expect(pending.size).to eq(1024)
+  end
+
+  it 'expires shared deadlines in write order and gives a resubscription a new deadline' do
+    pending.start_write?(pending.enqueue(:ticker))
+    later = pending.enqueue(:later)
+    %i[first second].each { |channel| pending.start_write?(pending.enqueue(channel)) }
+    pending.remove(:ticker)
+    @now += 1
+    pending.start_write?(later)
+    pending.start_write?(pending.enqueue(:ticker))
+
+    @now += 9_999
+    expect(pending.expire_runtime).to eq(%i[first second])
+    @now += 1
+    expect(pending.expire_runtime).to eq(%i[later ticker])
+    expect(pending.size).to eq(0)
+  end
+
   it 'counts each setup removal once and leaves runtime requests pending' do
     accepted = pending.enqueue(:accepted)
     pending.enqueue(:canceled)

@@ -90,7 +90,8 @@ module Bitflyer
 
       def expire_runtime
         now = @clock.call
-        @runtime_deadlines.each_key.select { |channel| expire_runtime_request(channel, now) }
+        # A fixed timeout on a monotonic clock keeps deadlines in insertion order.
+        @runtime_deadlines.each_key.take_while { |channel| expire_runtime_request(channel, now) }
       end
     end
   end
