@@ -83,6 +83,8 @@ module Bitflyer
 
       def terminate: (?untyped error, ?notify: bool) -> void
 
+      def terminal_write_failure: () -> (IOError | Timeout::Error)?
+
       def notify_close: (untyped error, StandardError? close_error) -> void
 
       def enqueue_observer: (Symbol event, untyped payload) -> void

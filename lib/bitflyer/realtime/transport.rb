@@ -70,7 +70,7 @@ module Bitflyer
       end
 
       def closed?
-        @socket.nil? || !@close_state.nil? || !@write_timeout.nil? || !@outbound.overflow.nil?
+        @socket.nil? || !@close_state.nil? || !terminal_write_failure.nil?
       end
 
       def reconnectable?
@@ -288,8 +288,12 @@ module Bitflyer
         @close_state = :closed if closing
       end
 
+      def terminal_write_failure
+        @outbound.overflow || @write_timeout
+      end
+
       def notify_close(error, close_error)
-        failure = @outbound.overflow || @write_timeout || error || close_error
+        failure = terminal_write_failure || error || close_error
         @lifecycle&.handle_close(socket: self, error: failure, complete_close: -> { @close_state = :closed })
         @close_state = :closed
         observer = @observers[:close]
@@ -298,7 +302,7 @@ module Bitflyer
 
       def close_socket(socket)
         # SSLSocket#close flushes pending writes, which can stall on the same peer.
-        abort_write = @write_lock.locked? || @write_timeout || @outbound.overflow
+        abort_write = @write_lock.locked? || terminal_write_failure
         socket = socket.io if abort_write && socket.is_a?(OpenSSL::SSL::SSLSocket)
         socket&.close
         nil
