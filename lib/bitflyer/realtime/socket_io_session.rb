@@ -7,7 +7,7 @@ require_relative 'socket_io_protocol'
 
 module Bitflyer
   module Realtime
-    class SocketIOSession
+    class SocketIOSession # rubocop:disable Metrics/ClassLength
       RESPONSE_TIMEOUT_MS = 10_000
       private_constant :RESPONSE_TIMEOUT_MS
 
@@ -50,7 +50,7 @@ module Bitflyer
         when SocketIOProtocol::AUTHENTICATION_ACK then authenticated(json: prefix.post_match, socket: socket)
         when SocketIOProtocol::SUBSCRIPTION_ACK
           id = Regexp.last_match(1)
-          SocketIOProtocol.acknowledge_subscription(@subscriptions, id, prefix.post_match, socket) if id
+          acknowledge_subscription(id: id, json: prefix.post_match, socket: socket) if id
         end
       rescue StandardError
         nil
@@ -78,6 +78,13 @@ module Bitflyer
         return unless %i[public authenticated].include?(state)
 
         @subscriptions.subscribe_channels(socket: socket, authenticated: state == :authenticated)
+      end
+
+      def acknowledge_subscription(id:, json:, socket: @connection.transport)
+        resolve_sequence = ->(limit) { SocketIOProtocol.subscription_sequence(id, limit) }
+        @subscriptions.acknowledge_subscription(socket, resolve_sequence:) do
+          SocketIOProtocol.decode_subscription_acknowledgment(json)
+        end
       end
 
       def authentication_succeeded?(json)
@@ -116,7 +123,8 @@ module Bitflyer
       end
 
       def emit_message(json:, socket: @connection.transport)
-        event, initial_class = SocketIOProtocol.decode_event(json, @subscriptions, @decimal_class)
+        initial_class = initial_decimal_class(json)
+        event = SocketIOProtocol.parse_json(json, decimal_class: initial_class)
         channel_name, *messages = Array.try_convert(event)
         return unless channel_name.is_a?(String)
 
@@ -128,6 +136,12 @@ module Bitflyer
       end
 
       private
+
+      # Route by the parsed channel since names can contain escapes and registrations can change during parsing.
+      def initial_decimal_class(json)
+        name = SocketIOProtocol.event_channel_hint(json) if @decimal_class
+        @decimal_class if name && !@subscriptions.managed_feed?(name.to_sym)
+      end
 
       def active_socket?(socket) = !@connection.inactive? && @connection.transport.equal?(socket)
 

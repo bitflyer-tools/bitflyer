@@ -15,7 +15,38 @@ RSpec.describe Bitflyer::Realtime::SocketIOProtocol do
     end
   end
 
+  describe '.event_channel_hint' do
+    it 'recognizes an unescaped channel without parsing the payload' do
+      expect(described_class.event_channel_hint(' [ "ticker",')).to eq('ticker')
+    end
+
+    it 'leaves escaped channel names to the JSON decoder' do
+      json = '["tick\u0065r",0.1234567890123456789]'
+      expect(described_class.event_channel_hint(json)).to be_nil
+      expect(described_class.parse_json(json, decimal_class: BigDecimal))
+        .to eql(['ticker', BigDecimal('0.1234567890123456789')])
+    end
+  end
+
+  describe '.decode_subscription_acknowledgment' do
+    it 'distinguishes success from a non-array acknowledgment' do
+      expect(described_class.decode_subscription_acknowledgment('[null]')).to eq([nil])
+      expect(described_class.decode_subscription_acknowledgment('[]')).to eq([nil])
+      expect(described_class.decode_subscription_acknowledgment('null')).to be_nil
+    end
+
+    it 'returns only the first argument as the subscription error' do
+      expect(described_class.decode_subscription_acknowledgment('["rejected",1]')).to eq(['rejected'])
+    end
+  end
+
   describe '.subscription_sequence' do
+    it 'rejects an oversized ID before converting it to an integer' do
+      id = '9' * 10_000
+      expect(id).not_to receive(:to_i)
+      expect(described_class.subscription_sequence(id, 10)).to be_nil
+    end
+
     it 'accepts the latest issued ID when its width increases' do
       expect(described_class.subscription_sequence('10', 9)).to be_nil
       expect(described_class.subscription_sequence('10', 10)).to eq(9)

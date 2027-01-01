@@ -2,7 +2,6 @@
 
 require 'forwardable'
 require_relative 'channels'
-require_relative 'socket_io_protocol'
 require_relative 'subscription_notifications'
 
 module Bitflyer
@@ -79,9 +78,9 @@ module Bitflyer
         finish_setup(socket)
       end
 
-      def acknowledge_subscription(id, socket, &decode)
+      def acknowledge_subscription(socket, resolve_sequence:, &decode)
         processed = process_subscription_results(socket) do
-          sequence = SocketIOProtocol.subscription_sequence(id, @registry.next_subscription_sequence)
+          sequence = resolve_sequence.call(@registry.next_subscription_sequence)
           return unless sequence
 
           outcome = @registry.acknowledge(sequence, &decode)
