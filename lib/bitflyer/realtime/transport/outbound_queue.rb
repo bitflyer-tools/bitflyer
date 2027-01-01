@@ -27,6 +27,10 @@ module Bitflyer
           end
         end
 
+        def size
+          @lock.synchronize { @frames.size }
+        end
+
         def take
           @lock.synchronize do
             frame = @frames.shift
