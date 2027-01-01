@@ -5,6 +5,7 @@ require 'bigdecimal'
 require_relative '../../support/realtime_transports'
 require 'timeout'
 require_relative '../../support/blocked_stdout'
+require_relative '../../support/callback_diagnostics'
 require_relative '../../support/subscription_writes'
 
 RSpec.describe Bitflyer::Realtime::WebSocketClient, 'transport observers' do
@@ -1416,6 +1417,7 @@ end
 RSpec.describe Bitflyer::Realtime::WebSocketClient do
   include RealtimeTransports
   include SubscriptionWrites
+  include CallbackDiagnostics
 
   let(:transport) do
     instance_double(Bitflyer::Realtime::Transport, send: nil, queue_text: nil, closed?: false, reconnectable?: false,
@@ -1693,8 +1695,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         raise 'Sensitive callback details'
       end
       receive_frame('0{}')
-      dispatcher = Bitflyer::Realtime::CallbackDispatcher
-      dispatcher.instance_variable_get(:@diagnostic_worker)&.join(5)
+      wait_for_diagnostic
 
       expect do
         client.ready = failing if timing == :before
@@ -1708,7 +1709,7 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
         client.ready = ready
         receive_frame('42["lightning_ticker_BTC_JPY",1]')
         expect(events.pop(timeout: 5)).to eq(1)
-        dispatcher.instance_variable_get(:@diagnostic_worker)&.join(5)
+        wait_for_diagnostic
       end.to output("Realtime callback failed\n").to_stdout.and output('').to_stderr
       expect(ready).not_to have_received(:call)
 

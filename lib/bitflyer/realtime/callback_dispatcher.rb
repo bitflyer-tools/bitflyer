@@ -9,23 +9,35 @@ module Bitflyer
   module Realtime
     class CallbackDispatcher
       DIAGNOSTIC_LOCK = Mutex.new
-      private_constant :DIAGNOSTIC_LOCK
+      DIAGNOSTIC_READY = ConditionVariable.new
+      private_constant :DIAGNOSTIC_LOCK, :DIAGNOSTIC_READY
 
       attr_reader :disconnected
 
       def self.report_callback_failure
         DIAGNOSTIC_LOCK.synchronize do
-          return if @diagnostic_worker&.alive?
+          return if @diagnostic_output && @diagnostic_worker&.alive?
 
-          @diagnostic_worker = Thread.new($stdout) do |output|
-            output.puts 'Realtime callback failed'
-          rescue StandardError
-            nil
-          end
+          @diagnostic_worker = Thread.new { loop { write_diagnostic } } unless @diagnostic_worker&.alive?
+          @diagnostic_output = $stdout
+          DIAGNOSTIC_READY.signal
         end
       rescue ThreadError
         nil
       end
+
+      def self.write_diagnostic
+        output = DIAGNOSTIC_LOCK.synchronize do
+          DIAGNOSTIC_READY.wait(DIAGNOSTIC_LOCK) until @diagnostic_output
+          @diagnostic_output
+        end
+        output&.puts 'Realtime callback failed'
+      rescue StandardError
+        nil
+      ensure
+        DIAGNOSTIC_LOCK.synchronize { @diagnostic_output = nil }
+      end
+      private_class_method :write_diagnostic
 
       def initialize(lock, &resolve_callback)
         @lock = lock

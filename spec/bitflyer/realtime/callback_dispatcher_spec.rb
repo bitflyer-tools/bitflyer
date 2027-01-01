@@ -4,9 +4,11 @@ require 'spec_helper'
 require 'timeout'
 require 'weakref'
 require_relative '../../support/blocked_stdout'
+require_relative '../../support/callback_diagnostics'
 
 RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   include BlockedStdout
+  include CallbackDiagnostics
 
   subject(:dispatcher) do
     described_class.new(lock, &resolve_callback)
@@ -38,7 +40,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   after do
     lock.synchronize { dispatcher.stop }
     resume.close
-    described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
+    wait_for_diagnostic
   end
 
   it 'allows observer delivery while a market data callback is blocked' do
@@ -59,9 +61,10 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
   end
 
   it 'delivers the next queued callback on the same worker when the diagnostic thread cannot start' do
-    described_class.instance_variable_get(:@diagnostic_worker)&.join(5)
+    wait_for_diagnostic
+    described_class.instance_variable_get(:@diagnostic_worker)&.kill&.join(5)
     allow(Thread).to receive(:new).and_call_original
-    allow(Thread).to receive(:new).with($stdout).and_raise(ThreadError, 'cannot start diagnostic thread')
+    allow(Thread).to receive(:new).with(no_args).and_raise(ThreadError, 'cannot start diagnostic thread')
 
     dispatcher.enqueue_ready(transport) do
       started << Thread.current
@@ -74,7 +77,13 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     expect(worker).to be_a(Thread)
     expect(received.pop(timeout: 5)).to eq(:running)
     expect(received.pop(timeout: 5)).to equal(worker)
-    expect(Thread).to have_received(:new).with($stdout).once
+    expect(Thread).to have_received(:new).with(no_args).once
+
+    allow(Thread).to receive(:new).with(no_args).and_call_original
+    expect do
+      dispatcher.invoke_callback { raise 'Sensitive callback details' }
+      wait_for_diagnostic
+    end.to output("Realtime callback failed\n").to_stdout
   end
 
   it 'delivers the next queued callback when stdout is disconnected' do
@@ -122,7 +131,7 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
       expect(described_class.instance_variable_get(:@diagnostic_worker)).to equal(worker)
     end
 
-    expect(worker.join(5)).to eq(worker)
+    wait_for_diagnostic
     expect(writes).to be_empty
   end
 
@@ -469,5 +478,22 @@ RSpec.describe Bitflyer::Realtime::CallbackDispatcher do
     resume << true
 
     expect(Array.new(2) { received.pop(timeout: 5) }).to eq([:running, 'next'])
+  end
+end
+
+RSpec.describe Bitflyer::Realtime::CallbackDispatcher, '#invoke_callback' do
+  include CallbackDiagnostics
+
+  it 'reuses the same writer across completed diagnostics and captures stdout for each failure' do
+    dispatcher = described_class.new(Mutex.new) { nil }
+    writers = Array.new(3) do
+      expect do
+        dispatcher.invoke_callback { raise 'Sensitive callback details' }
+        wait_for_diagnostic
+      end.to output("Realtime callback failed\n").to_stdout
+      described_class.instance_variable_get(:@diagnostic_worker)
+    end
+    expect(writers.first).to be_alive
+    expect(writers.uniq.size).to eq(1)
   end
 end

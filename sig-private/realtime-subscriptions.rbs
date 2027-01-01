@@ -287,7 +287,9 @@ module Bitflyer
 
     class CallbackDispatcher
       DIAGNOSTIC_LOCK: Mutex
+      DIAGNOSTIC_READY: Thread::ConditionVariable
 
+      self.@diagnostic_output: IO?
       self.@diagnostic_worker: Thread?
 
       @lock: Mutex
@@ -314,6 +316,7 @@ module Bitflyer
       def notify_authentication_failure: (RuntimeError) -> void
       def dispatch_disconnected: (untyped, ?disconnected_callback?) -> void
       def self.report_callback_failure: () -> void
+      def self.write_diagnostic: () -> void
 
       private
 
