@@ -159,9 +159,10 @@ exits with status 1 before writing any rows from that page. Rows from earlier
 pages remain in the CSV.
 
 Formula-like text from the API or command line gets a leading apostrophe so
-spreadsheet imports can treat it as literal text. Numeric values such as negative
-balance adjustments retain their original representation, including trailing
-fractional zeros. For example, the JSON number `-20.5000` exports as `-20.5000`.
+spreadsheet imports can treat it as literal text. JSON decimal tokens retain
+their original representation, including the sign and trailing fractional zeros.
+For example, `-0.00` and `-20.5000` export as written. The exporter converts JSON
+integer tokens to Ruby `Integer` values, so both `-0` and `0` export as `0`.
 
 | Dataset | Columns in order |
 | --- | --- |

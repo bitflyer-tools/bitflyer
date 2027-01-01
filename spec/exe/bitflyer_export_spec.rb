@@ -187,6 +187,13 @@ describe 'exe/bitflyer-export' do
     expect(rows.first['quantity']).to eq('1.00E-08')
   end
 
+  it 'normalizes integer zero and preserves decimal negative zero' do
+    page = '[{"id":3,"amount":-0},{"id":2,"amount":0},{"id":1,"amount":-0.00}]'
+    rows = export_page(page, 'balance-history', '--currency-code', 'JPY')
+
+    expect(rows['amount']).to eq(%w[0 0 -0.00])
+  end
+
   it 'escapes formula-like product codes and execution record fields as text' do
     stdout, stderr, status = run_export('executions', '--product-code==1+1')
 
