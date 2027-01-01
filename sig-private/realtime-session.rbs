@@ -166,12 +166,12 @@ module Bitflyer
       type heartbeat_settings = { interval_ms: Integer, timeout_ms: Integer }
 
       def self.parse_json: (String, ?decimal_class: Class?) -> untyped
-      def self.decode_event: (String, SubscriptionSession, Class?) -> [untyped, Class?]
+      def self.event_channel_hint: (String) -> String?
       def self.decode_setup: (String) -> heartbeat_settings?
       def self.encode_authentication: (Hash[Symbol, String | Integer | nil]) -> String
       def self.encode_subscription: (subscription_command) -> String
       def self.decode_acknowledgment: (String) -> Array[untyped]?
-      def self.acknowledge_subscription: (SubscriptionSession, Integer | String, String, Transport?) -> void
+      def self.decode_subscription_acknowledgment: (String) -> [untyped]?
       def self.subscription_sequence: (Integer | String, Integer) -> Integer?
       private def self.valid_heartbeat_value?: (untyped, Integer, Integer) -> bool
     end
@@ -201,12 +201,14 @@ module Bitflyer
       def authenticate: (?socket: Transport?) -> void
       def subscribe_channels: (?socket: Transport?) -> void
       def authenticated: (json: String, ?socket: Transport?) -> void
+      def acknowledge_subscription: (id: Integer | String, json: String, ?socket: Transport?) -> void
       def authentication_succeeded?: (String) -> bool
       def session_expired?: (Transport) -> bool
       def emit_message: (json: String, ?socket: Transport?) -> void
 
       private
 
+      def initial_decimal_class: (String) -> Class?
       def active_socket?: (Transport?) -> bool
       def authentication_pending?: (Transport?) -> bool
       def start_authentication_write: (Transport?) -> bool
