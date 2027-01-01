@@ -7,6 +7,7 @@ require 'timeout'
 
 describe Bitflyer do
   include RealtimeTransports
+
   it 'has a version number' do
     expect(Bitflyer::VERSION).not_to be_nil
   end
@@ -36,8 +37,8 @@ describe Bitflyer do
 
   describe '.realtime_client' do
     let(:socket) do
-      double('websocket transport', thread: nil, open?: true, closed?: false, reconnectable?: false, connect: nil, close: nil,
-             close_for_shutdown: nil, send: nil, queue_text: nil)
+      double('websocket transport', thread: nil, open?: true, closed?: false, reconnectable?: false,
+                                    connect: nil, close: nil, close_for_shutdown: nil, send: nil, queue_text: nil)
     end
 
     before do
@@ -92,7 +93,8 @@ describe Bitflyer do
       received = Queue.new
       client.subscribe(:lightning_executions_BTC_JPY) { |batch| received << batch }
       session.emit_message(json: '["lightning_executions_BTC_JPY",[{"price":100,"size":0.25}]]')
-      expect(received.pop(timeout: 2)).to match([{ 'price' => an_instance_of(Integer), 'size' => an_instance_of(Float) }])
+      expect(received.pop(timeout: 2)).to match([{ 'price' => an_instance_of(Integer),
+                                                   'size' => an_instance_of(Float) }])
     end
 
     it 'returns a Realtime::Client instance' do
@@ -180,8 +182,8 @@ describe Bitflyer do
     end
 
     it 'automatically reconnects after the transport closes while active' do
-      replacement = double('replacement transport', thread: nil, open?: true, closed?: false, reconnectable?: false, connect: nil, close: nil,
-                           close_for_shutdown: nil)
+      replacement = double('replacement transport', thread: nil, open?: true, closed?: false, reconnectable?: false,
+                                                    connect: nil, close: nil, close_for_shutdown: nil)
       reconnected = Queue.new
       stub_transports(socket, replacement)
       allow(replacement).to receive(:connect) { reconnected << true }
@@ -208,7 +210,6 @@ describe Bitflyer do
       end
       allow(driver).to receive(:text) { transport.write('ping') }
       allow(raw_socket).to receive(:write) do
-
         ping_started << true
         write_released.pop
         raise IOError, 'stream closed in another thread'
@@ -310,7 +311,8 @@ describe Bitflyer do
     end
 
     it 'authenticates, resubscribes, and signals readiness when the greeting arrives during connect' do
-      replacement = double('replacement transport', thread: nil, closed?: false, reconnectable?: false, close_for_shutdown: nil, close: nil)
+      replacement = double('replacement transport', thread: nil, closed?: false, reconnectable?: false,
+                                                    close_for_shutdown: nil, close: nil)
       callbacks = {}
       ready = Queue.new
       stub_transports(socket, replacement)
@@ -463,12 +465,12 @@ describe Bitflyer do
     end
 
     [
-      [:heartbeat, :reset],
-      [:authentication, :reset],
-      [:live_subscription, :reset],
-      [:subscription_replay, :reset],
-      [:heartbeat, :timeout],
-      [:live_subscription, :timeout]
+      %i[heartbeat reset],
+      %i[authentication reset],
+      %i[live_subscription reset],
+      %i[subscription_replay reset],
+      %i[heartbeat timeout],
+      %i[live_subscription timeout]
     ].each do |write, failure|
       it "reconnects after a #{write} write #{failure}" do
         allow(Bitflyer::Realtime::Transport).to receive(:new).and_call_original
@@ -738,7 +740,9 @@ describe Bitflyer do
       client.websocket_client.reconnect
 
       expect(socket).to have_received(:close).once
-      expect(disconnected.pop(timeout: 5)).to have_attributes(message: 'Authentication failed: [{"message":"Invalid API key"}]')
+      expect(disconnected.pop(timeout: 5)).to have_attributes(
+        message: 'Authentication failed: [{"message":"Invalid API key"}]'
+      )
       expect(disconnected).to be_empty
       expect(ready).not_to have_received(:call)
       expect(client.websocket_client.last_pong_at).to eq(0)
