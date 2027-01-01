@@ -94,6 +94,8 @@ module Bitflyer
 
       private
 
+      def validate_header_line: (String line) -> void
+
       def read_bounded_line: (String terminator, Integer remaining) -> String
 
       def bounded_line_length: (String terminator, Integer remaining) -> Integer

@@ -432,6 +432,19 @@ describe 'HTTPS connection reuse' do
       server_result
     end
 
+    it 'rejects a whitespace-only CONNECT header line and closes the proxy socket before TLS' do
+      serve do
+        with_socket(listener) do |socket|
+          read_request(socket)
+          socket.write("#{connect_status}X-Test: value\r\n \t\r\n\r\n")
+          read_after_connect_response(socket)
+        end
+      end
+
+      expect { client.ticker }.to raise_error(Net::HTTPBadResponse)
+      expect(server_result).to be_nil
+    end
+
     it 'raises the final CONNECT error and closes the proxy socket before starting TLS' do
       serve do
         with_socket(listener) do |socket|
@@ -567,6 +580,25 @@ describe 'HTTPS connection reuse' do
       2.times { expect(client.ticker).to eq({}) }
       server_result
     end
+  end
+
+  it 'rejects a whitespace-only header line and accepts valid header whitespace on a fresh connection' do
+    serve do
+      disconnected = with_socket do |socket|
+        read_request(socket)
+        socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n \t\r\nX-Test: something\r\n\r\n{}")
+        socket.gets
+      end
+      with_socket do |socket|
+        read_request(socket)
+        socket.write("HTTP/1.1 200 OK\r\nContent-Length: \t2 \t\r\nX-Test: \t\r\n\r\n{}")
+      end
+      disconnected
+    end
+
+    expect { client.ticker }.to raise_error(Net::HTTPBadResponse)
+    expect(client.ticker).to eq({})
+    expect(server_result).to be_nil
   end
 
   context 'with fixed-length response framing' do
