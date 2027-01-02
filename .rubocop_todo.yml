@@ -9,7 +9,6 @@
 # Existing specs with outstanding offenses. New specs are checked by default.
 AllCops:
   Exclude:
-    - 'spec/bitflyer/http/keep_alive_spec.rb'
     - 'spec/bitflyer/realtime/websocket_spec.rb'
 
 # Offense count: 2
@@ -17,9 +16,9 @@ AllCops:
 Metrics/AbcSize:
   Max: 32
 
-# Offense count: 5
 Metrics/BlockLength:
   Exclude:
+    - 'spec/bitflyer/http/keep_alive_spec.rb'
     - 'spec/bitflyer/realtime/order_book_spec.rb'
     - 'spec/bitflyer/realtime/transport_spec.rb'
     - 'spec/bitflyer_spec.rb'
