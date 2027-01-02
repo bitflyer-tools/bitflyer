@@ -14,7 +14,7 @@ module Bitflyer
 
       private
 
-      def start: (bool debug) -> void
+      def start: (bool debug, (^() -> bool)?) -> void
       def connection_events: () -> ConnectionLifecycle::Events
       def reset_session: (Transport?, ?stopping: bool) -> bool
       def replace_transport: (Transport, ^() -> void) -> void
@@ -86,7 +86,7 @@ module Bitflyer
       def transport_message: (Transport, untyped) -> void
       def handle_close: (error: untyped, ?socket: Transport?, ?complete_close: (^() -> void)?) -> void
       def disconnect: (?socket: Transport?) -> void
-      def connect: () -> void
+      def connect: (?cancel_connect: (^() -> bool)?) -> void
       def reconnect: () -> void
       def start_monitoring: () -> Thread
       def shutdown: () -> void
@@ -111,7 +111,8 @@ module Bitflyer
       attr_reader transport: Transport
 
       def initialize: (Transport, String) -> void
-      def established?: (realtime_logger) -> bool
+      def established?: (realtime_logger, (^() -> bool)?) { () -> void } -> bool
+      private def monotonic_time: () -> Float
       def cancel: () -> void
       def close: (?unless_transport: Transport?) -> void
     end

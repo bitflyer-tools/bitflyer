@@ -24,6 +24,12 @@ events, pass your API key and secret as positional arguments to
 `Bitflyer.realtime_client(key, secret)`. Private callbacks receive events
 after authentication and subscription acknowledgment on the current connection.
 
+To interrupt a pending initial connection, pass a predicate such as
+`cancel_connect: -> { !stop_queue.empty? }` to `Bitflyer.realtime_client`.
+If the predicate returns true while waiting, the client shuts down without
+retrying. Check the stop request before subscribing, since the connection
+can finish before the next check.
+
 ## Channel names
 
 Replace `<product_code>` with the product code, for example `BTC_JPY`.
@@ -113,8 +119,9 @@ status 1. Neither case opens a connection.
 
 The recorder subscribes to public executions without API credentials and
 writes one JSON object per line in arrival order. Press Ctrl-C or send SIGTERM
-to stop the capture. If output is blocked when you stop, the final line may
-be incomplete.
+to stop the capture. During initial connection setup, either signal cancels
+the attempt and skips subscription. If output is blocked when you stop,
+the final line may be incomplete.
 
 The recorder preserves decimal prices and sizes as JSON numbers without
 rounding them through Ruby `Float`. Ordinary realtime callbacks still receive

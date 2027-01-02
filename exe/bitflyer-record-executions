@@ -29,8 +29,9 @@ class ExecutionRecorder
   def run
     %w[INT TERM].each { |signal| Signal.trap(signal) { @stop << :stop } }
     log("Connecting for #{@channel}")
-    client = Bitflyer.realtime_client(decimal_class: Bitflyer::Realtime::ExecutionDecimal)
-    record(client)
+    client = Bitflyer.realtime_client(decimal_class: Bitflyer::Realtime::ExecutionDecimal,
+                                      cancel_connect: -> { !@stop.empty? })
+    record(client) if @stop.empty?
     raise @failure if @failure
   ensure
     client&.shutdown
@@ -67,6 +68,8 @@ class ExecutionRecorder
     client.subscription_failed = lambda do |channel, error|
       handle_callback { raise "Subscription failed for #{channel}: #{error.inspect}" }
     end
+    return unless @stop.empty?
+
     client.subscribe(@channel) do |executions|
       handle_callback { enqueue_output(executions) }
     end

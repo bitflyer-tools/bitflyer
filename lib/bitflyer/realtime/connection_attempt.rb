@@ -18,8 +18,17 @@ module Bitflyer
         end
       end
 
-      def established?(log)
-        unless @connector.join(TIMEOUT)
+      def established?(log, cancelled)
+        deadline = monotonic_time + TIMEOUT
+        interval = cancelled ? 0.1 : TIMEOUT
+        until @connector.join(interval)
+          if cancelled&.call
+            yield
+            return false
+          end
+
+          next if monotonic_time < deadline
+
           log.call('Timed out establishing the WebSocket transport')
           return false
         end
@@ -38,6 +47,10 @@ module Bitflyer
         @connector.join
         @transport.close_for_shutdown unless @transport.equal?(unless_transport)
       end
+
+      private
+
+      def monotonic_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
   end
 end

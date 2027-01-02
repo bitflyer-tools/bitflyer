@@ -72,13 +72,13 @@ module Bitflyer
         socket&.close
       end
 
-      def connect
+      def connect(cancel_connect: nil)
         # @type var connection: ConnectionAttempt?
         # @type var connected: bool?
         connection = start_connection
         return unless connection
 
-        connected = connection.established?(@log)
+        connected = connection.established?(@log, cancel_connect) { shutdown }
       rescue SocketError, Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::ETIMEDOUT,
              Errno::EHOSTUNREACH, Errno::ENETDOWN, Errno::ENETUNREACH, Errno::EPIPE, EOFError, Timeout::Error => e
         @log.call(e)

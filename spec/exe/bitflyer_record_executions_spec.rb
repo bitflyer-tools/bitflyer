@@ -188,6 +188,46 @@ describe 'exe/bitflyer-record-executions' do
     end
   end
 
+  describe 'shutdown during the initial connection' do
+    let(:stub_client) do
+      <<~RUBY
+        require 'bitflyer'
+
+        class Bitflyer::Realtime::Transport
+          def connect(_url)
+            @connector = Thread.current
+            STDOUT.syswrite("Connecting\n")
+            sleep
+          end
+
+          def close_for_shutdown
+            raise 'Connector still running' if @connector.alive?
+
+            warn 'Transport closed'
+          end
+        end
+
+        class Bitflyer::Realtime::Client
+          def subscribe(...) = raise 'Unexpected subscription'
+        end
+
+        load ARGV.shift
+      RUBY
+    end
+
+    %w[INT TERM].each do |signal|
+      it "cancels the connector and closes the transport on SIG#{signal} without subscribing" do
+        run_recorder do |_input, output, error, process|
+          expect(output.readline).to eq("Connecting\n")
+          Process.kill(signal, process.pid)
+          expect(process.join(2)).to eq(process)
+          expect(process.value).to be_success
+          expect(error.read.lines.grep(/Transport closed/).size).to eq(1)
+        end
+      end
+    end
+  end
+
   describe 'recording a raw Socket.IO event' do
     let(:stub_client) do
       <<~RUBY
