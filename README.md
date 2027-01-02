@@ -213,6 +213,9 @@ extensions, and trailer section, including their line endings. Exceeding this li
 `Bitflyer::HTTP::ResponseChunkMetadataTooLargeError` and closes the connection. The next
 request opens a new connection.
 
+The client rejects HTTP 200 responses with `Content-Range` before reading the body.
+It raises `Net::HTTPBadResponse` so a partial JSON array cannot end history pagination.
+
 If `Transfer-Encoding` is present, the client accepts only a single `chunked` coding.
 Unsupported or repeated transfer codings, malformed or conflicting `Content-Length` values
 in fixed-length responses, invalid chunk-size lines, and invalid chunk-data terminators
