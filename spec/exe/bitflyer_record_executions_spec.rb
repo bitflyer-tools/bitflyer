@@ -257,17 +257,13 @@ describe 'exe/bitflyer-record-executions' do
         module TrackOutput
           def run
             enqueue_output([{ 'id' => 1 }])
-            @output.close
-            @output.define_singleton_method(:pop) do
-              Thread.stop if empty?
-              super()
-            end
             writer = Thread.new { drain_output }
-            Thread.pass until writer.stop?
+            Thread.pass until @output.num_waiting == 1
             GC.start
             abort 'Completed chunk still reachable' if @chunk.weakref_alive?
-
-            writer.run.value
+          ensure
+            @output.close
+            writer&.value
           end
 
           def write_chunk(chunk)
