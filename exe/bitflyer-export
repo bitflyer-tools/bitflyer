@@ -46,10 +46,7 @@ def export_parser(code, options)
   OptionParser.new do |parser|
     parser.program_name = 'bitflyer-export'
     parser.version = Bitflyer::VERSION
-    parser.banner = <<~USAGE
-      Usage: bitflyer-export executions --product-code CODE [options]
-             bitflyer-export balance-history --currency-code CODE [options]
-    USAGE
+    parser.banner = export_banner(code)
     add_code_options(parser, code, options)
     parser.on('--count N', 'Records per page') { |value| options[:count] = parse_number(value, minimum: 1) }
     parser.on('--before ID', 'Exclusive upper ID bound') { |value| options[:before] = parse_number(value) }
@@ -64,6 +61,15 @@ def export_parser(code, options)
       exit 0
     end
   end
+end
+
+def export_banner(code)
+  usages = DATASETS.filter_map do |dataset, (_, dataset_code)|
+    next if code && code != dataset_code
+
+    "bitflyer-export #{dataset} --#{dataset_code.to_s.tr('_', '-')} CODE [options]"
+  end
+  "Usage: #{usages.join("\n       ")}\n"
 end
 
 def add_code_options(parser, code, options)
