@@ -10,18 +10,12 @@ module Bitflyer
 
       # @type var buckets: Hash[Integer, Bucket]
       buckets = {}
-      # @type var previous_value: (Integer | Float | String)?
-      previous_value = nil
-      # @type var size: volume
-      size = 0
+      # @type var sizes: Hash[Integer | Float | String, volume]
+      sizes = {}
       each_timed_execution(executions) do |execution, time|
         start = time.to_i.div(interval) * interval
         price = execution_price(execution.fetch('price'))
-        value = execution.fetch('size')
-        if previous_value.nil? || !previous_value.eql?(value)
-          size = execution_size(value)
-          previous_value = value.dup
-        end
+        size = cached_execution_size(sizes, execution.fetch('size'))
         id = execution_id(execution.fetch('id'))
 
         bucket = buckets[start]
@@ -120,6 +114,15 @@ module Bitflyer
       raise ArgumentError, 'execution price must be an integer or a finite float'
     end
     private_class_method :execution_price
+
+    def self.cached_execution_size(sizes, value)
+      sizes.fetch(value) do
+        converted = execution_size(value)
+        sizes.shift if sizes.size == 2
+        sizes[value.dup.freeze] = converted
+      end
+    end
+    private_class_method :cached_execution_size
 
     def self.execution_size(value)
       case value
