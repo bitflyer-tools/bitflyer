@@ -51,10 +51,7 @@ module Bitflyer
           return unless @registry.registered?(channel_name)
 
           channels = [channel_name].reject { |channel| @feeds.include?(channel) || !subscription_allowed?(channel) }
-          [channels, lambda {
-            @registry.unregister?(channel_name)
-            @dispatcher.discard_channel_callbacks(channel_name)
-          }]
+          [channels, -> { unregister_channel(channel_name) }]
         end
       end
 
@@ -64,7 +61,10 @@ module Bitflyer
           return unless channels
 
           canceled = channels.reject { |channel| @registry.registered?(channel) }
-          [canceled, -> { @feeds.release(product_code) }]
+          [canceled, lambda {
+            @feeds.release(product_code)
+            canceled.each { |channel| unregister_channel(channel) }
+          }]
         end
       end
 
@@ -176,6 +176,11 @@ module Bitflyer
 
       def schedule_subscriptions(channels, socket)
         @registry.queue_subscriptions(channels, socket, &writer_error_handler(socket))
+      end
+
+      def unregister_channel(channel)
+        @registry.unregister?(channel)
+        @dispatcher.discard_channel_callbacks(channel)
       end
 
       def cancel_subscriptions

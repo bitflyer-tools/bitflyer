@@ -2841,6 +2841,52 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient do
       )
     end
 
+    it 'frees failure capacity immediately when a managed book is released and recreated' do
+      stub_const('Bitflyer::Realtime::CallbackQueue::FAILURE_NOTIFICATION_QUEUE_LIMIT', 1)
+      client.order_book(product_code: 'BTC_JPY')
+      wait_for_subscription_writes(client.websocket_client)
+      receive_frame('431["denied"]')
+      client.release_order_book(product_code: 'BTC_JPY')
+      expect(client.websocket_client.channel_names).to be_empty
+
+      client.order_book(product_code: 'BTC_JPY')
+      wait_for_subscription_writes(client.websocket_client)
+      receive_frame('433["new failure"]')
+      resume.close
+
+      expect(failure_notifications.pop(timeout: 5)).to eq([:lightning_board_BTC_JPY, 'new failure'])
+    end
+
+    it 'keeps failures for explicitly registered feeds when releasing a book' do
+      client.order_book(product_code: 'BTC_JPY')
+      client.subscribe(:lightning_board_snapshot_BTC_JPY)
+      wait_for_subscription_writes(client.websocket_client)
+      receive_frame('431["delta"]')
+      receive_frame('432["snapshot"]')
+      client.release_order_book(product_code: 'BTC_JPY')
+      resume.close
+
+      expect(failure_notifications.pop(timeout: 5)).to eq([:lightning_board_snapshot_BTC_JPY, 'snapshot'])
+    end
+
+    it 'rejects a failure measured across release and recreation of a managed book' do
+      stub_const('Bitflyer::Realtime::CallbackQueue::FAILURE_NOTIFICATION_QUEUE_LIMIT', 1)
+      client.order_book(product_code: 'BTC_JPY')
+      wait_for_subscription_writes(client.websocket_client)
+      allow(JSON).to receive(:generate).and_call_original
+      allow(JSON).to receive(:generate).with(1.5, allow_nan: true) do
+        client.release_order_book(product_code: 'BTC_JPY')
+        client.order_book(product_code: 'BTC_JPY')
+        '1.5'
+      end
+
+      receive_frame('431[1.5]')
+      client.subscribe(:child_order_events)
+      resume.close
+
+      expect(failure_notifications.pop(timeout: 5)).to match([:child_order_events, a_kind_of(String)])
+    end
+
     it 'does not reserve capacity for a rejection canceled during payload measurement' do
       stub_const('Bitflyer::Realtime::CallbackQueue::FAILURE_NOTIFICATION_QUEUE_LIMIT', 1)
       client.subscribe(:lightning_ticker_BTC_JPY)

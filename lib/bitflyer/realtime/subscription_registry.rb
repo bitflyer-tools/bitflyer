@@ -41,10 +41,9 @@ module Bitflyer
       end
 
       def unregister?(channel)
-        return false unless registered?(channel)
+        return false unless @subscription_tokens.delete(channel)
 
         @channel_callbacks.delete(channel)
-        @subscription_tokens.delete(channel)
         true
       end
 
@@ -64,8 +63,8 @@ module Bitflyer
       end
 
       def registration_guard(channel)
-        token = @subscription_tokens[channel]
-        -> { @lock.synchronize { @subscription_tokens[channel].equal?(token) } } if token
+        token = @subscription_tokens[channel] ||= Object.new
+        -> { @lock.synchronize { @subscription_tokens[channel].equal?(token) } }
       end
 
       def callback(channel, token)
