@@ -22,6 +22,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `Bitflyer::MarketData.ohlcv` aggregates executions into open, high, low, close,
   and volume candles.
 
+### Changed
+
+- **Breaking:** Ruby 3.4 or later is required. Ruby 3.3 is no longer supported.
+
 ## [2.1.0] - 2026-11-07
 
 ### Added

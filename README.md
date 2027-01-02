@@ -24,7 +24,7 @@ for the matching API documentation.
 
 ### Install from source
 
-To install a gem built from `master`, use Ruby 3.3 or later and run:
+To install a gem built from `master`, use Ruby 3.4 or later and run:
 
 ```sh
 git clone --branch master https://github.com/bitflyer-tools/bitflyer.git
@@ -146,7 +146,7 @@ not use these proxy settings.
 ## Run examples from source
 
 The examples marked **Requires master** use APIs added after v2.1.0.
-A checkout of `master` requires Ruby 3.3 or later. To run these examples,
+A checkout of `master` requires Ruby 3.4 or later. To run these examples,
 clone the repository and install its dependencies. Use the Ruby version
 in [.ruby-version](.ruby-version) and the Bundler version under `BUNDLED WITH`
 in [Gemfile.lock](Gemfile.lock).

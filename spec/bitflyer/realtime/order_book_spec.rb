@@ -144,9 +144,9 @@ RSpec.describe Bitflyer::Realtime::OrderBook do
 
     before { frame('0{}') }
 
-    def fail_writer_start(&registration)
+    def fail_writer_start(&)
       allow(Thread).to receive(:new).and_raise(ThreadError, 'cannot start writer')
-      expect(&registration).to raise_error(ThreadError, 'cannot start writer')
+      expect(&).to raise_error(ThreadError, 'cannot start writer')
       allow(Thread).to receive(:new).and_call_original
     end
 

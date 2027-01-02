@@ -3,7 +3,7 @@
 require 'timeout'
 
 module BlockedStdout
-  def with_blocked_stdout(&block)
+  def with_blocked_stdout(&)
     original_stdout = $stdout
     IO.pipe do |_reader, writer|
       [4096, 1].each do |size|
@@ -11,7 +11,7 @@ module BlockedStdout
         nil until writer.write_nonblock(chunk, exception: false) == :wait_writable
       end
       $stdout = writer
-      Timeout.timeout(5, &block)
+      Timeout.timeout(5, &)
     ensure
       $stdout = original_stdout
     end

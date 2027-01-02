@@ -7,7 +7,7 @@ require 'bitflyer/version'
 Gem::Specification.new do |spec|
   spec.name          = 'bitflyer'
   spec.version       = Bitflyer::VERSION
-  spec.required_ruby_version = '>= 3.3'
+  spec.required_ruby_version = '>= 3.4'
   spec.authors       = ['Yuji Ueki']
   spec.email         = ['unhappychoice@gmail.com']
   spec.summary       = 'Bitflyer API wrapper'
