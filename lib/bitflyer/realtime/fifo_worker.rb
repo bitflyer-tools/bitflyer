@@ -13,10 +13,11 @@ module Bitflyer
 
       # Both operations run under the dispatcher's lock.
       def enqueue
-        return unless @thread&.alive? || start
+        return :startup_failed unless @thread&.alive? || start
 
         yield
         wake
+        :enqueued
       end
 
       def wake

@@ -25,7 +25,8 @@ module Bitflyer
       def_delegators :@subscriptions, :subscribe, :unsubscribe, :order_book, :release_order_book,
                      :channel_names, :channel_callbacks,
                      :ready, :ready=, :subscription_failed, :subscription_failed=
-      def_delegators :@dispatcher, :disconnected, :disconnected=, :take_callback_overflow
+      def_delegators :@dispatcher, :disconnected, :disconnected=,
+                     :take_callback_overflow, :take_callback_startup_failure
 
       def initialize(host:, key:, secret:, debug: false, decimal_class: nil)
         log = ->(message) { debug_log(message) }

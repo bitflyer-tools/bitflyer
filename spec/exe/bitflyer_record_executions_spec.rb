@@ -87,6 +87,8 @@ describe 'exe/bitflyer-record-executions' do
       class StubClient
         attr_accessor :disconnected, :subscription_failed
 
+        def take_callback_startup_failure = false
+
         def take_callback_overflow
           ENV['CALLBACK_OVERFLOW'] && STDOUT_BLOCKED.pop(timeout: 0)
         end
@@ -201,6 +203,12 @@ describe 'exe/bitflyer-record-executions' do
 
         class Bitflyer::Realtime::Client
           def ready=(_callback)
+            if ENV['FAIL_CALLBACK_START']
+              create = Thread.method(:new)
+              Thread.define_singleton_method(:new) { raise ThreadError }
+              websocket_client.emit_message(json: STDIN.gets)
+              Thread.define_singleton_method(:new, create)
+            end
             websocket_client.emit_message(json: STDIN.gets)
             Process.kill('TERM', Process.pid) if ENV['STOP_AFTER_EVENT']
           end
@@ -208,6 +216,22 @@ describe 'exe/bitflyer-record-executions' do
 
         load ARGV.shift
       RUBY
+    end
+
+    it 'warns on stderr about a lost batch and records the next batch without disconnecting' do
+      run_recorder(env: { 'FAIL_CALLBACK_START' => '1' }) do |input, output, error, process|
+        executions.each { |execution| input.puts JSON.generate([expected_channel, [execution]]) }
+        expect(error.gets).to include('Connecting')
+        expect(error.gets).to include(
+          'Callback worker startup failed (possible data gap) for lightning_executions_BTC_JPY'
+        )
+        expect(JSON.parse(output.readline)).to eq(executions.last)
+
+        Process.kill('TERM', process.pid)
+        expect(process.value).to be_success
+        expect(output.read).to be_empty
+        expect(error.read).to be_empty
+      end
     end
 
     it 'reports an oversized batch dropped immediately before the first poll' do

@@ -785,6 +785,7 @@ describe Bitflyer::Realtime::WebSocketClient do
       failed.pop(timeout: 5)
       expect(failed).to be_closed
       expect(monitor).to be_alive
+      expect(@client.take_callback_startup_failure).to be(false)
 
       @client.subscribe(:second) {}
       wait_for_subscription_writes(@client.websocket_client)
@@ -3179,6 +3180,23 @@ describe Bitflyer::Realtime::WebSocketClient, 'packet handling' do
     receive_frame('41')
 
     expect(socket).to have_received(:close).once
+  end
+
+  it 'coalesces worker startup failures without consuming either market data queue budget' do
+    stub_const('Bitflyer::Realtime::CallbackQueue::CALLBACK_QUEUE_LIMIT', 1)
+    stub_const('Bitflyer::Realtime::CallbackQueue::CALLBACK_PAYLOAD_LIMIT', 10)
+    events = Queue.new
+    client.subscribe(channel_name: :lightning_executions_BTC_JPY) { |batch| events << batch }
+
+    allow(Thread).to receive(:new).and_raise(ThreadError)
+    3.times { receive_frame('42["lightning_executions_BTC_JPY",[{"id":1}]]') }
+    allow(Thread).to receive(:new).and_call_original
+    receive_frame('42["lightning_executions_BTC_JPY",[{"id":2}]]')
+
+    expect(events.pop(timeout: 5)).to eq([{ 'id' => 2 }])
+    expect(client.take_callback_overflow).to be(false)
+    expect(client.take_callback_startup_failure).to be(true)
+    expect(client.take_callback_startup_failure).to be(false)
   end
 
   it 'caps pending payload bytes and frees them on dequeue and unsubscribe' do

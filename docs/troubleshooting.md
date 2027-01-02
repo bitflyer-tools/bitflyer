@@ -104,15 +104,19 @@ A slow callback can fill the queue while the client continues reading
 messages. The client drops a new callback if adding it would exceed 1,024
 pending callbacks or 8 MiB of pending market data measured as compact JSON.
 
+A callback can also be dropped if the worker thread cannot start. The client
+retries startup on the next notification.
+
 Check for drops periodically from your application's main loop:
 
 ```ruby
-warn 'Realtime events may be missing' if client.take_callback_overflow
+warn 'Callback queue overflow' if client.take_callback_overflow
+warn 'Callback worker startup failed' if client.take_callback_startup_failure
 ```
 
-Reading the flag clears it. A `true` result means at least one callback was
+Reading either flag clears only that flag. A `true` result means at least one callback was
 dropped since the last check, even if the client has since reconnected.
-The flag does not identify the channel or count the drops.
+Neither flag identifies the channel or counts the drops.
 
 Move slow work such as file writes out of callbacks and
 [unsubscribe](realtime.md#register-and-remove-callbacks) from channels you

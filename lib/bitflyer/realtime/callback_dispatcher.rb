@@ -48,6 +48,7 @@ module Bitflyer
           invoke_callback { deliver_callback(event) }
         end
         @callback_overflow = false
+        @callback_startup_failure = false
       end
 
       # Session transitions and channel cancellation call these with the lifecycle lock held.
@@ -70,6 +71,14 @@ module Bitflyer
         end
       end
 
+      def take_callback_startup_failure
+        @lock.synchronize do
+          failed = @callback_startup_failure
+          @callback_startup_failure = false
+          failed
+        end
+      end
+
       def enqueue_callback(channel, token, message, socket)
         bytes = payload_size(:market_data, message)
         @lock.synchronize do
@@ -77,7 +86,8 @@ module Bitflyer
           return unless @resolve_callback.call(channel, token, socket)
           return @callback_overflow = true unless bytes && @callback_queue.fits?(:market_data, bytes)
 
-          push_callback(CallbackQueue::Entry.new(kind: :market_data, bytes:, channel:, token:, message:, socket:))
+          entry = CallbackQueue::Entry.new(kind: :market_data, bytes:, channel:, token:, message:, socket:)
+          @callback_startup_failure = true if push_callback(entry) == :startup_failed
         end
       end
 

@@ -40,11 +40,11 @@ RSpec.describe Bitflyer::Realtime.const_get(:FifoWorker) do
 
   it 'skips the entry when startup fails and retries on the next enqueue' do
     allow(Thread).to receive(:new).and_raise(ThreadError)
-    enqueue { received << :dropped }
+    expect(enqueue { received << :dropped }).to eq(:startup_failed)
     expect(pending).to be_empty
 
     allow(Thread).to receive(:new).and_call_original
-    enqueue { received << :next }
+    expect(enqueue { received << :next }).to eq(:enqueued)
     expect(received.pop(timeout: 5)).to eq(:next)
   end
 
