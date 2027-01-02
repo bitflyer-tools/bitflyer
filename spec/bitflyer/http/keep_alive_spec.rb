@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'io/wait'
 require 'socket'
 require 'timeout'
 require 'stringio'
@@ -153,7 +154,8 @@ describe 'HTTPS connection reuse' do
 
       expect { client.health }.to raise_error(EOFError)
       expect(client.ticker).to eq('status' => 'ok')
-      expect(server_result).to eq(['GET /v1/gethealth HTTP/1.1'] * 2 + ['GET /v1/ticker?product_code=BTC_JPY HTTP/1.1'])
+      attempts = ['GET /v1/gethealth HTTP/1.1'] * 2
+      expect(server_result).to eq(attempts + ['GET /v1/ticker?product_code=BTC_JPY HTTP/1.1'])
     end
   end
 
@@ -166,7 +168,7 @@ describe 'HTTPS connection reuse' do
           read_request(socket)
           socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
           30.times do |index|
-            break index if IO.select([socket], nil, nil, 0.05) && socket.gets.nil?
+            break index if socket.to_io.wait_readable(0.05) && socket.gets.nil?
 
             socket.write("1\r\na\r\n")
           end
@@ -189,7 +191,7 @@ describe 'HTTPS connection reuse' do
         end
         retry_request = with_socket do |socket|
           request_line = read_request(socket)
-          if IO.select([socket], nil, nil, 0.45)
+          if socket.to_io.wait_readable(0.45)
             socket.gets
           else
             socket.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
@@ -232,7 +234,7 @@ describe 'HTTPS connection reuse' do
 
       it 'rejects the proxy before a connection can carry CONNECT or credentials' do
         expect { client.ticker }.to raise_error(ArgumentError, 'HTTPS proxies are not supported')
-        expect(IO.select([listener], nil, nil, 0)).to be_nil
+        expect(listener.wait_readable(0)).to be_nil
       end
     end
 
@@ -264,10 +266,11 @@ describe 'HTTPS connection reuse' do
       end
 
       2.times { expect(client.markets).to eq({}) }
-      expect(server_result).to eq([
+      requests = [
         [connect_line, 'GET /v1/markets HTTP/1.1', false],
         [connect_line, 'GET /v1/markets HTTP/1.1', true]
-      ])
+      ]
+      expect(server_result).to eq(requests)
     end
 
     it 'retries a GET after incomplete CONNECT headers and reads the origin response' do
@@ -302,7 +305,7 @@ describe 'HTTPS connection reuse' do
       allow(Timeout).to receive(:timeout).and_call_original
       serve do
         first_connect = respond_with_incomplete_connect_headers
-        second_connect = respond_with_incomplete_connect_headers { |socket| IO.select([socket], nil, nil, 2) }
+        second_connect = respond_with_incomplete_connect_headers { |socket| socket.wait_readable(2) }
         [first_connect, second_connect]
       end
 
@@ -394,7 +397,7 @@ describe 'HTTPS connection reuse' do
 
     {
       'status line' => ->(limit, _) { 'HTTP/1.1 200 '.ljust(limit + 1, 'a') },
-      'aggregate headers' => ->(limit, status) { status + "X-Padding: value\r\n" * (limit / 18 + 1) }
+      'aggregate headers' => ->(limit, status) { status + ("X-Padding: value\r\n" * ((limit / 18) + 1)) }
     }.each do |kind, response_prefix|
       it "closes the proxy socket before receiving the rest of the oversized CONNECT #{kind} or starting TLS" do
         serve do
@@ -410,7 +413,7 @@ describe 'HTTPS connection reuse' do
       end
     end
 
-    it 'establishes a tunnel after multiple informational replies at the CONNECT limit and uses a separate origin limit' do
+    it 'tunnels after multiple informational replies at the CONNECT limit and uses a separate origin limit' do
       informational = "HTTP/1.1 100 Continue\r\n\r\n#{early_hints}"
       serve do
         with_socket(listener) do |socket|
@@ -467,7 +470,10 @@ describe 'HTTPS connection reuse' do
     {
       'oversized status line' => ->(limit) { "HTTP/1.1 200 #{'a' * limit}" },
       'oversized header line' => ->(limit) { "HTTP/1.1 200 OK\r\nX-Padding: #{'a' * limit}" },
-      'oversized collection of headers' => ->(limit) { "HTTP/1.1 200 OK\r\n" + ("X-Padding: value\r\n" * (limit / 18 + 1)) },
+      'oversized collection of headers' => lambda { |limit|
+        padding = "X-Padding: value\r\n" * ((limit / 18) + 1)
+        "HTTP/1.1 200 OK\r\n#{padding}"
+      },
       'unterminated header at the byte limit' => ->(limit) { "HTTP/1.1 200 OK\r\nX-Padding: ".ljust(limit, 'a') }
     }.each do |kind, prefix|
       it "rejects the #{kind} before the headers end and reconnects" do
@@ -529,7 +535,10 @@ describe 'HTTPS connection reuse' do
 
     {
       'chunk-size line with an extension' => ->(limit) { "0;pad=#{'a' * limit}" },
-      'trailer section' => ->(limit) { "0\r\n" + ("X-Trailer: yes\r\n" * (limit / 16 + 1)) }
+      'trailer section' => lambda { |limit|
+        trailers = "X-Trailer: yes\r\n" * ((limit / 16) + 1)
+        "0\r\n#{trailers}"
+      }
     }.each do |kind, prefix|
       it "rejects an oversized #{kind} before the metadata ends and reconnects" do
         serve do
@@ -550,7 +559,7 @@ describe 'HTTPS connection reuse' do
 
     it 'accepts the exact shared limit and resets it on the same connection' do
       size_line = "2;key=value\r\n"
-      trailer = "X-Trailer: "
+      trailer = 'X-Trailer: '
       ending = "\r\n\r\n"
       trailer += 'a' * (limit - size_line.bytesize - "0\r\n".bytesize - trailer.bytesize - ending.bytesize)
       response = "#{chunked_headers}#{size_line}{}\r\n0\r\n#{trailer}#{ending}"
@@ -633,8 +642,8 @@ describe 'HTTPS connection reuse' do
         let(:chunk) { gzip ? Zlib.gzip('{}') : '{}' }
         let(:size) { chunk.bytesize.to_s(16) }
         let(:headers) do
-          "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n" +
-            (gzip ? "Content-Encoding: gzip\r\n" : '') + "\r\n"
+          encoding = "Content-Encoding: gzip\r\n" if gzip
+          "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n#{encoding}\r\n"
         end
 
         {
@@ -665,7 +674,8 @@ describe 'HTTPS connection reuse' do
           serve do
             with_socket do |socket|
               read_request(socket)
-              socket.write(headers + "#{size} ; flag; key = \"a\\\";b\"\r\n#{chunk}\r\n00;end\r\nX-Trailer: yes\r\n\r\n")
+              payload = "#{size} ; flag; key = \"a\\\";b\"\r\n#{chunk}\r\n00;end\r\nX-Trailer: yes\r\n\r\n"
+              socket.write(headers + payload)
               respond(socket)
             end
           end
@@ -742,7 +752,7 @@ describe 'HTTPS connection reuse' do
     end
 
     it 'parses JSON after hundreds of empty members in one read' do
-      compressed = first_member + Zlib.gzip('') * 800 + second_member
+      compressed = first_member + (Zlib.gzip('') * 800) + second_member
       serve { with_socket { |socket| respond_with_gzip(socket, compressed) } }
 
       expect(client.markets).to eq(markets)
@@ -781,7 +791,7 @@ describe 'HTTPS connection reuse' do
     end
 
     it 'rejects members that individually fit but together exceed 10 MiB' do
-      member = Zlib.gzip('a' * (5 * 1024 * 1024 + 1))
+      member = Zlib.gzip('a' * ((5 * 1024 * 1024) + 1))
       serve { with_socket { |socket| respond_with_gzip(socket, member + member) } }
 
       expect { client.markets }.to raise_error(Bitflyer::HTTP::ResponseTooLargeError)
@@ -807,7 +817,7 @@ describe 'HTTPS connection reuse' do
 
     [false, true].each do |separate_chunk|
       it "rejects trailing bytes in #{separate_chunk ? 'a later' : 'the same'} read and reconnects" do
-        chunks = separate_chunk ? [compressed, 'trailing'] : [compressed + 'trailing']
+        chunks = separate_chunk ? [compressed, 'trailing'] : ["#{compressed}trailing"]
         serve do
           disconnected = with_socket do |socket|
             write_deflate_chunks(socket, chunks)
@@ -869,7 +879,7 @@ describe 'HTTPS connection reuse' do
     end
 
     it 'returns decoded text from multiple members exactly at the byte limit' do
-      half_body = ("é" * (limit / 4)).b
+      half_body = ('é' * (limit / 4)).b
       member = Zlib.gzip(half_body)
       serve { with_socket { |socket| respond_with_gzip(socket, member * 2) } }
 
@@ -969,7 +979,8 @@ describe 'HTTPS connection reuse' do
   end
 
   def padded_headers(status, size)
-    "#{(status + 'X-Padding: ').ljust(size - 4, 'a')}\r\n\r\n"
+    padded = "#{status}X-Padding: ".ljust(size - 4, 'a')
+    "#{padded}\r\n\r\n"
   end
 
   def read_after_connect_response(socket)
