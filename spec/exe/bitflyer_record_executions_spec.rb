@@ -537,9 +537,9 @@ describe 'exe/bitflyer-record-executions' do
       end
     end
 
-    [[], %w[BTC_JPY ETH_JPY], [''], ['btc_jpy'], ['BTC-JPY'], ['BTC__JPY'], ["BTC_JPY\n"]].each do |arguments|
-      it "rejects #{arguments.inspect} before connecting" do
-        run_recorder(arguments: arguments) do |_input, output, error, process|
+    [[], %w[BTC_JPY ETH_JPY], [''], ['btc_jpy'], ['BTC-JPY'], ['BTC__JPY'], ["BTC_JPY\n"], ["\xFF".b]].each do |args|
+      it "rejects #{args.inspect} before connecting" do
+        run_recorder(env: { 'LC_ALL' => 'C.UTF-8' }, arguments: args) do |_input, output, error, process|
           expect(output.read).to be_empty
           expect(error.read).to eq(usage)
           expect(process.value.exitstatus).to eq(1)

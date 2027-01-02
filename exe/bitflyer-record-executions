@@ -166,7 +166,7 @@ if ARGV == ['--help'] || ARGV == ['-h']
   exit 0
 end
 
-unless ARGV.size == 1 && ARGV.first.match?(/\A[A-Z0-9]+(?:_[A-Z0-9]+)*\z/)
+unless ARGV.size == 1 && ARGV.first.valid_encoding? && ARGV.first.match?(/\A[A-Z0-9]+(?:_[A-Z0-9]+)*\z/)
   ExecutionRecorder.write_diagnostic(usage)
   exit 1
 end

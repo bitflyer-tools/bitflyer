@@ -330,6 +330,17 @@ describe 'exe/bitflyer-export' do
   end
 
   [%w[executions --product-code], %w[balance-history --currency-code]].each do |dataset, option|
+    it "rejects invalid UTF-8 in #{option} before creating the client" do
+      env = credentials.merge('LC_ALL' => 'C.UTF-8', 'EXPORT_TEST_NO_CLIENT' => '1')
+      stdout, stderr, status = run_export(dataset, option, "\xFF".b, env: env)
+
+      expect(status.exitstatus).to eq(2), stderr
+      expect(stdout).to be_empty
+      expect(stderr).to eq(
+        "bitflyer-export: invalid argument: Invalid byte sequence. Run bitflyer-export --help for usage.\n"
+      )
+    end
+
     it "rejects a blank #{option} containing Unicode whitespace before creating the client" do
       env = credentials.merge('EXPORT_TEST_NO_CLIENT' => '1')
       stdout, stderr, status = run_export(dataset, option, " \u3000\u00A0", '--max-pages', '0', env: env)
