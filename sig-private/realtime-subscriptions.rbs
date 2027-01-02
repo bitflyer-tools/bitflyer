@@ -94,13 +94,11 @@ module Bitflyer
       def subscription_state: (Symbol) -> subscription_state?
       def token: (Symbol) -> Object?
       def callback: (Symbol, Object?) -> message_callback?
-      def setup: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> Thread?
+      def setup: (Array[Symbol], Transport?) { (StandardError) -> void } -> Thread?
       def acknowledge: (Integer) { () -> [untyped]? } -> ([Symbol, untyped] | :expired)?
       def expire_runtime_subscriptions: () -> Array[[Symbol, String]]
-      def queue_subscription: (Symbol, Transport?) -> void
-      def queue_subscriptions: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> void
-      def cancel_subscriptions: (Array[Symbol], Transport?) ?{ (StandardError) -> void } -> void
-      def flush_in_background: () { (StandardError) -> void } -> Thread?
+      def queue_subscriptions: (Array[Symbol], Transport?) { (StandardError) -> void } -> void
+      def cancel_subscriptions: (Array[Symbol], Transport?) { (StandardError) -> void } -> void
       def expire_setup_subscriptions: () -> bool?
       def setup_acknowledged?: () -> bool
       def setup_recovered?: () -> bool
