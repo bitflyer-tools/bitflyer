@@ -30,6 +30,13 @@ RSpec.describe Bitflyer::Realtime::WebSocketClient, 'startup' do
     @peer.close
   end
 
+  it 'stops logging and skips the monitor when the initial connection is cancelled' do
+    allow(transport).to receive(:connect) { sleep }
+    described_class.new(host: 'wss://example.test', key: nil, secret: nil, debug: true, cancel_connect: -> { true })
+
+    expect(logger.instance_variable_get(:@worker).join(2)).to be_a(Thread)
+  end
+
   it 'closes the connected socket and stops both transport workers and the debug logger' do
     expect { client }.to raise_error(failure)
 

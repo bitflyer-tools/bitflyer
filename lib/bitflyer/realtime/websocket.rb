@@ -27,7 +27,7 @@ module Bitflyer
                      :ready, :ready=, :subscription_failed, :subscription_failed=
       def_delegators :@dispatcher, :disconnected, :disconnected=, :take_callback_overflow
 
-      def initialize(host:, key:, secret:, debug: false, decimal_class: nil)
+      def initialize(host:, key:, secret:, debug: false, decimal_class: nil, cancel_connect: nil)
         log = ->(message) { debug_log(message) }
         @connection = ConnectionLifecycle.new(host, log, connection_events)
         @heartbeat = Heartbeat.new(@connection, log)
@@ -42,7 +42,7 @@ module Bitflyer
         @subscriptions = SubscriptionSession.new(@connection, registry, OrderBookFeeds.new, @dispatcher, log)
         @protocol = SocketIOSession.new(@connection, @heartbeat, @subscriptions, @dispatcher, [key, secret],
                                         debug ? log : nil, decimal_class:)
-        start(debug)
+        start(debug, cancel_connect)
       end
 
       def shutdown
@@ -63,9 +63,11 @@ module Bitflyer
 
       private
 
-      def start(debug)
+      def start(debug, cancel_connect)
         @debug_logger = DebugLogger.new if debug
-        connect
+        @connection.connect(cancel_connect:)
+        return @debug_logger&.stop if @connection.inactive?
+
         @connection.start_monitoring
       rescue StandardError
         begin
