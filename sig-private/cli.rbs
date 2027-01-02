@@ -1,0 +1,6 @@
+module Bitflyer
+  module CLI
+    def self.credentials: () -> [String, String]?
+    def self.blank?: (String? value) -> bool
+  end
+end

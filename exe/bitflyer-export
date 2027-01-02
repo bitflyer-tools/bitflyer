@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require 'bitflyer'
+require 'bitflyer/cli'
 require 'csv'
 require 'optparse'
 
@@ -27,7 +28,7 @@ def run_export(args)
   parser.parse!(args)
   raise OptionParser::InvalidArgument, 'Choose executions or balance-history' unless iterator
   raise OptionParser::InvalidArgument, "Unexpected arguments: #{args.join(' ')}" unless args.empty?
-  raise OptionParser::MissingArgument, "--#{code.to_s.tr('_', '-')}" if blank?(options[code])
+  raise OptionParser::MissingArgument, "--#{code.to_s.tr('_', '-')}" if Bitflyer::CLI.blank?(options[code])
 
   export_csv(iterator, options, columns, code)
   0
@@ -79,10 +80,6 @@ def add_code_options(parser, code, options)
   end
 end
 
-def blank?(value)
-  value.to_s.match?(/\A[[:space:]]*\z/)
-end
-
 def parse_code(value, option)
   return value unless value.match?(/\A[[:space:]]*-/)
 
@@ -97,10 +94,8 @@ def parse_number(value, minimum: 0)
 end
 
 def export_csv(iterator, options, columns, code)
-  credentials = ENV.values_at('BITFLYER_API_KEY', 'BITFLYER_API_SECRET')
-  if credentials.any? { |value| blank?(value) }
-    raise OptionParser::MissingArgument, 'Set BITFLYER_API_KEY and BITFLYER_API_SECRET'
-  end
+  credentials = Bitflyer::CLI.credentials
+  raise OptionParser::MissingArgument, 'Set BITFLYER_API_KEY and BITFLYER_API_SECRET' unless credentials
 
   client = Bitflyer.http_private_client(*credentials, decimal_class: ExportDecimal)
   csv = CSV.new($stdout, headers: columns, write_headers: true)

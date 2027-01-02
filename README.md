@@ -90,7 +90,7 @@ private_client = Bitflyer.http_private_client(key, secret)
 On `master`, two commands read `BITFLYER_API_KEY` and `BITFLYER_API_SECRET` directly:
 
 - [`bitflyer-console`](docs/getting-started.md#use-the-interactive-console-from-a-checkout)
-  provides a `public_client` and adds a `private_client` when both variables are set.
+  provides a `public_client` and adds a `private_client` when both variables are nonblank.
 - [`bitflyer-export`](docs/private-http.md#export-account-history-as-csv)
   requires both variables to export account history. If either is missing or blank,
   the command exits with status 2 before making a request.
