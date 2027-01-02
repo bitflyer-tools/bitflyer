@@ -365,11 +365,30 @@ describe 'exe/bitflyer-export' do
     end
   end
 
-  it 'shows help without credentials' do
-    stdout, stderr, status = run_export('--help', env: credentials.transform_values { nil })
+  %w[-h --help].each do |flag|
+    it "shows both usages without credentials (#{flag})" do
+      stdout, stderr, status = run_export(flag, env: credentials.transform_values { nil })
 
-    expect(status.exitstatus).to eq(0), stderr
-    expect(stdout).to include('executions', 'balance-history', '--before', '--max-pages')
-    expect(stderr).to be_empty
+      expect(status.exitstatus).to eq(0), stderr
+      expect(stdout).to include('bitflyer-export executions --product-code CODE [options]',
+                                'bitflyer-export balance-history --currency-code CODE [options]',
+                                '--before', '--max-pages')
+      expect(stderr).to be_empty
+    end
+
+    [
+      %w[executions --product-code --currency-code],
+      %w[balance-history --currency-code --product-code]
+    ].each do |dataset, supported, unsupported|
+      it "shows only supported options without credentials (#{dataset} #{flag})" do
+        stdout, stderr, status = run_export(dataset, flag, env: credentials.transform_values { nil })
+
+        expect(status.exitstatus).to eq(0), stderr
+        expect(stdout).to start_with("Usage: bitflyer-export #{dataset} #{supported} CODE [options]\n")
+        expect(stdout).to include('--count', '--before', '--after', '--max-pages')
+        expect(stdout).not_to include(unsupported)
+        expect(stderr).to be_empty
+      end
+    end
   end
 end
