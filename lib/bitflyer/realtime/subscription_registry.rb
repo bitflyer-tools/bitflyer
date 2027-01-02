@@ -73,8 +73,10 @@ module Bitflyer
       end
 
       def setup(channels, socket, &on_error)
+        raise ArgumentError, 'Writer error handler required' unless on_error
+
         additions = new_channels(channels)
-        writer = start_writer(&on_error) if on_error && !additions.empty?
+        writer = start_writer(&on_error) unless additions.empty?
         @commands.replay(additions, socket) { |channel| @pending.enqueue(channel) }
         @pending.mark_setup
         writer
@@ -101,29 +103,24 @@ module Bitflyer
         @pending.expire_runtime.map { |channel| record_runtime_timeout(channel) }
       end
 
-      def queue_subscription(channel, socket)
-        queue_subscriptions([channel], socket)
-      end
-
       def queue_subscriptions(channels, socket, &on_error)
+        raise ArgumentError, 'Writer error handler required' unless on_error
+
         additions = new_channels(channels)
-        schedule = -> { start_writer(&on_error) } if on_error
+        schedule = -> { start_writer(&on_error) }
         @commands.subscribe(additions, socket, pending_count: @pending.size, before_enqueue: schedule) do |channel|
           @pending.enqueue(channel)
         end
       end
 
       def cancel_subscriptions(channels, socket, &on_error)
+        raise ArgumentError, 'Writer error handler required' unless on_error
+
         channels = channels.uniq
         ids = channels.filter_map { |channel| @pending.by_channel(channel)&.id }
         unsubscribes = channels.select { |channel| unsubscribe_required?(channel) }
-        @commands.cancel(ids, unsubscribes, socket) { start_writer(&on_error) if on_error }
+        @commands.cancel(ids, unsubscribes, socket) { start_writer(&on_error) }
         channels.each { |channel| clear_subscription(channel) }
-      end
-
-      # Called under the session lock so enqueueing and scheduling are atomic.
-      def flush_in_background(&)
-        start_writer(&) unless @commands.empty?
       end
 
       def expire_setup_subscriptions
