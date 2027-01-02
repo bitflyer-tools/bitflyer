@@ -167,6 +167,7 @@ describe Bitflyer::MarketData do
 
   %w[
     2026-01-01T12:34:60Z 2026-01-01T12:60:00.000Z 2026-01-01T24:00:00.001Z
+    2026-01-01T24:01:00-00:30 2026-01-01T24:00:01-00:30
     2026-01-01T24:00:00.5Z 2026-01-01T24:00:00.000000001+09:00
   ].each do |timestamp|
     it "rejects the impossible clock time in #{timestamp} before parsing the timestamp" do
@@ -188,6 +189,18 @@ describe Bitflyer::MarketData do
     ]
 
     expect(described_class.ohlcv(executions, interval: 60)).to eq(expected)
+  end
+
+  [
+    ['2026-01-01T24:00:00-00:30', '2026-01-02T00:00:00-00:30', Time.utc(2026, 1, 2, 0, 30)],
+    ['2026-12-31T24:00:00.000000000-00:30', '2027-01-01T00:00:00-00:30', Time.utc(2027, 1, 1, 0, 30)]
+  ].each do |midnight, next_day, start|
+    it "buckets #{midnight} with the following day's midnight" do
+      executions = [execution(1, midnight, 100, 1), execution(2, next_day, 101, 1)]
+
+      expected = [{ start: start, open: 100, high: 101, low: 100, close: 101, volume: 2.0 }]
+      expect(described_class.ohlcv(executions, interval: 60)).to eq(expected)
+    end
   end
 
   %w[+01:75 -00:60 +0960].each do |offset|
