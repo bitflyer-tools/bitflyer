@@ -182,7 +182,13 @@ If the connection closes before the response headers end or before the declared 
 received, the client retries a GET once and raises `EOFError` if the retry is also incomplete.
 A POST raises `EOFError` without retrying.
 This also applies when the connection closes before the proxy's CONNECT response headers end.
-Retried authenticated GET requests use a fresh timestamp and signature.
+Once the HTTP session has started, a connection reset or read timeout can also
+trigger a GET retry. The limit is one retry per GET across all failures.
+HTTP error statuses, `Net::OpenTimeout`, and expired request deadlines do not trigger retries.
+
+For each authenticated GET attempt, the client reads the current time in whole
+seconds and signs the request again. Both attempts can have the same timestamp
+and signature if they occur within the same second.
 
 Each HTTP request has a 30-second deadline covering the wait for another request on the same client,
 connection establishment, the full response, and any GET retry. An expired request raises
