@@ -18,11 +18,18 @@ module Bitflyer
                else
                  read_bounded_line(terminator, remaining)
                end
+        validate_header_line(line) if line_limit_error == ResponseHeadersTooLargeError
         self.line_bytes_remaining = remaining - line.bytesize
         line
       end
 
       private
+
+      def validate_header_line(line)
+        return if ["\r\n", "\n"].include?(line)
+
+        raise Net::HTTPBadResponse, 'Whitespace-only response header line' if line.match?(/\A\s+\z/)
+      end
 
       def read_bounded_line(terminator, remaining)
         length = bounded_line_length(terminator, remaining)

@@ -200,6 +200,9 @@ informational responses and line endings. Exceeding this limit raises
 `Bitflyer::HTTP::ResponseHeadersTooLargeError` and closes the connection. The next request
 opens a new connection.
 
+A whitespace-only line in response headers, including proxy CONNECT headers, raises
+`Net::HTTPBadResponse` and closes the connection. An empty line ends the headers.
+
 The HTTP client rejects `https://` proxy URLs with `ArgumentError` before opening a connection.
 
 When an HTTPS connection uses an HTTP proxy, the CONNECT status lines and headers share
