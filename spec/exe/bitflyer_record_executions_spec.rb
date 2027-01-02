@@ -104,6 +104,11 @@ describe 'exe/bitflyer-record-executions' do
             callback.call
             if ENV['REJECT_ON_RECONNECT']
               reject_on_reconnect
+            elsif ENV['FILL_QUEUE']
+              fill_queue
+              @callback.call(ENV['MALFORMED'] ? [nil] : [{ 'id' => 'rejected' }])
+              STDIN.gets
+              @callback.call([{ 'id' => 'resumed' }])
             elsif ENV['OUTPUT_OVERFLOW']
               @callback.call(execution_batch)
               STDOUT_BLOCKED.pop
@@ -130,6 +135,25 @@ describe 'exe/bitflyer-record-executions' do
         end
 
         private
+
+        def fill_queue
+          @callback.call(execution_batch)
+          STDOUT_BLOCKED.pop
+          if ENV['FILL_QUEUE'] == 'bytes'
+            overhead = JSON.generate('payload' => '').bytesize + 1
+            @callback.call([{ 'payload' => 'x' * (8 * 1024 * 1024 - overhead) }])
+          else
+            1024.times { |id| @callback.call([{ 'id' => id }]) }
+          end
+
+          JSON.singleton_class.prepend(Module.new do
+            def generate(record, ...)
+              raise 'Unexpected encoding while full' if record['id'] == 'rejected'
+
+              super
+            end
+          end)
+        end
 
         def reject_on_reconnect
           lock = Mutex.new
@@ -321,6 +345,35 @@ describe 'exe/bitflyer-record-executions' do
       expect(process.join(2)).not_to be_nil
       expect(process.value.exitstatus).to eq(1)
       expect(error.read).to include('Subscription failed for lightning_executions_BTC_JPY', 'invalid channel')
+    end
+  end
+
+  it 'validates malformed batches even when the output queue is full' do
+    env = { 'BLOCK_STDOUT' => '1', 'FILL_QUEUE' => 'batches', 'MALFORMED' => '1' }
+    run_recorder(env:) do |input, _output, error, process|
+      input.puts
+      expect(error.read).to include('Recording failed (ArgumentError): Expected an array of execution objects')
+      expect(process.value.exitstatus).to eq(1)
+    end
+  end
+
+  %w[batches bytes].each do |limit|
+    it "skips encoding at the pending #{limit} limit and resumes in FIFO order" do
+      run_recorder(env: { 'BLOCK_STDOUT' => '1', 'FILL_QUEUE' => limit }) do |input, output, error, process|
+        input.puts
+        expect(3.times.map { error.gets }.last).to include('Output queue overflow (possible data gap)')
+        output.readline
+        if limit == 'bytes'
+          expect(output.readline.bytesize).to eq(8 * 1024 * 1024)
+        else
+          expect(1024.times.map { JSON.parse(output.readline)['id'] }).to eq((0...1024).to_a)
+        end
+
+        input.puts
+        expect(JSON.parse(output.readline)).to eq('id' => 'resumed')
+        Process.kill('TERM', process.pid)
+        expect(process.value).to be_success
+      end
     end
   end
 
