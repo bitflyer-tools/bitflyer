@@ -932,9 +932,9 @@ describe 'HTTPS connection reuse' do
     end
   end
 
-  def serve(&block)
+  def serve(&)
     server
-    @server_thread = Thread.new(&block)
+    @server_thread = Thread.new(&)
   end
 
   def oversized_response_prefix(status, encoding)

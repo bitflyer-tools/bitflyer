@@ -61,11 +61,11 @@ describe 'exe/bitflyer-export' do
     RUBY
   end
 
-  def run_export(*args, env: credentials)
-    Open3.capture3(env, RbConfig.ruby, '-e', command_stub, '--', exe, *args)
+  def run_export(*, env: credentials)
+    Open3.capture3(env, RbConfig.ruby, '-e', command_stub, '--', exe, *)
   end
 
-  def run_export_page(page, *args)
+  def run_export_page(page, *)
     stub = <<~RUBY
       require 'bitflyer'
 
@@ -78,11 +78,11 @@ describe 'exe/bitflyer-export' do
       load ARGV.shift
     RUBY
     env = credentials.merge('EXPORT_TEST_PAGE' => page)
-    Open3.capture3(env, RbConfig.ruby, '-e', stub, '--', exe, *args, '--max-pages', '1')
+    Open3.capture3(env, RbConfig.ruby, '-e', stub, '--', exe, *, '--max-pages', '1')
   end
 
-  def export_page(page, *args)
-    stdout, stderr, status = run_export_page(page, *args)
+  def export_page(page, *)
+    stdout, stderr, status = run_export_page(page, *)
     expect(status).to be_success, stderr
     CSV.parse(stdout, headers: true)
   end

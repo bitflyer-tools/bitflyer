@@ -63,7 +63,7 @@ describe the API on `master`.
 
 The repository includes `bitflyer-console`, an IRB session with clients already
 set up. The RubyGems release 2.1.0 predates this executable. A checkout of
-`master` requires Ruby 3.3 or later. Use the Ruby and
+`master` requires Ruby 3.4 or later. Use the Ruby and
 Bundler versions in the [development setup guide](https://github.com/bitflyer-tools/bitflyer/blob/master/CONTRIBUTING.md#set-up-the-development-environment).
 From the root of a checkout, install the dependencies and start the console:
 

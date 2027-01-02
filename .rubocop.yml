@@ -16,7 +16,7 @@ AllCops:
     - 'exe/bitflyer-record-executions'
     - 'script/**/*.rb'
     - 'spec/**/*.rb'
-  TargetRubyVersion: 3.3
+  TargetRubyVersion: 3.4
 Style/Documentation:
   Enabled: false
 Naming/FileName:

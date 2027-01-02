@@ -21,15 +21,15 @@ module Bitflyer
         decode_chunks(encoding, response.enum_for(:read_body), &)
       end
 
-      def self.decode_chunks(encoding, chunks, &block)
+      def self.decode_chunks(encoding, chunks, &)
         deflate = encoding == 'deflate'
         inflater = Zlib::Inflate.new(deflate ? Zlib::MAX_WBITS : 16 + Zlib::MAX_WBITS)
         begin
           result = chunks.each do |chunk|
             if deflate
-              inflate_deflate_chunk(inflater, chunk, &block)
+              inflate_deflate_chunk(inflater, chunk, &)
             else
-              inflate_members(inflater, chunk, &block)
+              inflate_members(inflater, chunk, &)
             end
           end
           inflater.finish unless result.nil? || inflater.finished?
