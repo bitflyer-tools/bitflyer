@@ -21,6 +21,7 @@ module Bitflyer
 
       def self.parse: (untyped) -> Time
       private def self.parse_iso8601: (String) -> Time
+      private def self.next_midnight: (MatchData) -> String
       private def self.validate_date: (Integer, Integer, Integer) -> void
       private def self.timestamp_with_offset: (String) -> String
     end

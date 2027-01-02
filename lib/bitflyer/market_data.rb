@@ -83,7 +83,13 @@ module Bitflyer
         clock = /\A(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?|24:00:00(?:\.0+)?)(?=Z|[+-]|\z)/i
         raise ArgumentError, 'execution timestamp must contain a valid clock time' unless clock.match?(date.post_match)
 
+        timestamp = next_midnight(date) if date.post_match.start_with?('24:')
         Time.iso8601(timestamp_with_offset(timestamp))
+      end
+
+      def self.next_midnight(date)
+        day = Date.new(date[1].to_i, date[2].to_i, date[3].to_i, Date::GREGORIAN)
+        "#{day.next_day}T#{date.post_match.sub(/\A24/, '00')}"
       end
 
       def self.validate_date(year, month, day)
@@ -98,7 +104,7 @@ module Bitflyer
 
         offset ? timestamp : "#{timestamp}Z"
       end
-      private_class_method :parse_iso8601, :validate_date, :timestamp_with_offset
+      private_class_method :parse_iso8601, :next_midnight, :validate_date, :timestamp_with_offset
     end
     private_constant :ExecutionTime
 
