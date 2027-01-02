@@ -199,6 +199,11 @@ module Bitflyer
       def transport_request(request, &on_response)
         # @type var read_body: ^(Net::HTTPResponse) -> void
         read_body = lambda do |response|
+          # Net::HTTP falls back to the range length for close-delimited bodies.
+          if response.code == '200' && response['Content-Range']
+            raise Net::HTTPBadResponse, 'Unexpected Content-Range on HTTP 200 response'
+          end
+
           @socket.line_limit_error = ResponseChunkMetadataTooLargeError
           if (coding = response['Transfer-Encoding'])
             raise Net::HTTPBadResponse, 'Unsupported Transfer-Encoding' unless /\A[ \t]*chunked[ \t]*\z/i.match?(coding)

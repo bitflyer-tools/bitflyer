@@ -97,6 +97,18 @@ describe 'HTTPS connection reuse' do
   end
 
   shared_examples 'partial history responses' do |method|
+    it "rejects Content-Range selecting an empty JSON prefix in a 200 response to #{method}" do
+      serve do
+        with_socket do |socket|
+          read_request(socket)
+          socket.write("HTTP/1.1 200 OK\r\nContent-Range: bytes 0-1/10\r\nConnection: close\r\n\r\n[]trailing")
+        end
+      end
+
+      expect { client.public_send(method).to_a }.to raise_error(Net::HTTPBadResponse)
+      server_result
+    end
+
     it "rejects a partial empty array in #{method}" do
       serve do
         with_socket do |socket|
@@ -113,6 +125,18 @@ describe 'HTTPS connection reuse' do
   end
 
   include_examples 'partial history responses', :each_execution
+
+  it 'reads a close-delimited response through the end of the connection' do
+    serve do
+      with_socket do |socket|
+        read_request(socket)
+        socket.write("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}")
+      end
+    end
+
+    expect(client.ticker).to eq('status' => 'ok')
+    server_result
+  end
 
   it 'retries a GET after incomplete response headers and accepts a complete empty response' do
     serve do
