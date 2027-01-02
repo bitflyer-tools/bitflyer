@@ -642,7 +642,12 @@ describe 'HTTPS connection reuse' do
           'an invalid chunk extension' => ->(size, chunk) { "#{size};x=\r\n#{chunk}\r\n0\r\n\r\n" },
           'a bare LF after the chunk size' => ->(size, chunk) { "#{size}\n#{chunk}\r\n0\r\n\r\n" },
           'an invalid chunk data terminator' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\r0\r\n\r\n" },
-          'a malformed final chunk size' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\n+0\r\n\r\n" }
+          'a malformed final chunk size' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\n+0\r\n\r\n" },
+          'data after the final chunk' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\n0\r\n3\r\n123\r\n\r\n" },
+          'a missing trailer colon' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\n0\r\nX: ok\r\nMissing\r\n\r\n" },
+          'an empty trailer name' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\n0\r\n: value\r\n\r\n" },
+          'a space before the trailer colon' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\n0\r\nX : value\r\n\r\n" },
+          'a control byte in a trailer' => ->(size, chunk) { "#{size}\r\n#{chunk}\r\n0\r\nX: a\0b\r\n\r\n" }
         }.each do |description, payload|
           it "rejects #{description} and opens a fresh connection on the next request" do
             serve do
@@ -661,16 +666,18 @@ describe 'HTTPS connection reuse' do
           end
         end
 
-        it 'accepts extensions and trailers on a reusable connection' do
+        it 'accepts extensions with and without trailers on a reusable connection' do
           serve do
             with_socket do |socket|
-              read_request(socket)
-              socket.write(headers + "#{size} ; flag; key = \"a\\\";b\"\r\n#{chunk}\r\n00;end\r\nX-Trailer: yes\r\n\r\n")
+              ["X-Trailer:\tyes: \xff\r\nX-Empty:\r\n".b, ''].each do |trailers|
+                read_request(socket)
+                socket.write(headers + "#{size} ; flag; key = \"a\\\";b\"\r\n#{chunk}\r\n00;end\r\n#{trailers}\r\n")
+              end
               respond(socket)
             end
           end
 
-          expect(client.ticker).to eq({})
+          2.times { expect(client.ticker).to eq({}) }
           expect(client.ticker).to eq('status' => 'ok')
           server_result
         end

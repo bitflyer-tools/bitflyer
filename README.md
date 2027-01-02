@@ -214,9 +214,10 @@ extensions, and trailer section, including their line endings. Exceeding this li
 request opens a new connection.
 
 If `Transfer-Encoding` is present, the client accepts only a single `chunked` coding.
-Unsupported or repeated transfer codings, malformed or conflicting `Content-Length` values
-in fixed-length responses, invalid chunk-size lines, and invalid chunk-data terminators
-raise `Net::HTTPBadResponse` and close the connection. The next request opens a new connection.
+Unsupported or repeated transfer codings and malformed or conflicting `Content-Length`
+values in fixed-length responses raise `Net::HTTPBadResponse` and close the connection.
+The same applies to invalid chunk-size lines, chunk-data terminators, or trailer fields
+in chunked responses. The next request opens a new connection.
 
 The client accepts responses without `Content-Encoding` or with a single `identity`,
 `gzip`, `x-gzip`, or `deflate` coding. Unknown, empty, or multiple codings and compressed
