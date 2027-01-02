@@ -94,6 +94,20 @@ The client ignores malformed subscription acknowledgments, including those with
 invalid Unicode. A corrected acknowledgment can still arrive before the original
 setup or runtime deadline.
 
+### Subscription capacity
+
+On an active connection, `subscribe`, `unsubscribe`, `order_book`, and
+`release_order_book` can raise `Bitflyer::Realtime::SubscriptionCapacityError`
+if the change would increase the queue beyond 1,024 commands. New subscriptions
+also have a separate limit of 1,024 pending acknowledgments. An order book
+can need two slots, one for snapshots and one for updates. These limits apply
+to changes during a session, not to the total number of registered channels.
+
+Rescue the exception at the call site. The client leaves the registration
+unchanged and does not call `subscription_failed` for this error. For example,
+if `release_order_book` raises, the book remains registered. Retry the failed
+call after the writer drains commands or the server acknowledges subscriptions.
+
 ## Record live executions
 
 **Requires master** for `bitflyer-record-executions`.
