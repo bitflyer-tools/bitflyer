@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'private/order_string'
 require_relative 'private/parent_order_validator'
 require_relative 'private/request_number_validator'
 
@@ -84,6 +85,7 @@ module Bitflyer
           minute_to_expire: nil,
           time_in_force: 'GTC'
         )
+          child_order_type = OrderString.utf8(child_order_type) if child_order_type.is_a?(String)
           validate_send_child_order_params(product_code, child_order_type, side, size, price)
           RequestNumberValidator.validate_json_number(:price, price) unless price.nil?
           RequestNumberValidator.validate_json_number(:size, size)
@@ -114,6 +116,7 @@ module Bitflyer
         def send_parent_order(parameters:, order_method: nil, minute_to_expire: nil, time_in_force: 'GTC')
           raise ArgumentError, 'parameters must be an array' unless parameters.is_a?(Array)
 
+          order_method = OrderString.normalize(order_method)
           ParentOrderValidator.validate_parent_order_condition_count(order_method&.to_s || 'SIMPLE', parameters.length)
           body = {
             order_method: order_method,

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'order_string'
 require_relative 'request_number_validator'
 
 module Bitflyer
@@ -30,10 +31,10 @@ module Bitflyer
           # @type var normalized: Hash[String, untyped]
           normalized = {}
           condition.each_with_object(normalized) do |(key, value), fields|
-            field = key.to_s
+            field = OrderString.utf8(key)
             raise ArgumentError, "duplicate parent order condition key: #{field}" if fields.key?(field)
 
-            fields[field] = value
+            fields[field] = field == 'condition_type' ? OrderString.normalize(value) : value
           end
         end
 

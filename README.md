@@ -251,7 +251,11 @@ An incorrect condition count raises `ArgumentError` before an HTTP request is ma
 Each condition requires `product_code`, `condition_type`, `side`, and `size`. `LIMIT` and `STOP_LIMIT` require
 `price`, `STOP` and `STOP_LIMIT` require `trigger_price`, and `TRAIL` requires `offset`.
 Symbol and string keys may be mixed. Missing or nil required values and keys that collide after
-conversion to strings raise `ArgumentError` before an HTTP request is made.
+conversion to UTF-8 strings raise `ArgumentError` before an HTTP request is made.
+
+The client converts order types, order methods, condition types, and condition keys to UTF-8
+before validation and uses those same strings in JSON. Invalid or unconvertible strings in
+these fields raise `ArgumentError` before an HTTP request is made.
 
 Order quantities and prices accept integers and finite floats. This also applies to the trigger price
 in parent order conditions. Pass expiration minutes as integers and `TRAIL` offsets as positive integers. The client
