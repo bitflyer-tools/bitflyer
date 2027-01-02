@@ -34,3 +34,9 @@ distinct = Array.new(50_000) do |id|
   { 'id' => id, 'exec_date' => timestamp, 'price' => 100 + id, 'size' => 1 }
 end
 report('distinct UTC milliseconds', distinct)
+
+alternating = Array.new(count) do |id|
+  size = id.even? ? '0.01' : '0.02'
+  { 'id' => id, 'exec_date' => '2026-01-01T00:00:00Z', 'price' => 123, 'size' => size.dup }
+end
+report('alternating decimal sizes', alternating)
