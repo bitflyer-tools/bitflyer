@@ -83,10 +83,10 @@ RSpec.describe Bitflyer::Realtime::Heartbeat do
       true
     end
 
-    allow(socket).to receive(:write).with('2') do
-      transport.queue_text('later')
-      1
+    allow(transport).to receive(:encode_text).and_wrap_original do |encode, *args|
+      encode.call(*args).tap { transport.write('later') }
     end
+    allow(socket).to receive(:write).with('2').and_return(1)
     allow(socket).to receive(:write).with('later') do
       stalled << true
       resume.pop

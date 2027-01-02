@@ -81,7 +81,10 @@ run outside those locks.
 The WebSocket reader queues initial subscriptions for a session-specific
 writer. The transport serializes socket writes separately from WebSocket
 frame parsing so the reader can process acknowledgments and events during
-replay. Readiness still waits for every required subscription acknowledgment.
+replay. Each flush writes only the frames queued when the batch starts,
+in FIFO order. Replies queued during the flush wait for the next batch,
+giving subscriptions and heartbeats a chance to acquire the write lock.
+Readiness still waits for every required subscription acknowledgment.
 
 For changes to subscriptions or connection behavior, start with the relevant
 specs in [`spec/bitflyer/realtime/`](https://github.com/bitflyer-tools/bitflyer/tree/master/spec/bitflyer/realtime).

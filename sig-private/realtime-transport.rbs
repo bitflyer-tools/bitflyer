@@ -28,6 +28,7 @@ module Bitflyer
 
         def initialize: () -> void
         def publish: (String, write_guard?, write_completion?) -> Integer
+        def size: () -> Integer
         def take: () -> outbound_frame?
         def wait_for_work: () -> (:frames | [Symbol, untyped])?
         def defer_close: (Symbol, untyped) -> void

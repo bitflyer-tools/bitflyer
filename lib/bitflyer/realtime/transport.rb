@@ -132,7 +132,11 @@ module Bitflyer
 
         begin
           result = yield if block_given?
-          while (frame = next_outbound_frame)
+          # Leave new replies for the next flush so waiting senders can acquire the lock.
+          @outbound.size.times do
+            frame = next_outbound_frame
+            break unless frame
+
             write_frame(frame)
           end
           result

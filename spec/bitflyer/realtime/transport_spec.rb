@@ -376,6 +376,7 @@ RSpec.describe Bitflyer::Realtime::Transport do
       let(:release_write) { Queue.new }
       let(:subscriptions) { @client.instance_variable_get(:@subscriptions) }
       let(:registry) { subscriptions.instance_variable_get(:@registry) }
+      let(:started) { Queue.new }
       let(:subscribe_packet) { '422["subscribe","ticker"]' }
 
       before do
@@ -383,7 +384,6 @@ RSpec.describe Bitflyer::Realtime::Transport do
         @now = 100_000
         allow(registry).to receive(:monotonic_milliseconds) { @now }
         @client.subscription_failed = ->(*args) { failures << args }
-        started = Queue.new
         dispatching = Queue.new
         server.on(:message) { |message| packets << message.data }
         allow(socket).to receive(:write) do |request|
@@ -393,9 +393,9 @@ RSpec.describe Bitflyer::Realtime::Transport do
           end
           server.parse(request)
         end
-        allow(transport).to receive(:send).and_wrap_original do |send, packet, &before_write|
+        allow(transport).to receive(:send).and_wrap_original do |send, packet, **options, &before_write|
           dispatching << true if packet == subscribe_packet
-          send.call(packet, &before_write)
+          send.call(packet, **options, &before_write)
         end
 
         @unrelated_writer = Thread.new { transport.send('unrelated') }
@@ -420,6 +420,27 @@ RSpec.describe Bitflyer::Realtime::Transport do
       def expire_after(milliseconds)
         @now += milliseconds
         subscriptions.expire(transport)
+      end
+
+      it 'writes the subscription and heartbeat while every write queues another pong' do
+        @client.ping_interval = 1_000
+        @client.last_ping_at = Time.now.to_i - 2
+        heartbeat = Thread.new { @client.send_ping }
+        Timeout.timeout(2) { Thread.pass until heartbeat.status == 'sleep' }
+
+        16.times do
+          transport.__send__(:parse, "\x89\x00".b)
+          release_write << true
+          expect(started.pop(timeout: 2)).to be(true)
+          break if packets.size == 3
+        end
+
+        expect(packets.pop(true)).to eq('unrelated')
+        expect(packets.size).to eq(2)
+        expect([packets.pop(true), packets.pop(true)]).to contain_exactly(subscribe_packet, '2')
+      ensure
+        release_write.close
+        heartbeat&.join(5)
       end
 
       it 'starts a full timeout window at the socket write and keeps other subscriptions active' do
