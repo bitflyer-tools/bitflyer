@@ -20,6 +20,7 @@ module Bitflyer
 
       # The session lock covers registry updates and changes to the associated transport.
       def reset
+        @failure_tokens = {}
         @writer_generation = Object.new
         @subscription_writer = nil
         @commands = SubscriptionCommandQueue.new
@@ -64,9 +65,11 @@ module Bitflyer
       end
 
       def registration_guard(channel)
-        token = @subscription_tokens[channel]
-        -> { @lock.synchronize { @subscription_tokens[channel].equal?(token) } } if token
+        token = @failure_tokens[channel] ||= Object.new
+        -> { @lock.synchronize { @failure_tokens[channel].equal?(token) } }
       end
+
+      def invalidate_failures(channel) = @failure_tokens.delete(channel)
 
       def callback(channel, token)
         @channel_callbacks[channel] if @subscription_tokens[channel].equal?(token)

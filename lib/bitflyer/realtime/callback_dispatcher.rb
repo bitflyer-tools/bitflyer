@@ -109,8 +109,8 @@ module Bitflyer
         end
       end
 
-      def discard_channel_callbacks(channel_name)
-        @callback_queue.discard_channel(channel_name)
+      def discard_channel_callbacks(channel_name, keep_failures: false)
+        @callback_queue.discard_channel(channel_name, keep_failures:)
       end
 
       def disconnected=(callback)

@@ -54,11 +54,18 @@ module Bitflyer
         entry
       end
 
-      def discard_channel(channel)
-        @by_channel.delete(channel)&.each do |entry|
+      def discard_channel(channel, keep_failures: false)
+        pending = @by_channel[channel]
+        return unless pending
+
+        pending.delete_if do |entry|
+          next false if keep_failures && entry.kind == :subscription_failed
+
           @entries.delete(entry)
           release(entry)
+          true
         end
+        @by_channel.delete(channel) if pending.empty?
       end
 
       def clear

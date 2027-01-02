@@ -697,10 +697,11 @@ end
 To update a watchlist on the same connection, pass the full Socket.IO channel name
 as a positional argument to the realtime client's `subscribe` and `unsubscribe` methods.
 A second callback for the same channel replaces the
-previous callback. Unsubscribing discards pending market data and `subscription_failed`
-notifications for that subscription, immediately freeing their queue space. Any callback
-already running can finish. Unsubscribing also removes the channel from the subscriptions
-restored on reconnect.
+previous callback. Unsubscribing immediately frees the queue space used by pending
+market data for that callback. Any callback already running can finish. If an order
+book still uses the channel, pending `subscription_failed` notifications remain queued.
+Removing the last registration discards those notifications, frees their queue space,
+and stops the client from restoring the channel on reconnect.
 
 For runtime subscriptions, `subscription_failed` reports server rejections and acknowledgment
 timeouts. The 10-second acknowledgment deadline starts when the writer begins
