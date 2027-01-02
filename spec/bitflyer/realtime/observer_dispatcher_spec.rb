@@ -16,6 +16,18 @@ RSpec.describe Bitflyer::Realtime::ObserverDispatcher do
     dispatcher.discard(transport)
   end
 
+  it 'drops the failed notification and delivers the next one when enqueue raises ThreadError' do
+    observer = ->(payload) { received << payload }
+    worker = dispatcher.instance_variable_get(:@worker)
+    allow(worker).to receive(:enqueue).and_raise(ThreadError)
+
+    expect { dispatcher.dispatch(transport, observer, :dropped) }.not_to raise_error
+
+    allow(worker).to receive(:enqueue).and_call_original
+    dispatcher.dispatch(transport, observer, :next)
+    expect(received.pop(timeout: 5)).to eq(:next)
+  end
+
   it 'reuses the idle worker between notifications and releases it on discard' do
     observer = ->(_payload) { received << Thread.current }
     dispatcher.dispatch(transport, observer, :first)
