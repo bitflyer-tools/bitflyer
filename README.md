@@ -567,8 +567,9 @@ acknowledgments are pending. At or after the deadline, canceling a channel subsc
 acknowledgments are still pending closes the connection, even if the timeout monitor has yet to run.
 This also applies when releasing an order book cancels its feed subscriptions.
 
-Inbound WebSocket messages are limited to 1 MiB (1,048,576 bytes) across all fragments.
-The WebSocket driver rejects oversized messages before Socket.IO parsing or JSON decoding.
+The transport limits each complete inbound WebSocket message to 1 MiB (1,048,576 bytes) across all fragments.
+The WebSocket driver allows extra buffer space for a full 16 KiB read and up to 128 bytes already consumed.
+The transport rejects oversized messages after assembly and before Socket.IO parsing or JSON decoding.
 The client reports the error to `disconnected` and reconnects if automatic reconnection is enabled.
 
 Each WebSocket write has a 10-second deadline. If a write on an established connection times out or detects a reset, the client reports the error to `disconnected` and replays registered subscriptions after reconnecting.
