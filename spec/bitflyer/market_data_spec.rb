@@ -313,38 +313,50 @@ describe Bitflyer::MarketData do
     expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.2)
   end
 
-  it 'converts each consecutive run of equal float sizes once per traversal' do
-    sizes = [0.1, 0.1, 0.2, 0.2, 0.1, 1, 0.1, '-1.9', 0.1]
+  it 'reuses consecutive and alternating float sizes within each traversal' do
+    sizes = [0.1, 0.1, 0.2, 0.2, 0.1, 0.2, '-0.9']
     records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
 
-    expect(described_class).to receive(:float_size).with(0.1).exactly(8).times.and_call_original
+    expect(described_class).to receive(:float_size).with(0.1).twice.and_call_original
     expect(described_class).to receive(:float_size).with(0.2).twice.and_call_original
 
     2.times { expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0) }
   end
 
-  it 'converts each consecutive run of equal decimal strings once per traversal' do
-    sizes = ['0.1', '0.1'.dup, '0.2', '0.2'.dup, '0.1', 1, '0.1', -2.0, '0.1', '0.1'.dup]
+  it 'converts alternating decimal strings once per distinct size per traversal' do
+    sizes = %w[0.1 0.2 0.1 0.2 0.1 0.2].map(&:dup)
     records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
 
-    expect(described_class).to receive(:validated_size_decimal).with('0.1').exactly(8).times.and_call_original
+    expect(described_class).to receive(:validated_size_decimal).with('0.1').twice.and_call_original
     expect(described_class).to receive(:validated_size_decimal).with('0.2').twice.and_call_original
 
-    2.times { expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.0) }
+    2.times { expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.9) }
+  end
+
+  it 'evicts the oldest conversion when a third distinct size arrives' do
+    sizes = %w[0.1 0.2 0.3 0.1]
+    records = sizes.map.with_index { |size, id| execution(id, '2026-12-03T00:00:00Z', 100, size) }
+
+    expect(described_class).to receive(:execution_size).with('0.1').twice.and_call_original
+    expect(described_class).to receive(:execution_size).with('0.2').once.and_call_original
+    expect(described_class).to receive(:execution_size).with('0.3').once.and_call_original
+
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.7)
   end
 
   it 'tracks changes to a size buffer reused by an enumerator' do
-    buffer = +''
-    records = %w[0.1 0.1 0.2].lazy.with_index.map do |size, id|
+    buffer = Class.new(String).new
+    records = %w[0.1 0.1 0.2 0.1].lazy.with_index.map do |size, id|
       execution(id, '2026-12-03T00:00:00Z', 100, buffer.replace(size))
     end
 
-    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.4)
+    expect(described_class).to receive(:execution_size).twice.and_call_original
+    expect(described_class.ohlcv(records, interval: 60).first.fetch(:volume)).to eq(0.5)
   end
 
   it 'validates a reused size buffer after its contents become invalid' do
     buffer = +''
-    records = %w[0.1 0.1 invalid].lazy.with_index.map do |size, id|
+    records = %w[0.1 0.2 0.1 invalid].lazy.with_index.map do |size, id|
       execution(id, '2026-12-03T00:00:00Z', 100, buffer.replace(size))
     end
 
