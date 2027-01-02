@@ -289,6 +289,12 @@ describe 'exe/bitflyer-export' do
 
   [
     %w[unknown],
+    %w[unknown --version],
+    %w[--version CSV],
+    %w[executions --version CSV],
+    %w[balance-history CSV --version],
+    %w[executions --version --bogus],
+    %w[executions --bogus --version],
     %w[--version=CSV],
     %w[--version=foo],
     %w[executions --version=CSV],

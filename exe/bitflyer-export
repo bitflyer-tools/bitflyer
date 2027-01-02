@@ -25,8 +25,9 @@ def run_export(args)
   options = {}
   parser = export_parser(code, options)
   parser.parse!(args)
-  raise OptionParser::InvalidArgument, 'Choose executions or balance-history' unless iterator
-  raise OptionParser::InvalidArgument, "Unexpected arguments: #{args.join(' ')}" unless args.empty?
+  validate_export_arguments(dataset, args, options[:version])
+  return print_version(parser) if options[:version]
+
   raise OptionParser::MissingArgument, "--#{code.to_s.tr('_', '-')}" if blank?(options[code])
 
   export_csv(iterator, options, columns, code)
@@ -42,6 +43,18 @@ rescue StandardError => e
   1
 end
 
+def validate_export_arguments(dataset, args, version)
+  unless DATASETS.key?(dataset) || (dataset.nil? && version)
+    raise OptionParser::InvalidArgument, 'Choose executions or balance-history'
+  end
+  raise OptionParser::InvalidArgument, "Unexpected arguments: #{args.join(' ')}" unless args.empty?
+end
+
+def print_version(parser)
+  puts parser.ver
+  0
+end
+
 def export_parser(code, options)
   OptionParser.new do |parser|
     parser.program_name = 'bitflyer-export'
@@ -55,10 +68,7 @@ def export_parser(code, options)
     parser.on('--before ID', 'Exclusive upper ID bound') { |value| options[:before] = parse_number(value) }
     parser.on('--after ID', 'Exclusive lower ID bound') { |value| options[:after] = parse_number(value) }
     parser.on('--max-pages N', 'Page budget (default: 10)') { |value| options[:max_pages] = parse_number(value) }
-    parser.on('--version', 'Show the gem version') do
-      puts parser.ver
-      exit 0
-    end
+    parser.on('--version', 'Show the gem version') { options[:version] = true }
     parser.on('-h', '--help', 'Show usage') do
       puts parser
       exit 0
