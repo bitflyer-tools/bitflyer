@@ -69,6 +69,20 @@ request. If a history response exceeds the body limit, request fewer records
 per page with `count:`. If a header or chunk metadata error recurs through a
 proxy, check whether the proxy is adding headers or rewriting chunk framing.
 
+## History pagination raises `Expected a bitFlyer history page to be an Array`
+
+Public and private `each_execution` and private `each_balance_history` raise
+this `TypeError` before yielding any records from a page that is not an array.
+Earlier pages may already have been processed. A `String` can mean the HTTP
+client received invalid UTF-8 or malformed JSON and returned the original body.
+
+To inspect the page, call `executions` or `balance_history` with the same
+filters, `count:`, and `after:`. For the first page, keep the original
+`before:`. For a later page, use the lowest ID from the last complete page
+as `before:`. Check the result's class without logging private account data.
+Once the method returns an array, resume the iterator with the same arguments
+so it includes the page that failed.
+
 ## Execution history stops sooner than expected
 
 `each_execution` fetches up to 10 pages per traversal by default. Pass a larger
